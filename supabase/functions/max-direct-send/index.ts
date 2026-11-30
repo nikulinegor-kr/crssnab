@@ -14,7 +14,7 @@ async function delay(ms: number) { await new Promise((r) => setTimeout(r, ms)); 
 
 async function sendMaxDocument(
   chatId: string,
-  fileUrl: string,
+  source: string | Blob,
   fileName: string,
   caption: string,
   token: string,
@@ -31,9 +31,14 @@ async function sendMaxDocument(
     const initToken: string | undefined = uploadInit?.token ?? uploadInit?.file?.token ?? uploadInit?.payload?.token;
     if (!uploadUrl) return { ok: false, status: 0, body: `no upload url: ${uploadInitBody.slice(0, 300)}` };
 
-    const fileRes = await fetch(fileUrl);
-    if (!fileRes.ok) return { ok: false, status: fileRes.status, body: `source fetch failed` };
-    const fileBlob = await fileRes.blob();
+    let fileBlob: Blob;
+    if (typeof source === "string") {
+      const fileRes = await fetch(source);
+      if (!fileRes.ok) return { ok: false, status: fileRes.status, body: "source fetch failed" };
+      fileBlob = await fileRes.blob();
+    } else {
+      fileBlob = source;
+    }
     const form = new FormData();
     form.append("data", fileBlob, fileName);
     const upRes = await fetch(uploadUrl, { method: "POST", headers: { Accept: "application/json; charset=utf-8" }, body: form });
@@ -93,7 +98,54 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { chat_id, text, organization_id, mode, buttons, request_id, document_url, file_name, document_only } = await req.json();
+    const { chat_id, text, organization_id, mode, buttons, request_id, document_url, file_name, document_only, action, file_base64 } = await req.json();
+    if (action === "send_zrs_document") {
+      const reply = (body: object, status = 200) => new Response(JSON.stringify(body), {
+        status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (typeof organization_id !== "string" || typeof file_base64 !== "string"
+          || file_base64.length > 20 * 1024 * 1024 || !file_base64.startsWith("JVBERi0")) {
+        return reply({ ok: false, error: "Нужен PDF-файл до 15 МБ и организация" }, 400);
+      }
+
+      const admin = createClient(
+        Deno.env.get("SUPABASE_URL")!,
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      );
+      const { data: allowed, error: accessError } = await admin.rpc("user_can_edit_requests", {
+        _user_id: claims.claims.sub, _org_id: organization_id,
+      });
+      if (accessError) throw accessError;
+      if (!allowed) return reply({ ok: false, error: "Нет доступа к отправке счетов организации" }, 403);
+
+      const { data: groups, error: routeError } = await admin
+        .from("max_groups")
+        .select("group_id")
+        .eq("organization_id", organization_id)
+        .eq("is_active", true)
+        .in("group_name", ["Поставка ТМЦ", "СахаРесурс | Поставка ТМЦ", "Макс СахаРесурс | Поставка ТМЦ"]);
+      if (routeError) throw routeError;
+      const chatIds = [...new Set((groups ?? []).map(group => String(group.group_id)))];
+      if (chatIds.length !== 1) {
+        return reply({ ok: false, error: "В настройках MAX должна быть одна активная группа «Поставка ТМЦ»" });
+      }
+
+      const token = Deno.env.get("MAX_BOT_TOKEN");
+      if (!token) return reply({ ok: false, error: "Бот MAX не настроен" }, 500);
+      let bytes: Uint8Array<ArrayBuffer>;
+      try {
+        bytes = Uint8Array.from(atob(file_base64), char => char.charCodeAt(0));
+      } catch {
+        return reply({ ok: false, error: "Не удалось прочитать PDF" }, 400);
+      }
+      const filename = typeof file_name === "string" ? file_name.trim().slice(0, 120) : "";
+      const caption = typeof text === "string" ? text.trim().slice(0, 2000) : "Счёт с ЗРС";
+      const result = await sendMaxDocument(
+        chatIds[0], new Blob([bytes], { type: "application/pdf" }), filename || "Счёт с ЗРС.pdf", caption, token,
+      );
+      return reply({ ok: result.ok, delivered: result.ok, error: result.ok ? undefined : `MAX не принял PDF (код ${result.status})` });
+    }
+
     if (!chat_id) {
       return new Response(JSON.stringify({ error: "chat_id is required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },

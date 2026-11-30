@@ -6,6 +6,7 @@ import { FormSectionCard } from "./FormSectionCard";
 import { MoreHorizontal, Copy, FileText, Send, Download, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { readPreparedInvoice, insertZrsIntoPreparedInvoice } from "@/lib/invoicePdf";
 import { recognizeInvoiceFile } from "@/lib/recognizeInvoice";
@@ -14,6 +15,7 @@ import { requestFileName } from "@/lib/requestDocuments";
 import { saveImageFile } from "@/lib/saveImage";
 import { z } from "zod";
 import { revealRequestErrors, validateRequiredZrsFields } from "./requiredZrsFields";
+import { getRequestInvoiceMaxError } from "@/lib/requestInvoiceMax";
 import { buildRequestZrsLines } from "@/lib/requestZrs";
 
 interface AdditionalSectionProps {
@@ -50,6 +52,8 @@ export const AdditionalSection = ({
   const { toast } = useToast();
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [lastZrsFile, setLastZrsFile] = useState<File | null>(null);
+  const sendingZrs = useRef(false);
+  const [sentZrsFile, setSentZrsFile] = useState<File | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState("");
@@ -76,8 +80,8 @@ export const AdditionalSection = ({
     objectsData?.find(o => o.id === values.object_id)?.name,
   );
 
-  const insertIntoFile = async (originalFile: File, alreadyAttached = true) => {
-    if (disabled || isPreparing) return;
+  const insertIntoFile = async (originalFile: File) => {
+    if (disabled || isPreparing || sendingZrs.current) return;
     const validation = z.object({}).passthrough().superRefine((values, context) => validateRequiredZrsFields(values, context, true)).safeParse(form.getValues());
     if (!validation.success) {
       const errors = Object.fromEntries(validation.error.issues.map(issue => {
@@ -109,6 +113,7 @@ export const AdditionalSection = ({
       // К заявке прикрепляем только итоговый PDF с ЗРС: оригинал и промежуточный prepared-файл не нужны.
       setDocumentFiles(current => [...current.filter(file => file.name !== originalFile.name && !/\.prepared\.pdf$/i.test(file.name) && file.name !== modifiedFile.name), modifiedFile]);
       setLastZrsFile(modifiedFile);
+      void sendZrsToMax(modifiedFile);
       await saveImageFile(modifiedFile, "Счёт с ЗРС");
       toast({ title: "Готово", description: "ЗРС вставлена после номенклатуры и итогов на последнем листе. Файл готов к сохранению" });
     } catch (err) {
@@ -145,41 +150,48 @@ export const AdditionalSection = ({
   const handlePdfFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (file) await insertIntoFile(file, false);
+    if (file) await insertIntoFile(file);
   };
 
-  const handleSendToMax = async () => {
-    if (!lastZrsFile || !organizationId) return;
+  const sendZrsToMax = async (file: File) => {
+    if (!organizationId || sendingZrs.current) return;
+    sendingZrs.current = true;
     setIsSending(true);
     try {
-      // Convert file to base64 (avoids storage RLS issues for unsaved requests)
-      const arrayBuffer = await lastZrsFile.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuffer);
+      if (file.size > 15 * 1024 * 1024) throw new Error("Размер PDF превышает 15 МБ");
+      const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
       const chunk = 0x8000;
       for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)) as any);
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
       }
-      const file_base64 = btoa(binary);
 
-      const zrsText = getZrsLines().join("\n");
-
-      const { error } = await supabase.functions.invoke("notify-telegram", {
+      const { data, error } = await supabase.functions.invoke("max-direct-send", {
         body: {
           action: "send_zrs_document",
           organization_id: organizationId,
-          file_base64,
-          file_mime: lastZrsFile.type || "application/pdf",
-          file_name: lastZrsFile.name,
-          caption: `📋 ЗРС — Счёт\n\n${zrsText}`,
+          file_base64: btoa(binary),
+          file_name: file.name,
+          text: `Счёт с ЗРС — ${file.name.replace(/-ZRS\.pdf$/i, "")}`,
         },
       });
+      if (error instanceof FunctionsHttpError) {
+        const body = await error.context.json().catch(() => null);
+        throw new Error(body?.error || error.message);
+      }
       if (error) throw error;
-      toast({ title: "Отправлено в Макс", description: "Счёт с ЗРС повторно отправлен в группу «Макс СахаРесурс | Поставка ТМЦ»" });
+      const deliveryError = getRequestInvoiceMaxError(data);
+      if (deliveryError) throw new Error(deliveryError);
+      setSentZrsFile(file);
+      toast({ title: "Счёт с ЗРС отправлен в MAX", description: "Группа «Поставка ТМЦ»" });
     } catch (err) {
-      console.error("Send ZRS error:", err);
-      toast({ title: "Ошибка отправки", description: "Не удалось отправить счёт в Макс", variant: "destructive" });
+      toast({
+        title: "Не удалось отправить счёт в MAX",
+        description: err instanceof Error ? err.message : "Повторите отправку из раздела «ЗРС».",
+        variant: "destructive",
+      });
     } finally {
+      sendingZrs.current = false;
       setIsSending(false);
     }
   };
@@ -212,7 +224,7 @@ export const AdditionalSection = ({
                 variant="outline"
                 size="sm"
                 onClick={handleInsertIntoInvoice}
-                disabled={disabled || isPreparing}
+                disabled={disabled || isPreparing || isSending}
                 className="h-7"
               >
                 {isPreparing ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <FileText className="h-3 w-3 mr-1" />}
@@ -244,19 +256,19 @@ export const AdditionalSection = ({
                     type="button"
                     variant="default"
                     size="sm"
-                    onClick={handleSendToMax}
-                    disabled={isSending}
+                    onClick={() => void sendZrsToMax(lastZrsFile)}
+                    disabled={disabled || isSending || sentZrsFile === lastZrsFile}
                     className="h-7"
                   >
                     <Send className="h-3 w-3 mr-1" />
-                    {isSending ? "Отправка..." : "Отправить в Макс"}
+                    {isSending ? "Отправка…" : sentZrsFile === lastZrsFile ? "Отправлено в MAX" : "Отправить в MAX"}
                   </Button>
                 </>
               )}
             </div>
           </div>
           {sources.length > 1 && <label className="block text-sm">Счёт для ЗРС
-            <select className="mt-1 w-full min-w-0 rounded-xl border bg-white p-2 text-base" aria-label="Счёт для ЗРС" value={sourceKey} disabled={disabled || isPreparing} onChange={event => setSelectedInvoice(event.target.value)}>
+            <select className="mt-1 w-full min-w-0 rounded-xl border bg-white p-2 text-base" aria-label="Счёт для ЗРС" value={sourceKey} disabled={disabled || isPreparing || isSending} onChange={event => setSelectedInvoice(event.target.value)}>
               <option value="">Выберите счёт</option>
               {sources.map(source => <option key={source.key} value={source.key}>{source.name}</option>)}
             </select>
