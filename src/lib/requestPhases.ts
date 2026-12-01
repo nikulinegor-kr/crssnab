@@ -3,6 +3,9 @@ import { RECENT_ARRIVAL_DAYS, isRecentArrival } from "./requestArrivals";
 const REQUEST_PHASES = [
   { key: "unworked", name: "Не отработано", statuses: ["Новая заявка", "На согласовании"], accent: "bg-muted-foreground" },
   { key: "accounting", name: "Счёт в бухгалтерии", statuses: ["Счёт в бухгалтерии"], accent: "bg-warning" },
+  { key: "payment", name: "В оплату", statuses: ["В оплату"], accent: "bg-success" },
+  { key: "current-payments", name: "ТО (Текущие оплаты)", statuses: ["В ТО", "ТО"], accent: "bg-info" },
+  { key: "rework", name: "На доработку", statuses: ["На доработке", "На доработку", "Доработка"], accent: "bg-warning" },
   { key: "proposals", name: "Коммерческие предложения", statuses: ["КП", "Коммерческое предложение", "Запрос КП", "Ожидание КП"], accent: "bg-warning" },
   { key: "working", name: "В работе", statuses: ["Счёт", "В работе"], accent: "bg-info" },
   { key: "ready", name: "Готов к отгрузке", statuses: ["Готов к отгрузке"], accent: "bg-warning" },
