@@ -57,12 +57,23 @@ export const AdditionalSection = ({
   const [isSending, setIsSending] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState("");
-  const localSources = documentFiles.filter(file => /\.pdf$/i.test(file.name) && !/-ZRS\.pdf$/i.test(file.name)).map(file => ({ key: `local:${file.name}:${file.lastModified}`, name: file.name, file, url: "" }));
-  const storedSources = [...new Set(existingDocumentUrls ?? [])].filter(url => /\.pdf$/i.test(requestFileName(url)) && !/-ZRS\.pdf$/i.test(requestFileName(url))).map(url => ({ key: url, name: requestFileName(url), file: null as File | null, url }));
+  const isZrs = (name: string) => /[-_. ]zrs\.pdf$/i.test(name);
+  const localSources = documentFiles
+    .filter(file => (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) && !isZrs(file.name))
+    .map(file => ({ key: `local:${file.name}:${file.lastModified}`, name: file.name, file, url: "" }));
+  const storedFiles = [...new Set(existingDocumentUrls ?? [])].map(url => ({
+    key: url, name: requestFileName(url.split(/[?#]/, 1)[0]), file: null as File | null, url,
+  }));
+  const storedSources = storedFiles.filter(source => /\.pdf$/i.test(source.name) && !isZrs(source.name));
   const allSources = [...localSources, ...storedSources];
   const preparedNames = new Set(allSources.filter(source => /\.prepared\.pdf$/i.test(source.name)).map(source => source.name.replace(/\.prepared\.pdf$/i, ".pdf")));
   const sources = allSources.filter(source => !preparedNames.has(source.name));
-  const sourceKey = sources.some(source => source.key === selectedInvoice) ? selectedInvoice : sources.length === 1 ? sources[0].key : "";
+  const latestLocalSource = [...sources].reverse().find(source => source.file);
+  const sourceKey = sources.some(source => source.key === selectedInvoice)
+    ? selectedInvoice
+    : (latestLocalSource?.key ?? (sources.length === 1 ? sources[0].key : ""));
+  const hasZrs = documentFiles.some(file => isZrs(file.name)) || storedFiles.some(source => isZrs(source.name));
+  const hasAttachments = documentFiles.length > 0 || storedFiles.length > 0;
 
   const handleCopyZRS = async () => {
     const zrsText = getZrsLines().join("\n");
@@ -111,7 +122,7 @@ export const AdditionalSection = ({
       const safeName = String(sourceName).replace(/[\\/:*?"<>|\r\n\t]/g, "").replace(/\s+/g, " ").trim().slice(0,80) || "Заявка";
       const modifiedFile = new File([modifiedPdf as BlobPart], `${safeName || "Заявка"}-ZRS.pdf`, { type: "application/pdf" });
       // К заявке прикрепляем только итоговый PDF с ЗРС: оригинал и промежуточный prepared-файл не нужны.
-      setDocumentFiles(current => [...current.filter(file => file.name !== originalFile.name && !/\.prepared\.pdf$/i.test(file.name) && file.name !== modifiedFile.name), modifiedFile]);
+      setDocumentFiles(current => [...current.filter(file => file.name !== originalFile.name && file.name !== originalFile.name.replace(/\.prepared\.pdf$/i, ".pdf") && file.name !== modifiedFile.name), modifiedFile]);
       setLastZrsFile(modifiedFile);
       void sendZrsToMax(modifiedFile);
       await saveImageFile(modifiedFile, "Счёт с ЗРС");
@@ -128,7 +139,16 @@ export const AdditionalSection = ({
       toast({ title: "Заполните обязательные поля ЗРС", description: "Проверьте поля со звёздочкой в заявке, счетах и логистике.", variant: "destructive" });
       return;
     }
-    if (!sources.length) { pdfInputRef.current?.click(); return; }
+    if (!sources.length) {
+      if (hasZrs) {
+        toast({ title: "ЗРС уже прикреплена к счёту" });
+      } else if (hasAttachments) {
+        toast({ title: "Для вставки ЗРС нужен счёт в PDF", description: "Прикрепите PDF в разделе «Счета».", variant: "destructive" });
+      } else {
+        pdfInputRef.current?.click();
+      }
+      return;
+    }
     const source = sources.find(item => item.key === sourceKey);
     if (!source) { toast({ title: "Выберите счёт", description: "В заявке несколько счетов — укажите нужный файл" }); return; }
     try {
@@ -273,7 +293,7 @@ export const AdditionalSection = ({
               {sources.map(source => <option key={source.key} value={source.key}>{source.name}</option>)}
             </select>
           </label>}
-          <p className="text-xs text-muted-foreground">{sources.length ? "Используется прикреплённый счёт. Оригинал сохраняется, ЗРС добавляется после всех позиций и итогов." : "Прикрепите и распознайте счёт в разделе «Счета», либо выберите PDF кнопкой «Вставить ЗРС»."}</p>
+          <p className="text-xs text-muted-foreground">{hasZrs && !sources.length ? "Счёт с ЗРС уже прикреплён." : sources.length ? "ЗРС добавляется в прикреплённый PDF после всех позиций и итогов." : "Прикрепите PDF в разделе «Счета»."}</p>
           <div className="request-zrs-preview" aria-label="Предпросмотр ЗРС">
             {getZrsLines().map((line) => <p key={line}>{line}</p>)}
           </div>
