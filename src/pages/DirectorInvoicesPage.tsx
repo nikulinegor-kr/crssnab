@@ -134,7 +134,7 @@ export default function DirectorInvoicesPage() {
     if (!current) return;
     let path: string | null = null;
     if (action === "pay") {
-      if (!document || !/[-_.]zrs\.pdf$/i.test(requestFileName(document))) throw new Error("Сначала прикрепите счёт с ЗРС");
+      if (!document || !/\.pdf$/i.test(requestFileName(document))) throw new Error("Для согласования нужен прикреплённый счёт в PDF");
       const { data: user } = await supabase.auth.getUser();
       if (!user.user) throw new Error("Войдите снова");
       const { data: profile, error } = await supabase.from("profiles").select("full_name").eq("id", user.user.id).single();
