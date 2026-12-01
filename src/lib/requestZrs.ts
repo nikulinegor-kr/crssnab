@@ -11,23 +11,27 @@ export interface RequestZrsValues {
   executor?: string | null;
 }
 
-/** Shared lines for the ZRS preview, clipboard text and generated PDF. */
-export function buildRequestZrsLines(values: RequestZrsValues, objectName?: string | null): string[] {
+export function buildRequestZrsFields(values: RequestZrsValues, objectName?: string | null): Array<[string, string]> {
   const requestDate = values.request_date
     ? new Date(values.request_date).toLocaleDateString("ru-RU")
     : "-";
 
   return [
-    `Дата заявки: ${requestDate}`,
-    `Объект: ${objectName || "-"}`,
-    `Заявка: ${values.description || "-"}`,
-    `Заявитель: ${values.applicant || "-"}`,
+    ["Дата заявки", requestDate],
+    ["Объект", objectName || "-"],
+    ["Заявка", values.description || "-"],
+    ["Заявитель", values.applicant || "-"],
     ...(!values.justification_not_required && values.applicant_justification?.trim()
-      ? [`Обоснование заявителя: ${values.applicant_justification.trim()}`] : []),
-    `Приоритет: ${values.priority || "-"}`,
-    `Наличие: ${values.availability_delivery_time || "-"}`,
-    `Срок доставки: ${values.estimated_delivery_days != null ? `${values.estimated_delivery_days} дн.` : "-"}`,
-    `Оплата: ${values.payment_percentage != null ? `${values.payment_percentage}%` : "-"}`,
-    `Исполнил: ${values.executor || "-"}`,
+      ? [["Обоснование заявителя", values.applicant_justification.trim()] satisfies [string, string]] : []),
+    ["Приоритет", values.priority || "-"],
+    ["Наличие", values.availability_delivery_time || "-"],
+    ["Срок доставки", values.estimated_delivery_days != null ? `${values.estimated_delivery_days} дн.` : "-"],
+    ["Оплата", values.payment_percentage != null ? `${values.payment_percentage}%` : "-"],
+    ["Исполнил", values.executor || "-"],
   ];
+}
+
+/** Shared lines for the ZRS preview, clipboard text and generated PDF. */
+export function buildRequestZrsLines(values: RequestZrsValues, objectName?: string | null): string[] {
+  return buildRequestZrsFields(values, objectName).map(([label, value]) => `${label}: ${value}`);
 }

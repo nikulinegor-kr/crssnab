@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ClipboardList } from "lucide-react";
+import { buildRequestZrsFields } from "@/lib/requestZrs";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -87,7 +89,7 @@ export default function DirectorInvoicesPage() {
     enabled: access.data === true,
     queryFn: async () => {
       const query = supabase.from("requests")
-        .select("id,description,applicant,applicant_justification,contractor,amount,invoice_number,invoice_date,payment_percentage,document_url,document_urls,status,request_objects(name)")
+        .select("id,description,applicant,applicant_justification,contractor,amount,invoice_number,invoice_date,payment_percentage,document_url,document_urls,status,request_date,priority,availability_delivery_time,estimated_delivery_days,executor,request_objects(name)")
         .eq("organization_id", org!).eq("archived", false)
         .in("status", proposals ? PROPOSAL_STATUSES : APPROVAL_STATUSES);
       const { data, error } = await (proposals ? query : query.is("invoice_routing", null))
@@ -239,6 +241,24 @@ export default function DirectorInvoicesPage() {
               {[["Контрагент", current.contractor], [proposals ? "Сумма предложения" : "Сумма счёта", money(current.amount)], [proposals ? "Номер и дата предложения" : "Номер и дата счёта", [current.invoice_number, current.invoice_date].filter(Boolean).join(" · ")], ["Объект", current.request_objects?.name], ["Заявитель", current.applicant], ["Статус", current.status], ["Предоплата", current.payment_percentage == null ? null : `${current.payment_percentage}%`]].map(([label,value]) => <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 break-words font-semibold">{value || "Не указано"}</dd></div>)}
             </dl>
             <section className="mx-4 border-b py-3 sm:mx-6"><h3 className="font-semibold">Обоснование заявителя</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm">{current.applicant_justification === "" ? "Не требуется" : current.applicant_justification || "Не указано"}</p></section>
+            {!proposals && (
+              <section aria-label="ЗРС" className="mx-4 mt-4 rounded-xl border border-primary/15 bg-primary/5 p-4 sm:mx-6">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                    <ClipboardList className="size-4" aria-hidden="true" />
+                  </span>
+                  <h3 className="font-semibold">ЗРС</h3>
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 xl:grid-cols-3">
+                  {buildRequestZrsFields(current, current.request_objects?.name).map(([label, value]) => (
+                    <div key={label} className={label === "Заявка" || label === "Обоснование заявителя" ? "col-span-full min-w-0" : "min-w-0"}>
+                      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+                      <dd className="mt-1 whitespace-pre-wrap break-words text-sm font-medium">{value === "-" ? "—" : value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
               <span className="min-w-0 break-all text-sm font-medium">{document ? requestFileName(document) : "Файл не прикреплён"}</span>
               {preview.data && <Button variant="outline" asChild><a target="_blank" rel="noopener" href={preview.data}>Открыть файл</a></Button>}
