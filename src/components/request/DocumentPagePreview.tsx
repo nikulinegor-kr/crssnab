@@ -4,14 +4,16 @@ import { Button } from "@/components/ui/button";
 
 const frameClass = "mx-4 mb-4 h-[75svh] min-h-80 rounded-lg border bg-muted sm:mx-6";
 
-export function DocumentPagePreview({ url, filename }: { url: string; filename: string }) {
+type PdfReady = (url: string, pdf: PDFDocumentProxy) => void;
+
+export function DocumentPagePreview({ url, filename, onPdfReady }: { url: string; filename: string; onPdfReady?: PdfReady }) {
   if (!/\.pdf(?:[?#]|$)/i.test(filename)) {
     return <iframe className={`${frameClass} w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)]`} src={url} title="Предпросмотр документа" />;
   }
-  return <PdfPagePreview key={url} url={url} />;
+  return <PdfPagePreview key={url} url={url} onPdfReady={onPdfReady} />;
 }
 
-function PdfPagePreview({ url }: { url: string }) {
+function PdfPagePreview({ url, onPdfReady }: { url: string; onPdfReady?: PdfReady }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [pageNumber, setPageNumber] = useState(1);
@@ -29,10 +31,13 @@ function PdfPagePreview({ url }: { url: string }) {
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       loading = pdfjs.getDocument({ url, isEvalSupported: false });
       const document = await loading.promise;
-      if (active) setPdf(document);
+      if (active) {
+        setPdf(document);
+        onPdfReady?.(url, document);
+      }
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; void loading?.destroy().catch(() => {}); };
-  }, [url]);
+  }, [url, onPdfReady]);
 
   useEffect(() => {
     if (!pdf || !canvas.current) return;

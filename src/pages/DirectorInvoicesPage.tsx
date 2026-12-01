@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList } from "lucide-react";
@@ -12,7 +12,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { getRequestFileUrls, requestFileName } from "@/lib/requestDocuments";
 
-import { resolveSignedUrl } from "@/lib/storageUrl";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { extractStoragePath, resolveSignedUrl } from "@/lib/storageUrl";
 import { APPROVAL_STATUSES, directorPreferenceKey } from "@/lib/directorInvoice";
 import { directorLandingKey } from "@/lib/authNavigation";
 import { formatExecFullAmount } from "@/lib/executivePanel";
@@ -46,6 +47,19 @@ function selectDirectorInvoice(files: string[]) {
     ?? pdfs.at(-1);
 }
 
+async function readInvoiceZrs(pdf: PDFDocumentProxy): Promise<Array<[string, string]>> {
+  const content = await (await pdf.getPage(pdf.numPages)).getTextContent();
+  const text = content.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "").join("");
+  const heading = /ЗРС\s*[·.]\s*Сводка заявки/i.exec(text);
+  if (!heading) return [];
+  const section = text.slice(heading.index + heading[0].length);
+  const labels = /(?:^|\n)\s*(Дата заявки|Объект|Заявка|Заявитель|Обоснование заявителя|Приоритет|Наличие|Срок доставки|Оплата|Исполнил):\s*/g;
+  const matches = [...section.matchAll(labels)];
+  return matches.map((match, index) => [
+    match[1], section.slice(match.index! + match[0].length, matches[index + 1]?.index).trim(),
+  ]);
+}
+
 export default function DirectorInvoicesPage() {
   const { currentOrgId: org } = useCurrentOrganization();
   const client = useQueryClient();
@@ -57,6 +71,8 @@ export default function DirectorInvoicesPage() {
   const [paymentSource, setPaymentSource] = useState<{ requestId: string; document: string } | null>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadedPdf, setLoadedPdf] = useState<{ url: string; pdf: PDFDocumentProxy }>();
+  const onPdfReady = useCallback((url: string, pdf: PDFDocumentProxy) => setLoadedPdf({ url, pdf }), []);
   const [settings, setSettings] = useState(false);
   const [widgets, setWidgets] = useState<Widget[]>([]);
   const [landing, setLanding] = useState(false);
@@ -108,6 +124,13 @@ export default function DirectorInvoicesPage() {
     queryFn: () => resolveSignedUrl(document!, 300, true),
   });
 
+  const activePdf = loadedPdf && loadedPdf.url === preview.data ? loadedPdf.pdf : undefined;
+  const invoiceZrs = useQuery({
+    queryKey: ["director-invoice-zrs", org, userId, preview.data],
+    enabled: Boolean(!proposals && activePdf),
+    queryFn: () => readInvoiceZrs(activePdf!),
+  });
+
   const dataWidgets = widgets.filter(widget => widget !== "analytics");
   const widgetData = useQuery({
     queryKey: ["director-widgets", org, userId, dataWidgets],
@@ -157,11 +180,34 @@ export default function DirectorInvoicesPage() {
       const { data: profile, error } = await supabase.from("profiles").select("full_name").eq("id", user.user.id).single();
       const signer = profile?.full_name?.trim();
       if (error || !signer) throw new Error("Заполните ФИО в профиле");
-      const url = await resolveSignedUrl(document, 120, true);
-      const [invoice, font] = await Promise.all([fetch(url), fetch("/fonts/Roboto-Regular.ttf")]);
-      if (!invoice.ok || !font.ok) throw new Error("Не удалось открыть счёт для резолюции");
-      const { stampDirectorInvoice } = await import("@/lib/directorInvoice");
-      const bytes = await stampDirectorInvoice(await invoice.arrayBuffer(), await font.arrayBuffer(), signer, new Date().toLocaleDateString("ru-RU", { timeZone: "Asia/Novosibirsk" }));
+      const loadInvoice = async () => {
+        if (activePdf) {
+          try { return new Uint8Array(await activePdf.getData()).buffer; }
+          catch { /* Retry through authenticated storage if the preview was closed or incomplete. */ }
+        }
+        try {
+          const stored = extractStoragePath(document);
+          if (!stored || stored.bucket !== "request-documents") throw new Error();
+          const { data, error } = await supabase.storage.from(stored.bucket).download(stored.path);
+          if (error || !data) throw error;
+          return await data.arrayBuffer();
+        } catch {
+          throw new Error("Не удалось загрузить PDF счёта для резолюции. Обновите предпросмотр и повторите.");
+        }
+      };
+      const loadFont = async () => {
+        try {
+          const font = await fetch("/fonts/Roboto-Regular.ttf");
+          if (!font.ok) throw new Error();
+          return await font.arrayBuffer();
+        } catch {
+          throw new Error("Не удалось загрузить шрифт для резолюции. Повторите подтверждение.");
+        }
+      };
+      const [invoice, font, { stampDirectorInvoice }] = await Promise.all([
+        loadInvoice(), loadFont(), import("@/lib/directorInvoice"),
+      ]);
+      const bytes = await stampDirectorInvoice(invoice, font, signer, new Date().toLocaleDateString("ru-RU", { timeZone: "Asia/Novosibirsk" }));
       path = `${current.id}/approval-${crypto.randomUUID()}-ZRS.pdf`;
       const uploaded = await supabase.storage.from("request-documents").upload(path, bytes, { contentType: "application/pdf" });
       if (uploaded.error) throw uploaded.error;
@@ -247,10 +293,13 @@ export default function DirectorInvoicesPage() {
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
                     <ClipboardList className="size-4" aria-hidden="true" />
                   </span>
-                  <h3 className="font-semibold">ЗРС</h3>
+                  <div>
+                    <h3 className="font-semibold">ЗРС</h3>
+                    <p className="text-xs text-muted-foreground">{invoiceZrs.data?.length ? "Из прикреплённого PDF" : "По данным заявки"}</p>
+                  </div>
                 </div>
                 <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 xl:grid-cols-3">
-                  {buildRequestZrsFields(current, current.request_objects?.name).map(([label, value]) => (
+                  {(invoiceZrs.data?.length ? invoiceZrs.data : buildRequestZrsFields(current, current.request_objects?.name)).map(([label, value]) => (
                     <div key={label} className={label === "Заявка" || label === "Обоснование заявителя" ? "col-span-full min-w-0" : "min-w-0"}>
                       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
                       <dd className="mt-1 whitespace-pre-wrap break-words text-sm font-medium">{value === "-" ? "—" : value}</dd>
@@ -279,7 +328,7 @@ export default function DirectorInvoicesPage() {
               }}>В оплату</Button>
               </>}
             </div>
-            {preview.data && document && <DocumentPagePreview url={preview.data} filename={requestFileName(document)} />}
+            {preview.data && document && <DocumentPagePreview url={preview.data} filename={requestFileName(document)} onPdfReady={onPdfReady} />}
           </article>
         </div>}
       </div>
