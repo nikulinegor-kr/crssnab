@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { getRequestFileUrls, requestFileName } from "@/lib/requestDocuments";
-import { selectRequestInvoiceUrl } from "@/lib/requestInvoiceMax";
+
 import { resolveSignedUrl } from "@/lib/storageUrl";
 import { APPROVAL_STATUSES, directorPreferenceKey } from "@/lib/directorInvoice";
 import { directorLandingKey } from "@/lib/authNavigation";
@@ -38,6 +38,12 @@ const money = (amount: number | null) => amount == null ? "Не указана" 
 const paymentClass = "bg-emerald-700 text-white hover:bg-emerald-800";
 type Row = { id: string; title: string; link?: string };
 
+function selectDirectorInvoice(files: string[]) {
+  const pdfs = files.filter(url => /\.pdf$/i.test(requestFileName(url.split(/[?#]/, 1)[0])));
+  return [...pdfs].reverse().find(url => /(?:^|[-_. ])zrs\.pdf$/i.test(requestFileName(url.split(/[?#]/, 1)[0])))
+    ?? pdfs.at(-1);
+}
+
 export default function DirectorInvoicesPage() {
   const { currentOrgId: org } = useCurrentOrganization();
   const client = useQueryClient();
@@ -46,6 +52,7 @@ export default function DirectorInvoicesPage() {
   const [selected, setSelected] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [action, setAction] = useState<Action | null>(null);
+  const [paymentSource, setPaymentSource] = useState<{ requestId: string; document: string } | null>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -91,7 +98,7 @@ export default function DirectorInvoicesPage() {
   });
   const current = queue.data?.find(item => item.id === selected) ?? queue.data?.[0];
   const files = current ? getRequestFileUrls(current, "document") : [];
-  const document = proposals ? files[0] : selectRequestInvoiceUrl(files);
+  const document = proposals ? files[0] : selectDirectorInvoice(files);
   const proposalAction = action && action in PROPOSAL_ACTIONS ? PROPOSAL_ACTIONS[action as ProposalAction] : null;
   const preview = useQuery({
     queryKey: ["director-invoice-preview", document, userId, org],
@@ -134,7 +141,15 @@ export default function DirectorInvoicesPage() {
     if (!current) return;
     let path: string | null = null;
     if (action === "pay") {
-      if (!document || !/\.pdf$/i.test(requestFileName(document))) throw new Error("Для согласования нужен прикреплённый счёт в PDF");
+      const fresh = await queue.refetch({ throwOnError: true });
+      const latest = fresh.data?.find(item => item.id === current.id);
+      if (!latest) throw new Error("Счёт больше не ожидает согласования");
+      const latestDocument = selectDirectorInvoice(getRequestFileUrls(latest, "document"));
+      if (paymentSource?.requestId !== current.id || latestDocument !== paymentSource.document || latestDocument !== document) {
+        setAction(null);
+        throw new Error("Вложение изменилось. Проверьте новый файл перед подтверждением");
+      }
+      if (!document) throw new Error("Для согласования нужен прикреплённый счёт в PDF");
       const { data: user } = await supabase.auth.getUser();
       if (!user.user) throw new Error("Войдите снова");
       const { data: profile, error } = await supabase.from("profiles").select("full_name").eq("id", user.user.id).single();
@@ -237,7 +252,11 @@ export default function DirectorInvoicesPage() {
               </> : <>
               <Button variant="outline" onClick={() => { setComment(""); setAction("rework"); }}>На доработку</Button>
               <Button variant="outline" disabled={!preview.data} onClick={() => setAction("service")}>В ТО</Button>
-              <Button className={`ml-auto ${paymentClass}`} disabled={!preview.data} onClick={() => setAction("pay")}>В оплату</Button>
+              <Button className={`ml-auto ${paymentClass}`} disabled={!preview.data || !document} onClick={() => {
+                if (!document) return;
+                setPaymentSource({ requestId: current.id, document });
+                setAction("pay");
+              }}>В оплату</Button>
               </>}
             </div>
             {preview.data && document && <DocumentPagePreview url={preview.data} filename={requestFileName(document)} />}

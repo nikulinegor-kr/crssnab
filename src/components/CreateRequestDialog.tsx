@@ -672,6 +672,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       }
 
       queryClient.invalidateQueries({ queryKey: ["requests"] });
+      queryClient.invalidateQueries({ queryKey: ["director-invoices", currentOrgId] });
       queryClient.invalidateQueries({ queryKey: ["request-stats"] });
 
       form.reset();

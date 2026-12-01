@@ -900,6 +900,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
         queryClient.invalidateQueries({ queryKey: ["requests"] }),
         queryClient.invalidateQueries({ queryKey: ["request-stats"] }),
         queryClient.invalidateQueries({ queryKey: ["request", request.id] }),
+        queryClient.invalidateQueries({ queryKey: ["director-invoices", request.organization_id] }),
       ]);
 
       clearDraft();
