@@ -228,13 +228,17 @@ async function handleDeliveryCallback(
   }
 
   if (prefix === "delivok") {
+    const { error: statusError } = await supabase.from("requests").update({ status: "Доставлено" }).eq("id", req.id);
+    if (statusError) {
+      await sendMessage(chatId, `⚠️ Статус не изменён: ${statusError.message}\nОформите приёмку в CRM.`, supabase);
+      return true;
+    }
     await supabase.from("request_activities").insert({
       request_id: req.id,
       organization_id: req.organization_id,
       action: "accepted_no_issues",
       description: `🟢 Принято без замечаний — отметил: ${who}, ${now}`,
     });
-    await supabase.from("requests").update({ status: "Доставлено" }).eq("id", req.id);
     const finalText = `${baseText}\n\n🟢 Принято без замечаний — отметил: ${who}, ${now}`;
     if (messageId) { try { await deleteMessageMax(chatId, messageId, supabase); } catch (_) { /* ignore */ } }
     await sendMessage(chatId, finalText, supabase);
@@ -290,7 +294,11 @@ async function handleDeliveryCallback(
     const idx = Number(extra);
     const newStatus = statuses[idx];
     if (!newStatus) return true;
-    await supabase.from("requests").update({ status: newStatus }).eq("id", req.id);
+    const { error: statusError } = await supabase.from("requests").update({ status: newStatus }).eq("id", req.id);
+    if (statusError) {
+      await sendMessage(chatId, `⚠️ Статус «${newStatus}» не установлен: ${statusError.message}`, supabase);
+      return true;
+    }
     const finalText = `${baseText}\n\n📌 Статус изменён на «${newStatus}» — ${who}, ${now}`;
     if (messageId) { try { await deleteMessageMax(chatId, messageId, supabase); } catch (_) { /* ignore */ } }
     await sendMessage(chatId, finalText, supabase);

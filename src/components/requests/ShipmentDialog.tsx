@@ -46,7 +46,8 @@ interface DraftItem {
 }
 
 export function ShipmentDialog({ open, onOpenChange, requestId, organizationId, shipment, mode, transportCompanies = [], beforeCreate }: Props) {
-  const shipmentMode = shipment?.shipment_mode ?? mode;
+  // Legacy shipments (shipment_mode = null) keep the full form.
+  const shipmentMode = shipment ? (shipment.shipment_mode ?? "dedicated") : mode;
   const carrierForm = shipmentMode === "carrier";
   const upsert = useUpsertShipment();
   const upsertItem = useUpsertShipmentItem();
@@ -207,7 +208,7 @@ export function ShipmentDialog({ open, onOpenChange, requestId, organizationId, 
         request_id: requestId,
         organization_id: organizationId,
         transport_type: transportType,
-        shipment_mode: shipmentMode ?? null,
+        shipment_mode: shipment && !shipment.shipment_mode ? null : (shipmentMode ?? null),
         transport_company: transportCompany.trim() || null,
         origin_city: originCity.trim() || null,
         destination_city: destinationCity.trim() || null,
