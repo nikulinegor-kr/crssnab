@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the Russian CRSS asset mirror
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
