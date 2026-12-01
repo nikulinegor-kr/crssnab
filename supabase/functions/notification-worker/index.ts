@@ -300,9 +300,19 @@ Deno.serve(async (req) => {
       if (row.platform === "max" && typeof directorPath === "string" && directorPath) {
         const path = decodeURIComponent(directorPath);
         const { data, error } = await supabase.storage.from("request-documents").createSignedUrl(path, 300);
-        result = error || !data
-          ? { ok: false, status: 0, body: "Approved invoice is unavailable" }
-          : await sendMaxDocument(row.group_id, data.signedUrl, "Счёт.pdf", text);
+        if (error || !data) {
+          result = { ok: false, status: 0, body: "Approved invoice is unavailable" };
+        } else {
+          const { data: request, error: titleError } = await supabase.from("requests")
+            .select("description")
+            .eq("id", requestId)
+            .eq("organization_id", row.organization_id)
+            .maybeSingle();
+          if (titleError) throw titleError;
+          const title = request?.description?.replace(/[\\/:*?"<>|\x00-\x1F\x7F]/g, " ")
+            .replace(/\s+/g, " ").trim().slice(0, 80).trim();
+          result = await sendMaxDocument(row.group_id, data.signedUrl, `${title || "Заявка"}-ZRS.pdf`, text);
+        }
       } else if (row.platform === "max") {
         const attachments = buttons.length > 0 && (requestId || buttons.every((b) => b.data))
           ? buildMaxAttachments(requestId, buttons)
