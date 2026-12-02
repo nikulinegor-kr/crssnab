@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { buildRequestZrsLines } from "../src/lib/requestZrs";
 
 describe("request ZRS text", () => {
-  it("includes delivery days but omits order duration while preserving the request fields", () => {
+  it("includes delivery days and order duration while preserving the request fields", () => {
     const values = {
       request_date: "2026-11-22",
       description: "Закупка кабеля",
@@ -21,7 +21,7 @@ describe("request ZRS text", () => {
       "Заявка: Закупка кабеля",
       "Заявитель: Иван Петров",
       "Приоритет: Планово",
-      "Наличие: Под заказ",
+      "Наличие: Под заказ (30 дн.)",
       "Срок доставки: 14 дн.",
       "Оплата: 50%",
       "Исполнил: Анна Смирнова",

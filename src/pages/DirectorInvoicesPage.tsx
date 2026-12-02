@@ -105,7 +105,7 @@ export default function DirectorInvoicesPage() {
     enabled: access.data === true,
     queryFn: async () => {
       const query = supabase.from("requests")
-        .select("id,description,applicant,applicant_justification,contractor,amount,invoice_number,invoice_date,payment_percentage,document_url,document_urls,status,request_date,priority,availability_delivery_time,estimated_delivery_days,executor,request_objects(name)")
+        .select("id,description,applicant,applicant_justification,contractor,amount,invoice_number,invoice_date,payment_percentage,document_url,document_urls,status,request_date,priority,availability_delivery_time,order_days,estimated_delivery_days,executor,request_objects(name)")
         .eq("organization_id", org!).eq("archived", false)
         .in("status", proposals ? PROPOSAL_STATUSES : APPROVAL_STATUSES);
       const { data, error } = await (proposals ? query : query.is("invoice_routing", null))
