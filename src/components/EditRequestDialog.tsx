@@ -306,7 +306,11 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
   const priorities = prioritiesData?.map((p) => p.name) || [];
 
   const hasInvoiceFile = documentFiles.length > 0 || existingDocumentUrls.length > 0;
-  const workflowSchema = requestSchema.superRefine((values, context) => validateRequiredZrsFields(values, context, hasInvoiceFile));
+  const requireJustification = Boolean(request?.applicant_justification?.trim());
+  const workflowSchema = useMemo(() => requestSchema.superRefine((values, context) => {
+    const requireAvailability = values.status?.trim() !== "Новая заявка";
+    validateRequiredZrsFields(values, context, hasInvoiceFile, requireAvailability, requireJustification);
+  }), [hasInvoiceFile, requireJustification]);
   const form = useForm<RequestFormData>({
     resolver: zodResolver(workflowSchema),
     defaultValues: {
@@ -535,7 +539,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
   const saveToServer = useCallback(async (data: RequestFormData) => {
     if (!request || !canEdit) return;
     
-    const result = requestSchema.superRefine((values, context) => validateRequiredZrsFields(values, context, hasInvoiceFile)).safeParse(data);
+    const result = workflowSchema.safeParse(data);
     if (!result.success) return;
     
     setServerSaveState('saving');
@@ -627,7 +631,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       console.error("Auto-save error:", error);
       setServerSaveState('error');
     }
-  }, [request, canEdit, queryClient, hasInvoiceFile]);
+  }, [request, canEdit, queryClient, workflowSchema]);
 
   // ⚠️ Серверное автосохранение отключено намеренно: смена статуса и отправка
   // уведомлений в Telegram/MAX должны происходить ТОЛЬКО после нажатия кнопки
@@ -1091,6 +1095,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
               form={form}
               draftSaveState={draftSaveState}
               showDraftStatus={false}
+              justificationRequired={requireJustification}
               autoFocus={false}
               disabled={isViewer}
             />
@@ -1139,6 +1144,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
             </div>
           </section>
           <FinanceSection
+            availabilityRequired={form.watch("status")?.trim() !== "Новая заявка"}
             defaultOpen
             form={form}
             suppliers={suppliers}

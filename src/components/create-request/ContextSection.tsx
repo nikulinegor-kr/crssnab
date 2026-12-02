@@ -15,12 +15,13 @@ interface ContextSectionProps {
   form: UseFormReturn<any>;
   draftSaveState: 'idle' | 'saving' | 'saved';
   showDraftStatus?: boolean;
+  justificationRequired?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
 }
 
 export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProps>(
-  ({ form, draftSaveState, showDraftStatus = true, autoFocus = true, disabled = false }, descriptionRef) => {
+  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false }, descriptionRef) => {
     const [showCommentField, setShowCommentField] = useState(false);
 
     // Show comment field if there's existing content
@@ -106,13 +107,13 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
             name="applicant_justification"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Обоснование заявителя{!justificationNotRequired && " *"}</FormLabel>
+                <FormLabel>Обоснование заявителя{justificationRequired && !justificationNotRequired && " *"}</FormLabel>
                 <FormControl>
                   <Textarea
                     {...field}
                     value={field.value ?? ""}
                     disabled={disabled || justificationNotRequired}
-                    aria-required={!justificationNotRequired}
+                    aria-required={justificationRequired && !justificationNotRequired}
                     maxLength={2000}
                     placeholder="Зачем нужна закупка?"
                     className="min-h-[64px] resize-y text-sm leading-relaxed"
