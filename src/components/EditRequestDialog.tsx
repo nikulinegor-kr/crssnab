@@ -1,6 +1,6 @@
 import { interceptRequestStatus, openRequestLogistics, requiresLogistics, type RequestWorkflowPatch } from "@/lib/requestDeliveryReceipt";
-import { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { useForm } from "react-hook-form";
+import { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
+import { useForm, type SubmitErrorHandler } from "react-hook-form";
 import { revealRequestErrors, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -175,7 +175,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
   const queryClient = useQueryClient();
   const { canEdit, isViewer } = useUserRole();
   const { recentContractors, recentTransportCompanies } = useContractorSuggestions();
-  const formId = "edit-request-form";
+  const formId = useId();
 
   const addDocumentFile = (file: File) => {
     setDocumentFiles((current) => current.some((item) =>
@@ -641,7 +641,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
-        form.handleSubmit(onSubmit, revealRequestErrors)();
+        form.handleSubmit(onSubmit, handleInvalidSubmit)();
       }
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -721,6 +721,18 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     }
     setShowConflictDialog(false);
   }, [request?.id, form, clearDraft]);
+
+  const handleInvalidSubmit: SubmitErrorHandler<RequestFormData> = (errors) => {
+    revealRequestErrors(errors);
+    const messages = Object.values(errors)
+      .map((error) => error?.message)
+      .filter((message): message is string => typeof message === "string");
+    toast({
+      title: "Заявка не сохранена",
+      description: messages.length ? [...new Set(messages)].join(". ") : "Проверьте поля формы.",
+      variant: "destructive",
+    });
+  };
 
   const onSubmit = async (data: RequestFormData) => {
     if (!request) return;
@@ -820,7 +832,9 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       const { error } = await supabase
         .from("requests")
         .update(requestData)
-        .eq("id", request.id);
+        .eq("id", request.id)
+        .select("id")
+        .single();
 
       if (error) throw error;
       if (!requiresLogistics(data.status) && Number(data.payment_percent) >= 50 && Number(data.payment_percent) !== Number((request as { payment_percent?: number }).payment_percent ?? 0) &&
@@ -1063,7 +1077,8 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     <Form {...form}>
       <form
         id={formId}
-        onSubmit={form.handleSubmit(onSubmit, revealRequestErrors)}
+        noValidate
+        onSubmit={form.handleSubmit(onSubmit, handleInvalidSubmit)}
         className="request-form-stack"
         onFocus={handleInputFocus as any}
       >
@@ -1112,7 +1127,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
                           form.setValue("shipment_date", fields.shipment_date, { shouldDirty: true });
                           if (fields.delivery_date !== undefined) form.setValue("delivery_date", fields.delivery_date, { shouldDirty: true });
                           if (fields.transport_company !== undefined) form.setValue("transport_company", fields.transport_company, { shouldDirty: true });
-                          await form.handleSubmit(onSubmit, revealRequestErrors)();
+                          await form.handleSubmit(onSubmit, handleInvalidSubmit)();
                         },
                       },
                     });
