@@ -1,10 +1,13 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileText, FolderOpen, Plus, ShoppingCart, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileText, FolderOpen, MoreHorizontal, Package, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -53,6 +56,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   const [objectId, setObjectId] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
+  const [removeObject, setRemoveObject] = useState<Project | null>(null);
   const [view, setView] = useState<"rows" | "files">("rows");
   const [group, setGroup] = useState<keyof typeof groups>("material");
   const [search, setSearch] = useState("");
@@ -240,38 +245,87 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
     setObjectDialog(false);
     setObjectName("");
   });
-  const selectObject = (id: string) => {
+  const deleteObject = (target: Project) => run("Удаляю объект…", async () => {
+    if (!org) return;
+    const { error } = await supabase.from("material_objects").delete()
+      .eq("organization_id", org).eq("id", target.id).select("id").single();
+    if (error) throw error;
+    client.setQueryData<Project[]>(["material-workspace-projects", org], current => current?.filter(item => item.id !== target.id));
+    if (project?.id === target.id) selectObject("");
+    setRemoveObject(null);
+    await Promise.all([refresh(), client.invalidateQueries({ queryKey: ["material-workspace-projects", org] })]);
+    toast({ title: "Объект удалён" });
+  });
+
+  const selectObject = (id: string, nextView: typeof view = "rows") => {
+    setCollapsed(false);
     setObjectId(id);
     setSelected(new Set());
     setFileFilter("");
     setSearch("");
-    setView("rows");
+    setView(nextView);
   };
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1800px] flex-col gap-4 pb-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
-        <Button variant="outline" disabled={!org || !!busy} onClick={() => setObjectDialog(true)}><Plus className="mr-2 size-4" />Создать объект</Button>
-      </header>
-      {projects.isError && <p role="alert">Не удалось загрузить объекты.</p>}
-      {projects.isLoading && <p role="status">Загружаю объекты…</p>}
-      {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">Создайте объект, чтобы загрузить первую ведомость.</p>}
-      {project && (
+      <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <nav aria-label="Объекты ведомостей" className="min-w-0 rounded-xl border bg-card lg:col-start-2 lg:row-start-1">
+          <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+            <h2 className="text-sm font-semibold">Объекты</h2>
+            <Button variant="ghost" size="icon" aria-label="Создать объект" title="Создать объект"
+              disabled={!org || !!busy} onClick={() => setObjectDialog(true)}><Plus className="size-4" /></Button>
+          </div>
+          {projects.isError && <p className="p-3 text-sm" role="alert">Не удалось загрузить объекты.</p>}
+          {projects.isLoading && <p className="p-3 text-sm" role="status">Загружаю объекты…</p>}
+          <ul className="space-y-1 p-2">
+            {projects.data?.map(item => {
+              const active = project?.id === item.id;
+              const expanded = active && !collapsed;
+              return <li key={item.id}>
+                <div className={cn("flex min-w-0 items-center rounded-md", active && "bg-muted/60")}>
+                  <button type="button" aria-expanded={expanded} disabled={!!busy}
+                    onClick={() => active ? setCollapsed(value => !value) : selectObject(item.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted">
+                    {expanded ? <ChevronDown className="size-4 shrink-0" /> : <ChevronRight className="size-4 shrink-0" />}
+                    <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 break-words">{item.name}<span className="ml-1 text-xs text-muted-foreground">{item.year}</span></span>
+                  </button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="size-8 shrink-0" disabled={!!busy} aria-label={`Действия с объектом «${item.name}»`}><MoreHorizontal className="size-4" /></Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setRemoveObject(item)}><Trash2 className="mr-2 size-4" />Удалить объект</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+                {expanded && <ul className="ml-5 mt-1 space-y-1 border-l pl-2">
+                  {([{ key: "files", label: "Файлы", Icon: FileText }, { key: "rows", label: "Материалы", Icon: Package }] as const).map(({ key, label, Icon }) =>
+                    <li key={key}><button type="button" aria-current={view === key ? "page" : undefined}
+                      onClick={() => { setView(key); setFileFilter(""); }}
+                      className={cn("flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-muted",
+                        view === key && "bg-primary/10 font-medium text-primary")}><Icon className="size-4 shrink-0" />{label}</button></li>)}
+                </ul>}
+              </li>;
+            })}
+          </ul>
+        </nav>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">Создайте объект, чтобы загрузить первую ведомость.</p>}
+          {project && (
         <section className="min-w-0 rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-            <select aria-label="Объект" className="min-w-0 max-w-full rounded-md border bg-background px-3 py-2 text-sm font-medium"
-              value={project.id} onChange={e => selectObject(e.target.value)} disabled={!!busy}>
-              {projects.data?.map(item => <option key={item.id} value={item.id}>{item.name} · {item.year}</option>)}
-            </select>
-            <Button size="sm" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload className="mr-2 size-4" />Загрузить файл</Button>
+            <div className="min-w-0">
+              <h2 className="break-words text-base font-semibold">{project.name}</h2>
+              <p className="text-sm text-muted-foreground">{view === "files" ? "Файлы" : "Материалы"}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!!busy && <span className="text-sm text-muted-foreground" role="status">{busy}</span>}
+              <Button size="sm" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload className="mr-2 size-4" />Загрузить файл</Button>
+            </div>
             <input ref={fileInput} type="file" hidden multiple accept=".xlsx,.xls,.pdf,.jpg,.jpeg,.png,.webp"
               onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
-          </div>
-          <div className="flex flex-wrap items-center gap-1 border-b px-3 py-2">
-            <Button size="sm" aria-pressed={view === "rows"} variant={view === "rows" ? "secondary" : "ghost"} onClick={() => setView("rows")}>Позиции</Button>
-            <Button size="sm" aria-pressed={view === "files"} variant={view === "files" ? "secondary" : "ghost"} onClick={() => setView("files")}><FolderOpen className="mr-2 size-4" />Файлы</Button>
-            {!!busy && <span className="ml-2 text-sm text-muted-foreground" role="status">{busy}</span>}
           </div>
           {view === "files" ? (
             <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
@@ -332,6 +386,24 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
           )}
         </section>
       )}
+        </div>
+      </div>
+      <AlertDialog open={!!removeObject} onOpenChange={open => { if (!open && !busy) setRemoveObject(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить объект «{removeObject?.name}»?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Объект и его папки исчезнут из дерева. Файлы и позиции сохранятся в системе, но потеряют привязку к объекту. Созданные заявки сохранятся.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={!!busy}>Отмена</AlertDialogCancel>
+            <Button variant="destructive" disabled={!!busy || !removeObject} onClick={() => { if (removeObject) void deleteObject(removeObject); }}>
+              {busy ? "Удаляю…" : "Удалить объект"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Dialog open={objectDialog} onOpenChange={setObjectDialog}>
         <DialogContent><DialogHeader><DialogTitle>Новый объект ведомостей</DialogTitle></DialogHeader>
           <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void createObject(); }}>

@@ -532,6 +532,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     form.setValue("status", patch.status);
     if (patch.shipment_date !== undefined) form.setValue("shipment_date", patch.shipment_date || "");
     if (patch.delivery_date !== undefined) form.setValue("delivery_date", patch.delivery_date || "");
+    if (patch.waybill_number !== undefined) form.setValue("waybill_number", patch.waybill_number || "");
     if (patch.transport_company !== undefined) form.setValue("transport_company", patch.transport_company || "");
   };
 
@@ -1119,7 +1120,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
                   if (!request || request.status === status) return true;
                   if (requiresLogistics(status)) {
                     const draft = form.getValues();
-                    if (draft.shipment_date && (status !== "В пути" || (draft.delivery_date && draft.transport_company?.trim()))) return true;
+                    if (draft.shipment_date && (status !== "В пути" || (draft.delivery_date && draft.delivery_date >= draft.shipment_date && draft.transport_company?.trim()))) return true;
                     openRequestLogistics({
                       requestId: request.id,
                       status: status.trim(),
@@ -1127,11 +1128,13 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
                         shipment: draft.shipment_date || "",
                         arrival: draft.delivery_date || "",
                         carrier: draft.transport_company || "",
+                        waybill: draft.waybill_number || "",
                         apply: async fields => {
                           form.setValue("status", fields.status, { shouldDirty: true });
                           form.setValue("shipment_date", fields.shipment_date, { shouldDirty: true });
                           if (fields.delivery_date !== undefined) form.setValue("delivery_date", fields.delivery_date, { shouldDirty: true });
                           if (fields.transport_company !== undefined) form.setValue("transport_company", fields.transport_company, { shouldDirty: true });
+                          if (fields.waybill_number !== undefined) form.setValue("waybill_number", fields.waybill_number, { shouldDirty: true });
                           await form.handleSubmit(onSubmit, handleInvalidSubmit)();
                         },
                       },

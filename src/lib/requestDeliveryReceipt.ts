@@ -1,6 +1,6 @@
 const deliveryReceiptEvent = "crss:request-delivery-receipt";
 
-export type RequestWorkflowPatch = { status: string; updated_at: string; shipment_date?: string | null; delivery_date?: string | null; transport_company?: string | null; actual_arrival_date?: string | null };
+export type RequestWorkflowPatch = { status: string; updated_at: string; shipment_date?: string | null; delivery_date?: string | null; transport_company?: string | null; waybill_number?: string | null; actual_arrival_date?: string | null };
 type WorkflowSaved = (patch: RequestWorkflowPatch) => void;
 export type DeliveryReceiptIntent = { requestId: string; actualDate?: string; onSaved?: WorkflowSaved };
 
@@ -16,13 +16,13 @@ export function subscribeToRequestDeliveryReceipt(callback: (intent: DeliveryRec
 
 export const logisticsStatuses = ["В работе", "Готов к отгрузке", "В пути"] as const;
 export const requiresLogistics = (status: string) => (logisticsStatuses as readonly string[]).includes(status.trim());
-export type LogisticsFields = { status: string; shipment_date: string; delivery_date?: string; transport_company?: string };
+export type LogisticsFields = { status: string; shipment_date: string; delivery_date?: string; transport_company?: string; waybill_number?: string };
 export type LogisticsIntent = {
   requestId: string;
   status?: string;
   percent?: number;
   onSaved?: WorkflowSaved;
-  draft?: { shipment: string; arrival: string; carrier: string; apply: (fields: LogisticsFields) => Promise<void> };
+  draft?: { shipment: string; arrival: string; carrier: string; waybill: string; apply: (fields: LogisticsFields) => Promise<void> };
 };
 const logisticsEvent = "crss:request-logistics";
 export function openRequestLogistics(intent: LogisticsIntent) {
