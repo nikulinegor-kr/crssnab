@@ -1719,7 +1719,6 @@ export type Database = {
       }
       material_objects: {
         Row: {
-          archived_at: string | null
           created_at: string
           created_by: string | null
           description: string | null
@@ -1731,7 +1730,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          archived_at?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
@@ -1742,7 +1740,6 @@ export type Database = {
           year?: number
         }
         Update: {
-          archived_at?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
