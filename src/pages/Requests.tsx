@@ -513,9 +513,9 @@ const Requests = () => {
   const tabs = [...mainTabs, ...analyticsTabs] as const;
 
   return (
-    <div className="requests-registry mobile-brand flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background p-1.5 xs:p-2 sm:p-2.5 md:p-3 gap-2">
+    <div className="requests-registry mobile-brand flex h-full min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background p-1.5 xs:p-2 sm:p-2.5 md:p-3 gap-2">
       {/* === LEVEL 1: Page Header === */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-card px-2 py-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-border bg-card px-2 py-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
         <div className="flex min-w-0 items-center justify-between gap-2 sm:contents">
           <div className="min-w-0">
             <h1 className="text-[35px] leading-tight font-semibold md:text-base">Заявки</h1>
@@ -536,7 +536,7 @@ const Requests = () => {
               )}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0 sm:order-3">
+          <div className="flex max-w-full flex-wrap items-center gap-2 sm:order-3">
             {canCreate && activeTab === "active" && (
               <>
                 <Button
@@ -570,7 +570,7 @@ const Requests = () => {
             )}
           </div>
         </div>
-        <div className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto sm:order-2 sm:flex-1" role="tablist" aria-label="Разделы заявок">
+        <div className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto sm:order-2 sm:flex-[1_1_18rem]" role="tablist" aria-label="Разделы заявок">
             {mainTabs.map((tab) => (
               <button
                 key={tab.value}

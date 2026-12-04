@@ -23,7 +23,7 @@ type RequestValidationValues = RequestZrsValues & {
 
 export function hasAddedInvoice(values: RequestValidationValues, hasFile: boolean) {
   return hasFile || Boolean(values.invoice_number?.trim() || values.invoice_number_2?.trim() || values.invoice_number_3?.trim())
-    || values.amount != null || values.amount_2 != null || values.amount_3 != null;
+    || (values.amount ?? 0) > 0 || (values.amount_2 ?? 0) > 0 || (values.amount_3 ?? 0) > 0;
 }
 
 export function validateRequiredZrsFields(values: RequestValidationValues, ctx: RefinementCtx, hasFile: boolean, requireAvailability = true, requireJustification = true) {
@@ -40,7 +40,7 @@ export function validateRequiredZrsFields(values: RequestValidationValues, ctx: 
     if (values.estimated_delivery_days == null) ctx.addIssue({ code: "custom", path: ["estimated_delivery_days"], message: "Укажите срок доставки в днях" });
     if (values.payment_percentage == null) ctx.addIssue({ code: "custom", path: ["payment_percentage"], message: "Укажите процент предоплаты" });
     for (const [numberField, amountField] of [["invoice_number", "amount"], ["invoice_number_2", "amount_2"], ["invoice_number_3", "amount_3"]] as const) {
-      if (numberField !== "invoice_number" && !values[numberField]?.trim() && values[amountField] == null) continue;
+      if (numberField !== "invoice_number" && !values[numberField]?.trim() && (values[amountField] ?? 0) === 0) continue;
       if (!values[numberField]?.trim()) ctx.addIssue({ code: "custom", path: [numberField], message: "Укажите номер счёта" });
       if (values[amountField] == null) ctx.addIssue({ code: "custom", path: [amountField], message: "Укажите сумму счёта" });
     }

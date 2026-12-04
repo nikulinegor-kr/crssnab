@@ -579,7 +579,7 @@ export const RequestsTable = ({
       >
 
         <div className="flex min-h-0 flex-1 flex-col border-0 bg-card" ref={tableWrapRef}>
-        <div ref={tableScrollRef} className="requests-table-scroll min-h-0 flex-1 overflow-auto overscroll-contain">
+        <div ref={tableScrollRef} className="requests-table-scroll min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto overscroll-contain">
 
         <Table className="border-collapse" style={{ tableLayout: 'fixed', width: tableLayout.tableWidth, minWidth: tableLayout.baseWidth }}>
           <colgroup>
