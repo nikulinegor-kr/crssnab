@@ -269,8 +269,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1800px] flex-col gap-4 pb-6">
       <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <nav aria-label="Объекты ведомостей" className="min-w-0 rounded-xl border bg-card lg:col-start-2 lg:row-start-1">
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
+        <nav aria-label="Объекты ведомостей" className="min-w-0 rounded-xl border bg-card">
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
             <h2 className="text-sm font-semibold">Объекты</h2>
             <Button variant="ghost" size="icon" aria-label="Создать объект" title="Создать объект"
@@ -311,7 +311,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
             })}
           </ul>
         </nav>
-        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+        <div className="min-w-0">
           {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">Создайте объект, чтобы загрузить первую ведомость.</p>}
           {project && (
         <section className="min-w-0 rounded-xl border bg-card">
