@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Download, FileText, FolderOpen, MoreHorizontal, Package, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, FileText, FolderOpen, MoreHorizontal, Package, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { downloadStoredFile, extractStoragePath } from "@/lib/storageUrl";
 
-type Project = { id: string; name: string; year: number };
+type Project = { id: string; name: string; year: number; archived_at: string | null };
 type Statement = { id: string; file_name: string; file_url: string; is_recognized: boolean };
 type Row = {
   id: string; statement_id: string; name: string; quantity: number | null; unit: string | null;
@@ -56,6 +56,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   const [objectId, setObjectId] = useState("");
+  const [showArchive, setShowArchive] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [removeObject, setRemoveObject] = useState<Project | null>(null);
   const [view, setView] = useState<"rows" | "files">("rows");
@@ -71,10 +72,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const [busy, setBusy] = useState("");
   const projects = useQuery({
     queryKey: ["material-workspace-projects", org], enabled: !!org,
-    queryFn: () => readPages<Project>(from => supabase.from("material_objects" as any)
-      .select("id,name,year").eq("organization_id", org!).order("year", { ascending: false }).order("name").order("id").range(from, from + 499) as any),
+    queryFn: () => readPages<Project>(from => supabase.from("material_objects")
+      .select("id,name,year,archived_at").eq("organization_id", org!).order("year", { ascending: false }).order("name").order("id").range(from, from + 499) as any),
   });
-  const project = projects.data?.find(item => item.id === objectId) ?? projects.data?.[0];
+  const visibleProjects = (projects.data ?? []).filter(item => Boolean(item.archived_at) === showArchive);
+  const project = visibleProjects.find(item => item.id === objectId) ?? visibleProjects[0];
   const statements = useQuery({
     queryKey: ["material-workspace-files", org, project?.id], enabled: !!project && !!org,
     queryFn: () => readPages<Statement>(from => supabase.from("material_statements" as any)
@@ -241,10 +243,24 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       .insert({ name: objectName.trim(), organization_id: org, year: new Date().getFullYear() }).select("id").single();
     if (error) throw error;
     await client.invalidateQueries({ queryKey: ["material-workspace-projects", org] });
-    selectObject((data as unknown as Project).id);
+    setShowArchive(false);
+    selectObject(data.id);
     setObjectDialog(false);
     setObjectName("");
   });
+  const setProjectArchived = (target: Project) => run(target.archived_at ? "Восстанавливаю объект…" : "Перемещаю в архив…", async () => {
+    if (!org) return;
+    const { data, error } = await supabase.from("material_objects")
+      .update({ archived_at: target.archived_at ? null : new Date().toISOString() })
+      .eq("organization_id", org).eq("id", target.id).select("id,archived_at").single();
+    if (error) throw error;
+    client.setQueryData<Project[]>(["material-workspace-projects", org], current =>
+      current?.map(item => item.id === data.id ? { ...item, archived_at: data.archived_at } : item));
+    if (project?.id === target.id) selectObject("");
+    await client.invalidateQueries({ queryKey: ["material-workspace-projects", org] });
+    toast({ title: data.archived_at ? "Объект в архиве" : "Объект восстановлен" });
+  });
+
   const deleteObject = (target: Project) => run("Удаляю объект…", async () => {
     if (!org) return;
     const { error } = await supabase.from("material_objects").delete()
@@ -276,10 +292,17 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
             <Button variant="ghost" size="icon" aria-label="Создать объект" title="Создать объект"
               disabled={!org || !!busy} onClick={() => setObjectDialog(true)}><Plus className="size-4" /></Button>
           </div>
+          <div className="flex gap-1 px-2 pt-2" aria-label="Списки объектов" role="group">
+            {["Активные", "Архив"].map((label, index) => (
+              <Button key={label} size="sm" variant={showArchive === Boolean(index) ? "secondary" : "ghost"}
+                aria-pressed={showArchive === Boolean(index)} disabled={!!busy}
+                onClick={() => { setShowArchive(Boolean(index)); selectObject(""); }}>{label}</Button>
+            ))}
+          </div>
           {projects.isError && <p className="p-3 text-sm" role="alert">Не удалось загрузить объекты.</p>}
           {projects.isLoading && <p className="p-3 text-sm" role="status">Загружаю объекты…</p>}
           <ul className="space-y-1 p-2">
-            {projects.data?.map(item => {
+            {visibleProjects.map(item => {
               const active = project?.id === item.id;
               const expanded = active && !collapsed;
               return <li key={item.id}>
@@ -296,6 +319,10 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                       <Button variant="ghost" size="icon" className="size-8 shrink-0" disabled={!!busy} aria-label={`Действия с объектом «${item.name}»`}><MoreHorizontal className="size-4" /></Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => void setProjectArchived(item)}>
+                        {item.archived_at ? <ArchiveRestore className="mr-2 size-4" /> : <Archive className="mr-2 size-4" />}
+                        {item.archived_at ? "Восстановить" : "В архив"}
+                      </DropdownMenuItem>
                       <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setRemoveObject(item)}><Trash2 className="mr-2 size-4" />Удалить объект</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -312,7 +339,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
           </ul>
         </nav>
         <div className="min-w-0">
-          {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">Создайте объект, чтобы загрузить первую ведомость.</p>}
+          {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">{showArchive ? "В архиве пока нет объектов." : "Создайте объект, чтобы загрузить первую ведомость."}</p>}
           {project && (
         <section className="min-w-0 rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
@@ -322,23 +349,25 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {!!busy && <span className="text-sm text-muted-foreground" role="status">{busy}</span>}
-              <Button size="sm" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload className="mr-2 size-4" />Загрузить файл</Button>
+              {showArchive
+                ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void setProjectArchived(project)}><ArchiveRestore className="mr-2 size-4" />Восстановить</Button>
+                : <Button size="sm" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload className="mr-2 size-4" />Загрузить файл</Button>}
             </div>
             <input ref={fileInput} type="file" hidden multiple accept=".xlsx,.xls,.pdf,.jpg,.jpeg,.png,.webp"
               onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
           </div>
           {view === "files" ? (
-            <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
+            <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!showArchive) upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
               {statements.isError && <p className="p-4" role="alert">Не удалось загрузить файлы.</p>}
               {statements.isLoading && <p className="p-4" role="status">Загружаю файлы…</p>}
-              {!statements.isLoading && !statements.isError && !statements.data?.length && <p className="p-5 text-sm text-muted-foreground">Загрузите PDF, Excel или фото ведомости.</p>}
+              {!statements.isLoading && !statements.isError && !statements.data?.length && <p className="p-5 text-sm text-muted-foreground">{showArchive ? "У объекта нет файлов." : "Загрузите PDF, Excel или фото ведомости."}</p>}
               {statements.data?.map(file => {
                 const count = rows.filter(row => row.statement_id === file.id).length;
                 return <div key={file.id} className="flex flex-wrap items-center gap-3 p-4">
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{count ? `Распознано позиций: ${count}` : "Позиции не распознаны"}</p></div>
                   {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
-                    : <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognize(file); await refresh(); })}>Распознать</Button>}
+                    : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognize(file); await refresh(); })}>Распознать</Button>}
                   <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void downloadStoredFile(file.file_url, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
                 </div>;
               })}
@@ -365,11 +394,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                     const link = row.procurement_request_id;
                     const request = link ? statuses.data?.get(link) : null;
                     return <tr key={row.id} className="border-t">
-                      <td className="p-3">{group === "material" && !link && <input type="checkbox" aria-label={`Выбрать ${row.name}`} checked={selected.has(row.id)}
+                      <td className="p-3">{!showArchive && group === "material" && !link && <input type="checkbox" aria-label={`Выбрать ${row.name}`} checked={selected.has(row.id)}
                         onChange={e => { const checked = e.target.checked; setSelected(previous => {
                           const next = new Set(previous); if (checked) next.add(row.id); else next.delete(row.id); return next;
                         }); }} />}</td>
-                      <td className="max-w-80 break-words p-3 font-medium">{link ? row.name : <button type="button" className="text-left hover:underline" title="Редактировать позицию" onClick={() => setEditing(row)}>{row.name}</button>}{row.type_mark && <div className="text-xs font-normal text-muted-foreground">{row.type_mark}</div>}</td>
+                      <td className="max-w-80 break-words p-3 font-medium">{link || showArchive ? row.name : <button type="button" className="text-left hover:underline" title="Редактировать позицию" onClick={() => setEditing(row)}>{row.name}</button>}{row.type_mark && <div className="text-xs font-normal text-muted-foreground">{row.type_mark}</div>}</td>
                       <td className="p-3">{row.standard || "—"}</td><td className="p-3 tabular-nums">{row.quantity?.toLocaleString("ru-RU", { maximumFractionDigits: 12 }) ?? "—"}</td>
                       <td className="p-3">{row.unit || "—"}</td><td className="max-w-56 break-words p-3">{row.notes || "—"}</td>
                       <td className="p-3">{link ? <Link className="font-medium text-primary hover:underline" to={`/requests/${link}`} title={request?.description}>{request?.status && request.status.trim() !== "Новая заявка" ? request.status : "Создана заявка на закупку"}</Link> : group === "material" ? "Не в закупке" : "—"}{link && <Button size="sm" variant="ghost" disabled={!!busy} aria-label="Скачать список ТМЦ по заявке" onClick={() => exportSelection(rows.filter(item => item.procurement_request_id === link))}><Download className="size-4" /></Button>}</td>
