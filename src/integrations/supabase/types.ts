@@ -1814,6 +1814,7 @@ export type Database = {
           item_type: string
           mass_per_unit: number | null
           name: string
+          notes: string | null
           organization_id: string
           price: number | null
           price_source: string
@@ -1822,6 +1823,7 @@ export type Database = {
           quantity: number | null
           row_number: number
           source_file_id: string | null
+          standard: string | null
           statement_id: string
           supplier: string | null
           total_price: number | null
@@ -1838,6 +1840,7 @@ export type Database = {
           item_type?: string
           mass_per_unit?: number | null
           name?: string
+          notes?: string | null
           organization_id: string
           price?: number | null
           price_source?: string
@@ -1846,6 +1849,7 @@ export type Database = {
           quantity?: number | null
           row_number?: number
           source_file_id?: string | null
+          standard?: string | null
           statement_id: string
           supplier?: string | null
           total_price?: number | null
@@ -1861,6 +1865,7 @@ export type Database = {
           item_type?: string
           mass_per_unit?: number | null
           name?: string
+          notes?: string | null
           organization_id?: string
           price?: number | null
           price_source?: string
@@ -1869,6 +1874,7 @@ export type Database = {
           quantity?: number | null
           row_number?: number
           source_file_id?: string | null
+          standard?: string | null
           statement_id?: string
           supplier?: string | null
           total_price?: number | null
@@ -6616,6 +6622,21 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      create_material_purchase: {
+        Args: {
+          p_applicant: string
+          p_date: string
+          p_executor: string
+          p_items: string[]
+          p_object: string
+          p_organization: string
+          p_priority: string
+          p_reason: string
+          p_request_object: string
+          p_title: string
+        }
+        Returns: string
+      }
       decide_crss_invoice: {
         Args: {
           decision: string
@@ -6830,6 +6851,10 @@ export type Database = {
       refresh_warehouse_inventory: {
         Args: { _inventory_id: string }
         Returns: Json
+      }
+      save_material_statement_rows: {
+        Args: { p_organization: string; p_rows: Json; p_statement: string }
+        Returns: undefined
       }
       seed_notification_routing: {
         Args: { _org_id: string }
