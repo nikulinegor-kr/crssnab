@@ -1080,6 +1080,9 @@ export const RequestsTable = ({
                           </span>
                         )}
                       />
+                      {!visibility.priority && request.priority === "Аварийно" && (
+                        <span className="inline-block px-1.5 text-xs font-medium text-destructive">Аварийно</span>
+                      )}
                       {overdue && <span className="inline-block rounded bg-destructive-soft px-1.5 text-xs font-medium text-destructive">Просрочен приход</span>}
                     </TableCell>
                   )}
