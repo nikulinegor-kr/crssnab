@@ -239,8 +239,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   });
 
   const createObject = () => run("Создаю объект…", async () => {
-    const { data, error } = await supabase.from("material_objects" as any)
-      .insert({ name: objectName.trim(), organization_id: org, year: new Date().getFullYear() }).select("id").single();
+    const { data, error } = await supabase.from("material_objects")
+      .insert({ name: objectName.trim(), organization_id: org!, year: new Date().getFullYear() }).select("id").single();
     if (error) throw error;
     await client.invalidateQueries({ queryKey: ["material-workspace-projects", org] });
     setShowArchive(false);
