@@ -6,6 +6,10 @@ export interface ParsedMaterialRow {
   quantity: number | null;
   price: number | null;
   total_price: number | null;
+  standard?: string | null;
+  type_mark?: string | null;
+  notes?: string | null;
+  item_type?: "material" | "work" | "customer_supply";
 }
 
 const NAME_PATTERNS = ["наименование", "название", "материал", "товар", "позиция", "работ", "name", "description"];
@@ -36,7 +40,7 @@ export function parseNumberLoose(val: unknown): number | null {
 
 const SKIP_NAME = /^(итого|всего|итог|раздел|подраздел|№|n\s*п\/п|примечание)\b/i;
 
-function parseSheet(rows: any[][]): ParsedMaterialRow[] {
+function parseSheet(rows: any[][], sheetName?: string): ParsedMaterialRow[] {
   if (!rows.length) return [];
 
   let headerIdx = -1;
@@ -83,15 +87,39 @@ function parseSheet(rows: any[][]): ParsedMaterialRow[] {
     headerIdx = -1; nameCol = best;
   }
 
+  const header = rows[headerIdx] || [];
+  const standardCol = header.findIndex(cell => /^(гост|ту|стандарт|норматив)/i.test(norm(cell)));
+  const notesCol = header.findIndex(cell => /примечани|комментар/i.test(norm(cell)));
+  const markCol = header.findIndex(cell => /^(марка|тип|артикул|код)/i.test(norm(cell)));
+  const typeCol = header.findIndex(cell => /^(вид|тип) (строки|позиции)$/i.test(norm(cell)));
+  const knownColumns = new Set([nameCol, unitCol, qtyCol, priceCol, totalCol, standardCol, notesCol, markCol, typeCol]);
+  let workSection = /^(работы|перечень работ|услуги)$/i.test(sheetName?.trim() ?? "");
   const out: ParsedMaterialRow[] = [];
   for (let r = headerIdx + 1; r < rows.length; r++) {
     const row = rows[r] || [];
     const name = String(row[nameCol] ?? "").replace(/\s+/g, " ").trim();
     if (!name || name.length < 2) continue;
+    if (sheetName && /^(работы|строительные работы|монтажные работы|материалы|оборудование|услуги)$/i.test(name)) {
+      workSection = /работы|услуги/i.test(name);
+      continue;
+    }
     if (/^[\d.,\s]+$/.test(name)) continue;
     if (SKIP_NAME.test(name)) continue;
+    const category = norm(row[typeCol]);
+    const itemType = /заказчик/.test(category) ? "customer_supply" :
+      /работ|услуг/.test(category) || (!category && (workSection || /^(монтаж|демонтаж|устройство|укладка|установка|разработка грунта|бетонирование|окраска|выполнение работ)(?:\s|$)/i.test(name))) ? "work" : "material";
+    const cellText = (column: number) => column < 0 ? null : String(row[column] ?? "").trim() || null;
+    const extraNotes = sheetName ? header.flatMap((label, column) => {
+      if (knownColumns.has(column) || !String(label ?? "").trim()) return [];
+      const value = cellText(column);
+      return value ? [`${String(label).trim()} — ${value}`] : [];
+    }) : [];
     out.push({
       name,
+      standard: cellText(standardCol),
+      type_mark: cellText(markCol),
+      notes: [cellText(notesCol), ...extraNotes].filter(Boolean).join("; ") || null,
+      item_type: itemType,
       unit: unitCol >= 0 ? String(row[unitCol] ?? "").trim() || null : null,
       quantity: qtyCol >= 0 ? parseNumberLoose(row[qtyCol]) : null,
       price: priceCol >= 0 ? parseNumberLoose(row[priceCol]) : null,
@@ -102,15 +130,16 @@ function parseSheet(rows: any[][]): ParsedMaterialRow[] {
 }
 
 /** Parses an xlsx/xls workbook (all sheets) and returns rows from the richest sheet. */
-export function parseMaterialsWorkbook(data: Uint8Array): ParsedMaterialRow[] {
+export function parseMaterialsWorkbook(data: Uint8Array, allSheets = false): ParsedMaterialRow[] {
   const workbook = XLSX.read(data, { type: "array", cellDates: false });
   let best: ParsedMaterialRow[] = [];
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
     const aoa = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: "", blankrows: false, raw: true });
-    const parsed = parseSheet(aoa as any[][]);
-    if (parsed.length > best.length) best = parsed;
+    const parsed = parseSheet(aoa as any[][], allSheets ? sheetName : undefined);
+    if (allSheets) best.push(...parsed);
+    else if (parsed.length > best.length) best = parsed;
   }
   return best;
 }
