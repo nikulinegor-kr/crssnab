@@ -67,6 +67,7 @@ Deno.serve(async (req) => {
   "driver_name": "ФИО водителя",
   "driver_phone": "Телефон водителя",
   "waybill_number": "Номер ТТН/накладной",
+  "sltk_tracking_code": "Только код отслеживания СЛТК из нижней таблицы",
   "load_date": "YYYY-MM-DD или пусто",
   "planned_arrival_date": "YYYY-MM-DD или пусто",
   "items": [
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
   ]
 }
 Правила:
+- Для документов СЛТК (SLTK) указывай transport_company «СЛТК», даже когда документ озаглавлен «Счёт на оплату». Найди нижнюю таблицу маршрута и колонку «№ ГН / Код отслеживания». Если в ячейке две строки, верхняя — № ГН, нижняя — код отслеживания. Скопируй нижнюю строку целиком в sltk_tracking_code, с буквами и ведущими нулями (например, НСБ0170417). Если код не виден, оставь это поле пустым. Номер счёта и № ГН никогда не являются кодом отслеживания СЛТК.
 - Если поля нет — верни пустую строку "" (для items — пустой массив [])
 - Даты только в формате YYYY-MM-DD
 - quantity — число (без кавычек), unit — краткая единица
@@ -110,6 +112,15 @@ Deno.serve(async (req) => {
       parsed = m ? JSON.parse(m[0]) : {};
     } catch {
       parsed = {};
+    }
+
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const { sltk_tracking_code, ...shipment } = parsed;
+      const trackingCode = typeof sltk_tracking_code === "string" ? sltk_tracking_code.trim() : "";
+      if (/слтк|sltk/i.test(String(shipment.transport_company ?? ""))) {
+        shipment.waybill_number = trackingCode;
+      }
+      parsed = shipment;
     }
 
     return new Response(JSON.stringify(parsed), {
