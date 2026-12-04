@@ -259,23 +259,22 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">Создайте объект, чтобы загрузить первую ведомость.</p>}
       {project && (
         <section className="min-w-0 rounded-xl border bg-card">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b p-4">
-            <label className="grid min-w-0 max-w-full gap-1 text-sm">Объект
-              <select className="max-w-full rounded-md border bg-background px-3 py-2" value={project.id} onChange={e => selectObject(e.target.value)} disabled={!!busy}>
-                {projects.data?.map(item => <option key={item.id} value={item.id}>{item.name} · {item.year}</option>)}
-              </select>
-            </label>
-            <Button disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload className="mr-2 size-4" />Загрузить ведомость</Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+            <select aria-label="Объект" className="min-w-0 max-w-full rounded-md border bg-background px-3 py-2 text-sm font-medium"
+              value={project.id} onChange={e => selectObject(e.target.value)} disabled={!!busy}>
+              {projects.data?.map(item => <option key={item.id} value={item.id}>{item.name} · {item.year}</option>)}
+            </select>
+            <Button size="sm" disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload className="mr-2 size-4" />Загрузить файл</Button>
             <input ref={fileInput} type="file" hidden multiple accept=".xlsx,.xls,.pdf,.jpg,.jpeg,.png,.webp"
               onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
           </div>
-          <div className="flex flex-wrap gap-2 border-b p-3">
-            <Button variant={view === "rows" ? "secondary" : "ghost"} onClick={() => setView("rows")}>Позиции · {rows.length}</Button>
-            <Button variant={view === "files" ? "secondary" : "ghost"} onClick={() => setView("files")}><FolderOpen className="mr-2 size-4" />Файлы · {statements.data?.length ?? 0}</Button>
-            {!!busy && <span className="self-center text-sm text-muted-foreground" role="status">{busy}</span>}
+          <div className="flex flex-wrap items-center gap-1 border-b px-3 py-2">
+            <Button size="sm" aria-pressed={view === "rows"} variant={view === "rows" ? "secondary" : "ghost"} onClick={() => setView("rows")}>Позиции</Button>
+            <Button size="sm" aria-pressed={view === "files"} variant={view === "files" ? "secondary" : "ghost"} onClick={() => setView("files")}><FolderOpen className="mr-2 size-4" />Файлы</Button>
+            {!!busy && <span className="ml-2 text-sm text-muted-foreground" role="status">{busy}</span>}
           </div>
           {view === "files" ? (
-            <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files); }} className="divide-y">
+            <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
               {statements.isError && <p className="p-4" role="alert">Не удалось загрузить файлы.</p>}
               {statements.isLoading && <p className="p-4" role="status">Загружаю файлы…</p>}
               {!statements.isLoading && !statements.isError && !statements.data?.length && <p className="p-5 text-sm text-muted-foreground">Загрузите PDF, Excel или фото ведомости.</p>}
@@ -284,7 +283,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 return <div key={file.id} className="flex flex-wrap items-center gap-3 p-4">
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{count ? `Распознано позиций: ${count}` : "Позиции не распознаны"}</p></div>
-                  {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setView("rows"); }}>Позиции</Button>
+                  {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
                     : <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognize(file); await refresh(); })}>Распознать</Button>}
                   <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void downloadStoredFile(file.file_url, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
                 </div>;
@@ -293,7 +292,9 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2 p-3">
-                {(Object.keys(groups) as Array<keyof typeof groups>).map(key => <Button key={key} size="sm" variant={group === key ? "secondary" : "ghost"} onClick={() => setGroup(key)}>{groups[key]} · {rows.filter(row => (row.item_type || "material") === key).length}</Button>)}
+                <select aria-label="Тип позиции" className="min-w-0 max-w-full rounded-md border bg-background px-3 py-2 text-sm" value={group} onChange={e => setGroup(e.target.value as keyof typeof groups)}>
+                  {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
                 <Input className="w-full sm:ml-auto sm:w-56" placeholder="Поиск по позициям" aria-label="Поиск по позициям" value={search} onChange={e => setSearch(e.target.value)} />
                 {fileFilter && <Button variant="outline" onClick={() => setFileFilter("")}>Показать все файлы</Button>}
               </div>
