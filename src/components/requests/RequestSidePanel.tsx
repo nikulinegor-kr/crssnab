@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { interceptRequestStatus, openRequestDeliveryReceipt, openRequestLogistics } from "@/lib/requestDeliveryReceipt";
 import { hasShipmentArrived, useRequestShipments } from "@/hooks/useRequestShipments";
 import { isPartiallyDelivered, RequestShipmentsTree, ShipmentsProgressChip } from "./RequestShipmentsTree";
@@ -82,12 +83,14 @@ const MIN_PANEL_WIDTH = 360;
 const MAX_PANEL_WIDTH = 720;
 const VIEW_SECTIONS = [
   { id: "overview", label: "Обзор" },
-  { id: "invoice", label: "Счёт" },
+  { id: "invoice", label: "Счёт и оплата" },
   { id: "logistics", label: "Логистика" },
   { id: "items", label: "Позиции" },
+  { id: "docs", label: "Файлы" },
+  { id: "tasks", label: "Задачи" },
   { id: "movement", label: "Движение" },
 ] as const;
-type ViewSection = typeof VIEW_SECTIONS[number]["id"] | "docs" | "tasks";
+type ViewSection = typeof VIEW_SECTIONS[number]["id"];
 
 function RequestViewSection({ section, title, children, defaultOpen, onToggle }: {
   section?: ViewSection;
@@ -1008,6 +1011,9 @@ export const RequestSidePanel = ({
       <RequestViewSection section="items" title={`Позиции · ${items?.length || 0}`} onToggle={setPositionsOpen}>
         {positionsOpen && itemsBlock}
       </RequestViewSection>
+      <RequestViewSection section="docs" title="Файлы и документы">
+        {docsBlock}
+      </RequestViewSection>
       <RequestViewSection section="tasks" title="Задачи по заявке">
         {linkedTasksBlock}
       </RequestViewSection>
@@ -1022,9 +1028,6 @@ export const RequestSidePanel = ({
           onReady={onMovementReady}
         />
         {movementBlock}
-      </RequestViewSection>
-      <RequestViewSection section="docs" title="Файлы и документы">
-        {docsBlock}
       </RequestViewSection>
     </div>
   );
@@ -1133,6 +1136,17 @@ export const RequestSidePanel = ({
               )}
             </div>
 
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <span><span className="text-muted-foreground">Исполнитель:</span> {request.executor ? formatPersonName(request.executor) : "Не назначен"}</span>
+              {request.delivery_date && <span><span className="text-muted-foreground">Приход:</span> {dt(request.delivery_date)}</span>}
+              {request.status !== "Доставлено" && (
+                <Button type="button" size="sm" variant="outline" onClick={() => goToSection(
+                  request.status === "В пути" || request.shipment_date ? "logistics" : "invoice"
+                )}>
+                  {request.status === "В пути" || request.shipment_date ? "Открыть логистику" : "Открыть счёт и оплату"}
+                </Button>
+              )}
+            </div>
             <RequestRoute request={request} />
 
             <div className="request-view-field-grid request-view-meta">
@@ -1241,6 +1255,9 @@ export const RequestSidePanel = ({
             Редактировать
           </Button>
         )}
+        <Button asChild size="sm" variant="ghost" className="h-9 gap-1 px-3 text-sm">
+          <Link to={`/requests/${request.id}`}>Полная карточка</Link>
+        </Button>
         <Button
           size="sm"
           variant="outline"

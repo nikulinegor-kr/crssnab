@@ -1,3 +1,4 @@
+import { RequestAttentionReason } from "./RequestAttentionReason";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Request } from "@/hooks/useRequests";
 import { getStatusColor } from "@/hooks/useRequestsFilters";
@@ -14,11 +15,12 @@ interface Props {
   onOpen: (request: Request) => void;
   grouped?: boolean;
   arrivalLabel?: string;
+  attentionFilter?: string | null;
 }
 
 let savedScroll = 0;
 
-export const MobileRequestRow = ({ request, onOpen, arrivalLabel = "Приход", shipmentProgress }: { request: Request; onOpen: (r: Request) => void; arrivalLabel?: string; shipmentProgress?: { total: number; delivered: number } }) => {
+export const MobileRequestRow = ({ request, onOpen, arrivalLabel = "Приход", attentionFilter, shipmentProgress }: { request: Request; onOpen: (r: Request) => void; arrivalLabel?: string; attentionFilter?: string | null; shipmentProgress?: { total: number; delivered: number } }) => {
   const overdue = isArrivalOverdue(request);
   return (
     <li className="border-b border-border last:border-b-0">
@@ -36,13 +38,14 @@ export const MobileRequestRow = ({ request, onOpen, arrivalLabel = "Приход
         {shipmentProgress && isPartiallyDelivered(shipmentProgress) && (
           <span className="mt-1 block"><ShipmentsProgressChip {...shipmentProgress} /></span>
         )}
+        <RequestAttentionReason request={request} filter={attentionFilter} />
         <span className="mt-1 block break-words text-[13px] text-muted-foreground">ТК {request.transport_company?.trim() || "—"}</span>
       </button>
     </li>
   );
 };
 
-export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true, arrivalLabel }: Props) => {
+export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true, arrivalLabel, attentionFilter }: Props) => {
   const ref = useRef<HTMLDivElement>(null);
   const listId = useId();
   const [activePhase, setActivePhase] = useState<string | null>();
@@ -65,7 +68,7 @@ export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true,
   return (
     <div ref={ref} onScroll={(e) => { savedScroll = e.currentTarget.scrollTop; }} className="mobile-request-list min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-card pb-[calc(6rem+env(safe-area-inset-bottom))]">
       {!grouped ? (
-        <ul className="px-4">{requests.map(request => <MobileRequestRow key={request.id} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
+        <ul className="px-4">{requests.map(request => <MobileRequestRow key={request.id} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} attentionFilter={attentionFilter} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
       ) : groups.map(phase => {
         const expanded = expandedPhase === phase.key;
         const limit = limits[phase.key] ?? 8;
@@ -88,7 +91,7 @@ export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true,
             </h2>
             <div id={contentId} hidden={!expanded} className="px-4">
               {expanded && <>
-                <ul>{phase.items.slice(0, limit).map(request => <MobileRequestRow key={request.id} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
+                <ul>{phase.items.slice(0, limit).map(request => <MobileRequestRow key={request.id} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} attentionFilter={attentionFilter} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
                 {phase.items.length > limit && <button type="button" className="min-h-11 w-full border-t text-sm font-medium text-primary" onClick={() => setLimits(current => ({ ...current, [phase.key]: limit + 20 }))}>Показать ещё ({phase.items.length - limit})</button>}
               </>}
             </div>

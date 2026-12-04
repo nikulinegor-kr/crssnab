@@ -1,3 +1,5 @@
+import { RequestAttentionReason } from "./RequestAttentionReason";
+import { useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
 import { interceptRequestStatus, requiresLogistics } from "@/lib/requestDeliveryReceipt";
 import { sendRequestToAppleReminders } from "@/lib/appleReminders";
 import { Bell } from "lucide-react";
@@ -106,9 +108,6 @@ function summarizeGroup(items: any[]) {
 const PAGE_SIZE_OPTIONS = [0, 25, 50, 100, 250];
 const pageSizeLabel = (size: number) => (size === 0 ? "Все" : String(size));
 const STORAGE_KEY = "requests-page-size-v2";
-const DENSITY_STORAGE_KEY = "requests-table-density";
-
-type RowDensity = "compact" | "normal" | "roomy";
 
 const statusDotClass = (value: string) => {
   const status = value.trim().replace(/\s+/g, " ");
@@ -132,6 +131,7 @@ interface RequestsTableProps {
   onDuplicateClick?: (request: Request) => void;
   onCreateProcurement?: (request: Request) => void;
   searchQuery?: string;
+  attentionFilter?: string | null;
   favoriteIds?: Set<string>;
   onToggleFavorite?: (requestId: string) => void;
   activeRequestId?: string | null;
@@ -156,6 +156,7 @@ export const RequestsTable = ({
   onDuplicateClick,
   onCreateProcurement,
   searchQuery = "",
+  attentionFilter,
   favoriteIds,
   onToggleFavorite,
   activeRequestId,
@@ -258,11 +259,8 @@ export const RequestsTable = ({
     };
   }, [isLoading, requests?.length]);
   const { scale: uiScale, setScale: setUiScale } = useUiScale();
-  const [density, setDensity] = useState<RowDensity>(() => {
-    const saved = localStorage.getItem(DENSITY_STORAGE_KEY);
-    return saved === "normal" || saved === "roomy" ? saved : "compact";
-  });
-  
+  const { density, setDensity } = useWorkspaceTableDensity();
+
   // Меню статуса / приоритета / исполнителя (клик по ячейке либо клавиши S / P / I)
   const [openMenu, setOpenMenu] = useState<{ id: string; field: "status" | "priority" | "executor" } | null>(null);
 
@@ -553,7 +551,6 @@ export const RequestsTable = ({
             className="h-6 px-2 text-xs"
             onClick={() => {
               setDensity(value);
-              localStorage.setItem(DENSITY_STORAGE_KEY, value);
               setUiScale(scale);
             }}
           >
@@ -1008,6 +1005,9 @@ export const RequestsTable = ({
                                 >
                                   <HighlightText text={request.description} searchQuery={searchQuery} />
                                 </button>
+                                {!visibility.status && (
+                                  <RequestAttentionReason request={request} filter={attentionFilter} />
+                                )}
                                 {shipmentsSummary?.[request.id] && (
                                   <div className="flex items-center gap-2 flex-wrap">
                                     {(!visibility.status || !partiallyDelivered) &&
@@ -1083,7 +1083,8 @@ export const RequestsTable = ({
                       {!visibility.priority && request.priority === "Аварийно" && (
                         <span className="inline-block px-1.5 text-xs font-medium text-destructive">Аварийно</span>
                       )}
-                      {overdue && <span className="inline-block rounded bg-destructive-soft px-1.5 text-xs font-medium text-destructive">Просрочен приход</span>}
+                      <RequestAttentionReason request={request} filter={attentionFilter} />
+                      {overdue && attentionFilter !== "overdue" && <span className="inline-block rounded bg-destructive-soft px-1.5 text-xs font-medium text-destructive">Просрочен приход</span>}
                     </TableCell>
                   )}
 

@@ -699,6 +699,8 @@ const Requests = () => {
             requests={requests}
             specialDateFilter={filters.specialDateFilter}
             setSpecialDateFilter={filters.setSpecialDateFilter}
+            resultCount={visibleRequests.length}
+            contractor={filters.hasUrlFilters ? searchParams.get("contractor") : null}
             viewControls={viewControls}
           />
 
@@ -724,6 +726,7 @@ const Requests = () => {
             <div className="requests-table-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
               <MobileRequestList
                 requests={visibleRequests}
+                attentionFilter={filters.specialDateFilter}
                 isLoading={isLoading}
                 grouped={groupByPhase}
                 onOpen={handleEditClick}
@@ -734,6 +737,7 @@ const Requests = () => {
 
             <RequestsTable
               requests={visibleRequests}
+              attentionFilter={filters.specialDateFilter}
               isLoading={isLoading}
               selectedRequestIds={selectedRequestIds}
               toggleRequestSelection={toggleRequestSelection}
@@ -796,6 +800,8 @@ const Requests = () => {
             requests={requests}
             specialDateFilter={filters.specialDateFilter}
             setSpecialDateFilter={filters.setSpecialDateFilter}
+            resultCount={visibleRequests.length}
+            contractor={filters.hasUrlFilters ? searchParams.get("contractor") : null}
             viewControls={viewControls}
           />
 

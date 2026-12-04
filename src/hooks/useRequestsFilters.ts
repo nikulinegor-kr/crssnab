@@ -244,7 +244,6 @@ export const useRequestsFilters = (
     const isNew = searchParams.get("new");
     const filter = searchParams.get("filter") as SpecialDateFilter | null;
     const paymentStatus = searchParams.get("payment_status");
-    const contractor = searchParams.get("contractor");
 
     // If any URL param is present, reset everything to defaults first
     if (hasUrlFilters) {
@@ -259,10 +258,6 @@ export const useRequestsFilters = (
       setTransportCompanyFilter("all");
       setHideDelivered(false);
       setSpecialDateFilter(null);
-    }
-
-    if (contractor) {
-      setSearchQuery(contractor);
     }
 
 
@@ -293,12 +288,14 @@ export const useRequestsFilters = (
     }
   }, [urlFilterKey, hasUrlFilters, searchParams]);
 
+  const urlContractor = searchParams.get("contractor")?.trim().toLowerCase();
   const filteredRequests = useMemo(() => {
     const today = startOfToday();
     const sevenDaysAgo = addDays(today, -7);
     const sevenDaysFromNow = addDays(today, 7);
     
     return requests?.filter((request) => {
+      if (urlContractor && request.contractor?.trim().toLowerCase() !== urlContractor) return false;
       if (mineOnly && !isMyOpenRequest(request, authUserId ?? null)) return false;
       if (openOnly && !isOpenRequest(request)) return false;
       // Special date filter
@@ -413,7 +410,9 @@ export const useRequestsFilters = (
     specialDateFilter,
     objectFilter,
     transportCompanyFilter,
-  , phaseMode]);
+    urlContractor,
+    phaseMode,
+  ]);
 
   const uniqueApplicants = useMemo(() => {
     return Array.from(

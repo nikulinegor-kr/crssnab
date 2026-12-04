@@ -14,7 +14,7 @@ import { resolveSignedUrl } from "@/lib/storageUrl";
 import { requestFileName } from "@/lib/requestDocuments";
 import { saveImageFile } from "@/lib/saveImage";
 import { z } from "zod";
-import { revealRequestErrors, validateRequiredZrsFields } from "./requiredZrsFields";
+import { focusRequestError, revealRequestErrors, validateRequiredZrsFields } from "./requiredZrsFields";
 import { getRequestInvoiceMaxError } from "@/lib/requestInvoiceMax";
 import { buildRequestZrsLines } from "@/lib/requestZrs";
 
@@ -74,6 +74,9 @@ export const AdditionalSection = ({
     : (latestLocalSource?.key ?? (sources.length === 1 ? sources[0].key : ""));
   const hasZrs = documentFiles.some(file => isZrs(file.name)) || storedFiles.some(source => isZrs(source.name));
   const hasAttachments = documentFiles.length > 0 || storedFiles.length > 0;
+  const zrsSchema = z.object({}).passthrough().superRefine((values, context) => validateRequiredZrsFields(values, context, true));
+  const zrsValidation = zrsSchema.safeParse(formValues);
+  const zrsIssues = zrsValidation.success ? [] : zrsValidation.error.issues;
 
   const handleCopyZRS = async () => {
     const zrsText = getZrsLines().join("\n");
@@ -93,7 +96,7 @@ export const AdditionalSection = ({
 
   const insertIntoFile = async (originalFile: File) => {
     if (disabled || isPreparing || sendingZrs.current) return;
-    const validation = z.object({}).passthrough().superRefine((values, context) => validateRequiredZrsFields(values, context, true)).safeParse(form.getValues());
+    const validation = zrsSchema.safeParse(form.getValues());
     if (!validation.success) {
       const errors = Object.fromEntries(validation.error.issues.map(issue => {
         const field = String(issue.path[0]);
@@ -102,7 +105,7 @@ export const AdditionalSection = ({
         return [field, error];
       }));
       revealRequestErrors(errors);
-      toast({ title: "Заполните данные заявки и счёта", description: "Проверьте поля со звёздочкой перед вставкой ЗРС.", variant: "destructive" });
+      toast({ title: "Заполните данные заявки и счёта", description: validation.error.issues.map(issue => issue.message).join(". "), variant: "destructive" });
       return;
     }
     setIsPreparing(true);
@@ -135,8 +138,9 @@ export const AdditionalSection = ({
   const handleInsertIntoInvoice = async () => {
     const fields = ["description", "applicant", "applicant_justification", "priority", "availability_delivery_time", "estimated_delivery_days", "payment_percentage", "executor"];
     if (!await form.trigger(fields)) {
-      revealRequestErrors(Object.fromEntries(fields.map(name => [name, form.getFieldState(name).error])));
-      toast({ title: "Заполните обязательные поля ЗРС", description: "Проверьте поля со звёздочкой в заявке, счетах и логистике.", variant: "destructive" });
+      const errors = Object.fromEntries(fields.map(name => [name, form.getFieldState(name).error]));
+      revealRequestErrors(errors);
+      toast({ title: "Заполните обязательные поля ЗРС", description: Object.values(errors).flatMap(error => error?.message ? [error.message] : []).join(". "), variant: "destructive" });
       return;
     }
     if (!sources.length) {
@@ -294,6 +298,12 @@ export const AdditionalSection = ({
             </select>
           </label>}
           <p className="text-xs text-muted-foreground">{hasZrs && !sources.length ? "Счёт с ЗРС уже прикреплён." : sources.length ? "ЗРС добавляется в прикреплённый PDF после всех позиций и итогов." : "Прикрепите PDF в разделе «Счета»."}</p>
+          {!disabled && !hasZrs && zrsIssues.length > 0 && <ul aria-label="Что нужно для ЗРС" className="space-y-1 text-sm text-muted-foreground">
+            {zrsIssues.map(issue => {
+              const field = String(issue.path[0]);
+              return <li key={field}><button type="button" className="text-left underline" onClick={() => focusRequestError(field, () => form.setFocus(field))}>{issue.message}</button></li>;
+            })}
+          </ul>}
           <div className="request-zrs-preview" aria-label="Предпросмотр ЗРС">
             {getZrsLines().map((line) => <p key={line}>{line}</p>)}
           </div>

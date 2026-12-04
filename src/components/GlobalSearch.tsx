@@ -48,6 +48,7 @@ export function GlobalSearch() {
   const [isOpen, setIsOpen] = useState(false);
   // Полный список заявок грузим только когда поиск открыт
   const { data: requests } = useRequests(false);
+  const [resultType, setResultType] = useState<SearchResult["type"] | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -129,7 +130,7 @@ export function GlobalSearch() {
     return () => document.removeEventListener("keydown", handleKey);
   }, []);
 
-  const results = useMemo((): SearchResult[] => {
+  const matchesByRank = useMemo((): SearchResult[] => {
     if (!query.trim()) return [];
     const q = query.toLowerCase().trim();
     const words = q.split(/\s+/);
@@ -313,9 +314,32 @@ export function GlobalSearch() {
     const exactSupplierIds = new Set(suppliers?.filter(s =>
       s.name.trim().toLowerCase() === q || s.inn?.trim() === q
     ).map(s => s.id));
-    const exactSuppliers = items.filter(item => item.type === "supplier" && exactSupplierIds.has(item.id));
-    return [...exactSuppliers, ...items.filter(item => !exactSuppliers.includes(item))].slice(0, 15);
+    const requestById = new Map(requests?.map(request => [request.id, request]));
+    const exact = items.filter(item => {
+      if (item.type === "supplier") return exactSupplierIds.has(item.id);
+      if (item.type === "contractor") return item.title.trim().toLowerCase() === q;
+      const request = requestById.get(item.id);
+      const number = item.type === "invoice" ? request?.invoice_number
+        : item.type === "shipment" ? request?.waybill_number
+        : item.type === "request" ? request?.request_number : null;
+      return number?.trim().toLowerCase() === q;
+    });
+    const exactSet = new Set(exact);
+    return [...exact, ...items.filter(item => !exactSet.has(item))];
   }, [query, requests, objects, suppliers, products, warehouses]);
+
+  const groups = useMemo(() => {
+    const grouped = new Map<SearchResult["type"], SearchResult[]>();
+    for (const match of matchesByRank) {
+      const group = grouped.get(match.type) ?? [];
+      if (!grouped.has(match.type)) grouped.set(match.type, group);
+      group.push(match);
+    }
+    return [...grouped];
+  }, [matchesByRank]);
+  const results = useMemo(() => groups.flatMap(([type, matches]) =>
+    resultType ? (type === resultType ? matches : []) : matches.slice(0, 3)
+  ), [groups, resultType]);
 
   useEffect(() => {
     setSelectedIndex(-1);
@@ -378,6 +402,7 @@ export function GlobalSearch() {
           placeholder="Поиск... (⌘K)"
           value={query}
           onChange={(e) => {
+            setResultType(null);
             setQuery(e.target.value);
             setIsOpen(true);
           }}
@@ -390,6 +415,7 @@ export function GlobalSearch() {
             type="button"
             aria-label="Очистить поиск"
             onClick={() => {
+              setResultType(null);
               setQuery("");
               setIsOpen(false);
               setSelectedIndex(-1);
@@ -409,6 +435,15 @@ export function GlobalSearch() {
               Ничего не найдено
             </div>
           )}
+          {groups.length > 0 && <div aria-label="Типы результатов" role="group" className="flex flex-wrap gap-1 border-b p-2">
+            {([null, ...groups.map(([type]) => type)] as const).map(type => (
+              <button key={type ?? "all"} type="button" aria-pressed={type === resultType}
+                className={cn("rounded px-2 py-1 text-xs", type === resultType ? "bg-primary/10 font-medium" : "hover:bg-muted")}
+                onClick={() => { setResultType(type); setSelectedIndex(-1); inputRef.current?.focus(); }}>
+                {type === null ? "Все" : `${TYPE_LABELS[type]} · ${groups.find(([key]) => key === type)?.[1].length ?? 0}`}
+              </button>
+            ))}
+          </div>}
           <div id={listboxId} role="listbox" aria-label="Результаты поиска" className="max-h-[400px] overflow-y-auto">
             {results.map((result, idx) => {
               const iconConfig = ICONS[result.type];

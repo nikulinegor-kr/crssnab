@@ -1,3 +1,4 @@
+import { WorkspaceTableDensity, useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,6 +57,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const { toast } = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
+  const tableDensity = useWorkspaceTableDensity();
   const [objectId, setObjectId] = useState("");
   const [showArchive, setShowArchive] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -64,6 +66,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const [group, setGroup] = useState<keyof typeof groups>("material");
   const [search, setSearch] = useState("");
   const [fileFilter, setFileFilter] = useState("");
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [rememberObject, setRememberObject] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [objectDialog, setObjectDialog] = useState(false);
   const [objectName, setObjectName] = useState("");
@@ -111,20 +115,31 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       .eq("organization_id", org!).order("name").order("id").range(from, from + 499)),
   });
 
+  const objectLinkKey = org && project ? `crss:material-purchase-object:${org}:${project.id}` : null;
   useEffect(() => {
     if (!purchase || !project || !requestObjects.data) return;
     const name = project.name.trim().toLocaleLowerCase("ru");
     const matches = requestObjects.data.filter(object => object.name.trim().toLocaleLowerCase("ru") === name);
-    if (matches.length === 1) {
-      setDraft(previous => previous.object ? previous : { ...previous, object: matches[0].id });
+    let previousObject: string | null = null;
+    try {
+      if (objectLinkKey) previousObject = localStorage.getItem(objectLinkKey);
+    } catch {
+      // Browser storage may be disabled.
     }
-  }, [purchase, project, requestObjects.data]);
+    const matchedObject = requestObjects.data.find(object => object.id === previousObject)
+      ?? (matches.length === 1 ? matches[0] : undefined);
+    if (matchedObject) {
+      setDraft(previous => previous.object ? previous : { ...previous, object: matchedObject.id });
+    }
+  }, [purchase, project, requestObjects.data, objectLinkKey]);
 
   const rows = positions.data ?? [];
   const chosen = rows.filter(row => selected.has(row.id) && !row.procurement_request_id && (!row.item_type || row.item_type === "material"));
-  const shown = rows.filter(row => (row.item_type || "material") === group
+  const shown = selectedOnly ? chosen : rows.filter(row => (row.item_type || "material") === group
     && (!fileFilter || row.statement_id === fileFilter)
     && [row.name, row.standard, row.type_mark, row.notes].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
+  const shownIds = new Set(shown.map(row => row.id));
+  const hiddenChosenCount = chosen.filter(row => !shownIds.has(row.id)).length;
   const reportError = (error: unknown) => toast({
     title: "Не удалось выполнить действие",
     description: (error as { message?: string })?.message || "Попробуйте ещё раз.",
@@ -242,8 +257,16 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       p_executor: draft.executor, p_priority: draft.priority, p_reason: draft.reason, p_date: day(),
     });
     if (error) throw error;
+    if (rememberObject && objectLinkKey) {
+      try {
+        localStorage.setItem(objectLinkKey, draft.object);
+      } catch {
+        toast({ title: "Не удалось запомнить объект", description: "В браузере недоступно локальное хранилище." });
+      }
+    }
     setPurchase(false);
     setSelected(new Set());
+    setSelectedOnly(false);
     await Promise.all([refresh(), client.invalidateQueries({ queryKey: ["requests"] })]);
     toast({ title: "Создана заявка на закупку" });
   });
@@ -285,6 +308,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
 
   const selectObject = (id: string, nextView: typeof view = "rows") => {
     setCollapsed(false);
+    setSelectedOnly(false);
     setObjectId(id);
     setSelected(new Set());
     setFileFilter("");
@@ -393,13 +417,15 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                   {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
                 <Input className="w-full sm:ml-auto sm:w-56" placeholder="Поиск по позициям" aria-label="Поиск по позициям" value={search} onChange={e => setSearch(e.target.value)} />
+                <WorkspaceTableDensity {...tableDensity} />
+                {selectedOnly && !chosen.length && <Button variant="outline" onClick={() => setSelectedOnly(false)}>Вернуться к фильтрам</Button>}
                 {fileFilter && <Button variant="outline" onClick={() => setFileFilter("")}>Показать все файлы</Button>}
               </div>
               {positions.isError && <WorkspaceLoadError title="Не удалось загрузить позиции" onRetry={() => void positions.refetch()} />}
               {positions.isLoading && <p role="status" className="p-4">Загружаю позиции…</p>}
               {!positions.isLoading && !positions.isError && !shown.length && <p className="p-5 text-sm text-muted-foreground">В этом списке пока нет позиций.</p>}
-              {!!shown.length && <div className="max-w-full overflow-x-auto">
-                <table className="w-full min-w-[740px] border-collapse text-left text-sm">
+              {!!shown.length && <div className="workspace-data max-w-full overflow-x-auto" data-density={tableDensity.density}>
+                <table className="workspace-density-table w-full min-w-[740px] border-collapse text-left text-sm">
                   <thead className="bg-muted/60 text-muted-foreground"><tr>
                     <th className="p-3"><span className="sr-only">Выбрать</span></th>
                     {["Наименование", "ГОСТ / ТУ", "Количество", "Ед. изм.", "Примечания", "Этап закупки"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}
@@ -408,7 +434,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                     const link = row.procurement_request_id;
                     const request = link ? statuses.data?.get(link) : null;
                     return <tr key={row.id} className="border-t">
-                      <td className="p-3">{!showArchive && group === "material" && !link && <input type="checkbox" aria-label={`Выбрать ${row.name}`} checked={selected.has(row.id)}
+                      <td className="p-3">{!showArchive && (group === "material" || selectedOnly) && !link && <input type="checkbox" aria-label={`Выбрать ${row.name}`} checked={selected.has(row.id)}
                         onChange={e => { const checked = e.target.checked; setSelected(previous => {
                           const next = new Set(previous); if (checked) next.add(row.id); else next.delete(row.id); return next;
                         }); }} />}</td>
@@ -421,9 +447,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 </table>
               </div>}
               {!!chosen.length && <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 p-3">
-                <span className="mr-auto text-sm font-medium">В списке ТМЦ · {chosen.length}</span>
+                <span className="mr-auto text-sm font-medium">В списке ТМЦ · {chosen.length}{hiddenChosenCount > 0 && ` · скрыто фильтрами: ${hiddenChosenCount}`}</span>
+                <Button variant="ghost" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(value => !value)}>{selectedOnly ? "Вернуться к фильтрам" : "Показать выбранные"}</Button>
+                <Button variant="ghost" onClick={() => { setSelected(new Set()); setSelectedOnly(false); }}>Снять выбор</Button>
                 <Button variant="outline" disabled={!!busy} onClick={() => exportSelection(chosen)}><Download className="mr-2 size-4" />Скачать Excel</Button>
-                <Button disabled={!!busy} onClick={() => { setDraft(previous => ({ ...previous, object: "", title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
+                <Button disabled={!!busy} onClick={() => { setRememberObject(false); setDraft(previous => ({ ...previous, object: "", title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
               </div>}
             </>
           )}
@@ -475,12 +503,23 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       <Dialog open={purchase} onOpenChange={open => { if (!busy) setPurchase(open); }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>Заявка на закупку · {chosen.length} поз.</DialogTitle></DialogHeader>
           <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void createPurchase(); }}>
+            <p className="text-sm text-muted-foreground">Объект ведомости: {project?.name}</p>
             <label className="grid gap-1 text-sm">Объект заявки
               <select required className="rounded-md border bg-background p-2" value={draft.object} onChange={e => setDraft({ ...draft, object: e.target.value })}>
                 <option value="">Выберите объект CRM</option>
                 {requestObjects.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={rememberObject} onChange={event => setRememberObject(event.target.checked)} />
+              Запомнить связь в этом браузере
+            </label>
+            <details open className="rounded-md border p-2 text-sm">
+              <summary className="cursor-pointer">Состав заявки · {chosen.length}</summary>
+              <ul className="mt-2 max-h-48 list-disc overflow-y-auto pl-5">
+                {chosen.map(row => <li key={row.id}>{row.name} · {row.quantity ?? "—"} {row.unit}</li>)}
+              </ul>
+            </details>
             {requestObjects.isError && <p role="alert">Не удалось загрузить объекты CRM.</p>}
             {(["title", "applicant", "executor", "reason"] as const).map((field, index) => <label key={field} className="grid gap-1 text-sm">
               {["Название заявки", "Заявитель", "Исполнитель", "Обоснование"][index]}

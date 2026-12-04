@@ -64,3 +64,16 @@ export function revealRequestErrors(errors: FieldErrors) {
     window.dispatchEvent(new CustomEvent(REQUEST_SECTION_OPEN_EVENT, { detail: "req-sec-logistics" }));
   }
 }
+
+export function focusRequestError(field: string, focus: (field: string) => void) {
+  const scope = document.activeElement?.closest("form") ?? document;
+  revealRequestErrors({ [field]: {} });
+  requestAnimationFrame(() => {
+    const container = scope.querySelector(`[data-form-field="${CSS.escape(field)}"]`);
+    const control = container?.querySelector<HTMLElement>(
+      "input:not([type=hidden]):enabled, textarea:enabled, select:enabled, button[role=combobox]:enabled",
+    );
+    if (control) control.focus();
+    else focus(field);
+  });
+}

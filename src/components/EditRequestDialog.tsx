@@ -1,7 +1,7 @@
 import { interceptRequestStatus, openRequestLogistics, requiresLogistics, type RequestWorkflowPatch } from "@/lib/requestDeliveryReceipt";
 import { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
 import { useForm, type SubmitErrorHandler } from "react-hook-form";
-import { revealRequestErrors, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
+import { focusRequestError, revealRequestErrors, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -728,9 +728,8 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
   }, [request?.id, form, clearDraft]);
 
   const errorSummaryRef = useRef<HTMLDivElement>(null);
-  const validationMessages = [...new Set(Object.values(form.formState.errors)
-    .map(error => error?.message)
-    .filter((message): message is string => typeof message === "string"))];
+  const validationMessages = Object.entries(form.formState.errors).flatMap(([field, error]) =>
+    typeof error?.message === "string" ? [{ field: field as keyof RequestFormData, message: error.message }] : []);
 
   const handleInvalidSubmit: SubmitErrorHandler<RequestFormData> = (errors) => {
     revealRequestErrors(errors);
@@ -928,7 +927,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       setServerSaveState('error');
       toast({
         title: "Ошибка",
-        description: error.message || "Не удалось сохранить заявку",
+        description: "Проверьте данные заявки и повторите сохранение. Если ошибка повторится, сообщите номер заявки администратору.",
         variant: "destructive",
       });
     } finally {
@@ -1092,7 +1091,9 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
             className="rounded-md border border-destructive/40 bg-destructive-soft p-3 text-sm text-destructive">
             <p id={`${formId}-errors`} className="font-semibold">Исправьте отмеченные поля</p>
             <ul className="mt-1 list-disc space-y-1 pl-5">
-              {validationMessages.map(message => <li key={message}>{message}</li>)}
+              {validationMessages.map(({ field, message }) => <li key={field}>
+                <button type="button" className="text-left underline" onClick={() => focusRequestError(field, () => form.setFocus(field))}>{message}</button>
+              </li>)}
             </ul>
           </div>
         )}
