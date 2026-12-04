@@ -54,7 +54,7 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
       <div className="h-screen min-h-0 flex w-full overflow-hidden bg-gradient-to-br from-background via-background to-background/95">
         <AppSidebar />
         
-        <div className="flex-1 grid min-w-0 min-h-0 h-full grid-rows-[auto_minmax(0,1fr)]">
+        <div className="flex-1 grid min-w-0 min-h-0 h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
 
           <header className="mobile-app-header h-14 flex items-center justify-between border-b border-border/40 glassmorphism px-4 sticky top-0 z-10">
             <div className="flex items-center gap-3">
@@ -80,7 +80,7 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
 
 
           <main id="main-content" className={cn(
-            "min-w-0 min-h-0 h-full overflow-x-auto",
+            "min-w-0 min-h-0 h-full max-w-full overflow-x-hidden",
             fullBleed ? "overflow-y-hidden" : "overflow-y-auto overscroll-contain"
           )}>
             {fullBleed ? (
