@@ -499,6 +499,7 @@ export const RequestsTable = ({
           variant="ghost"
           size="icon"
           className="h-6 w-6"
+          aria-label="Первая страница"
           onClick={() => goToPage(1)}
           disabled={currentPage === 1}
         >
@@ -508,6 +509,7 @@ export const RequestsTable = ({
           variant="ghost"
           size="icon"
           className="h-6 w-6"
+          aria-label="Предыдущая страница"
           onClick={() => goToPage(currentPage - 1)}
           disabled={currentPage === 1}
         >
@@ -520,6 +522,7 @@ export const RequestsTable = ({
           variant="ghost"
           size="icon"
           className="h-6 w-6"
+          aria-label="Следующая страница"
           onClick={() => goToPage(currentPage + 1)}
           disabled={currentPage === totalPages || totalPages === 0}
         >
@@ -529,6 +532,7 @@ export const RequestsTable = ({
           variant="ghost"
           size="icon"
           className="h-6 w-6"
+          aria-label="Последняя страница"
           onClick={() => goToPage(totalPages)}
           disabled={currentPage === totalPages || totalPages === 0}
         >
@@ -614,7 +618,8 @@ export const RequestsTable = ({
                 {visibility.select !== false && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <Checkbox
-                      checked={selectedRequestIds.size === requests.length && requests.length > 0}
+                      aria-label="Все заявки в текущем списке"
+                      checked={requests.length > 0 && requests.every(request => selectedRequestIds.has(request.id))}
                       onCheckedChange={toggleAllRequests}
                       className="h-4 w-4 pointer-events-auto"
                     />
@@ -671,7 +676,7 @@ export const RequestsTable = ({
                 <ResizableTableHeader column="applicant" defaultWidth={DEFAULT_COLUMN_WIDTHS.applicant} label="Заявитель" width={widths.applicant} onResize={handleColumnResize} />
               )}
               {visibility.executor && (
-                <ResizableTableHeader column="executor" defaultWidth={DEFAULT_COLUMN_WIDTHS.executor} label="Кто ведёт" width={widths.executor} onResize={handleColumnResize} />
+                <ResizableTableHeader column="executor" defaultWidth={DEFAULT_COLUMN_WIDTHS.executor} label="Исполнитель" width={widths.executor} onResize={handleColumnResize} />
               )}
               {visibility.equipment && (
                 <ResizableTableHeader column="equipment" defaultWidth={DEFAULT_COLUMN_WIDTHS.equipment} label="Техника" width={widths.equipment} onResize={handleColumnResize} />
@@ -910,9 +915,6 @@ export const RequestsTable = ({
 
                       trigger={
                         <span
-                          role="button"
-                          tabIndex={-1}
-                          aria-label={`Приоритет: ${request.priority || "Планово"}`}
                           title={`Приоритет: ${request.priority || "Планово"}`}
                           className="absolute inset-y-0 left-0 w-[6px] cursor-pointer hover:bg-primary/20"
                         />
@@ -921,6 +923,7 @@ export const RequestsTable = ({
                     {visibility.select !== false && (
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                         <Checkbox
+                          aria-label={`Выбрать заявку «${request.description?.trim() || "Без названия"}»`}
                           checked={selectedRequestIds.has(request.id)}
                           onCheckedChange={() => toggleRequestSelection(request.id)}
                           onClick={(e) => e.stopPropagation()}
@@ -994,6 +997,7 @@ export const RequestsTable = ({
                                 <button
                                   type="button"
                                   data-row-action
+                                  id={`request-open-${request.id}`}
                                   className="request-title-button"
                                   title={`${request.description} — открыть карточку`}
                                   aria-label={`Открыть карточку: ${request.description}`}
@@ -1066,16 +1070,17 @@ export const RequestsTable = ({
                         value={request.status}
                         open={openMenu?.id === request.id && openMenu.field === "status"}
                         onOpenChange={(o) => setOpenMenu(o ? { id: request.id, field: "status" } : null)}
-                        badge={partiallyDelivered && shipmentProgress ? <ShipmentsProgressChip {...shipmentProgress} /> : (
-                          <span className={cn(
-                            "inline-flex min-h-6 cursor-pointer items-center gap-2 rounded-md px-1.5 hover:bg-muted",
-                            overdue && "bg-destructive-soft text-destructive hover:bg-destructive-soft"
-                          )}>
-                            <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", overdue ? "bg-destructive" : statusDotClass(request.status))} />
-                            {overdue ? "Просрочено" : request.status}
+                        badge={(
+                          <span className="flex min-w-0 flex-wrap items-center gap-1">
+                          <span className="inline-flex min-h-6 cursor-pointer items-center gap-2 rounded-md px-1.5 hover:bg-muted">
+                            <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", statusDotClass(request.status))} aria-hidden="true" />
+                            {request.status}
+                          </span>
+                          {partiallyDelivered && shipmentProgress && <ShipmentsProgressChip {...shipmentProgress} />}
                           </span>
                         )}
                       />
+                      {overdue && <span className="inline-block rounded bg-destructive-soft px-1.5 text-xs font-medium text-destructive">Просрочен приход</span>}
                     </TableCell>
                   )}
 
@@ -1299,7 +1304,12 @@ export const RequestsTable = ({
                   <TableCell data-row-action className="w-10 text-center px-1 py-2 border-b" onClick={(e) => e.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Действия с заявкой «${request.description?.trim() || "Без названия"}»`}
+                          className="h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+                        >
                           <MoreVertical className="h-4 w-4 text-muted-foreground" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -1382,7 +1392,7 @@ export const RequestsTable = ({
             </Select>
             <Select disabled={bulkSaving} onValueChange={(v) => applyBulk("executor", v)}>
               <SelectTrigger className="h-7 w-[170px] text-xs">
-                <SelectValue placeholder="Кто ведёт" />
+                <SelectValue placeholder="Исполнитель" />
               </SelectTrigger>
               <SelectContent className="z-[120]">
                 {bulkExecutors.map((p) => (

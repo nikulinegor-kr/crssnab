@@ -438,7 +438,7 @@ export const FinanceSection = ({
                   <FormItem>
                     <FormLabel className="text-xs">{label}{invoiceRequired && slot === 1 && " *"}</FormLabel>
                     <FormControl>
-                      <Input placeholder="Сч. 123" className="h-9 select-all min-w-0 text-sm" disabled={disabled} {...field} value={field.value ?? ""} />
+                      <Input placeholder="Как в документе" className="h-9 select-all min-w-0 text-sm" disabled={disabled} {...field} value={field.value ?? ""} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -449,7 +449,7 @@ export const FinanceSection = ({
                 name={amtField}
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-xs">Стоимость (₽){invoiceRequired && slot === 1 && " *"}</FormLabel>
+                    <FormLabel className="text-xs">Сумма счёта, ₽{invoiceRequired && slot === 1 && " *"}</FormLabel>
                     <FormControl>
                       <DecimalInput
                         placeholder=""
@@ -574,7 +574,7 @@ export const FinanceSection = ({
                 name="payment_percentage"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-xs">% предоплаты{invoiceRequired && " *"}</FormLabel>
+                    <FormLabel className="text-xs">Предоплата по счёту, %{invoiceRequired && " *"}</FormLabel>
                     <Select
                       value={field.value != null ? String(field.value) : ""}
                       onValueChange={(v) => field.onChange(v === "" ? null : parseInt(v, 10))}
@@ -605,7 +605,7 @@ export const FinanceSection = ({
               const underpaid = prepay > 0 && val < prepay;
               return (
                 <FormItem>
-                  <FormLabel className="text-xs">Факт оплаты (%){paymentRequired && " *"}</FormLabel>
+                  <FormLabel className="text-xs">Оплачено, %{paymentRequired && " *"}</FormLabel>
                   <FormControl>
                     <Input
                       type="number"

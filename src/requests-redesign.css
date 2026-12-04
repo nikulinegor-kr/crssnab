@@ -747,7 +747,6 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 .request-route__step--2.is-current .request-route__dot, .request-route__step--2.is-done .request-route__dot { border-color: #8fc4a2; background: #8fc4a2; }
 .request-route__step--3.is-current, .request-route__step--3.is-done { color: #216545; }
 .request-route__step--3.is-current .request-route__dot, .request-route__step--3.is-done .request-route__dot { border-color: #34865e; background: #34865e; }
-.request-route__step.is-future { color: var(--requests-muted); opacity: .48; }
 .request-route__step.is-future .request-route__dot { border-color: var(--requests-border); background: var(--requests-surface); }
 .request-route__date { display: none; }
 
@@ -914,7 +913,7 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 .requests-registry tbody td:not([data-align="left"]) > button.w-full > svg.lucide-chevrons-up-down {
   position: absolute; right: 0; top: 50%; transform: translateY(-50%);
 }
-.requests-registry tbody td:not([data-align="left"]) > [role="button"][aria-haspopup] { justify-content: center; }
+.requests-registry tbody td:not([data-align="left"]) > :is(button, [role="button"])[aria-haspopup] { justify-content: center; }
 .requests-registry table tbody td:not([data-align="left"]):not([data-align="right"]) > :is(span, div, button) { justify-content: center; }
 .requests-registry table tbody td[data-numeric],
 .requests-registry table tbody td[data-numeric] :is(div, span) {
@@ -925,7 +924,7 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 .requests-registry table tbody td[data-col="request_date"] { white-space: nowrap !important; }
 .requests-registry table tbody td[data-col="payment_percentage"] > button { justify-content: center; }
 .requests-registry table tbody td .request-payment-badge { flex: none; }
-.requests-registry table tbody td:is([data-col="status"], [data-col="priority"]) > [role="button"] {
+.requests-registry table tbody td:is([data-col="status"], [data-col="priority"]) > :is(button, [role="button"])[aria-haspopup] {
   width: auto;
   max-width: 100%;
   margin-inline: auto;
@@ -1276,7 +1275,6 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 .request-view-back { justify-self: start; }
 .request-view .request-card-status { overflow-wrap: anywhere; }
 .request-view .request-route__step { font-size: 11px; line-height: 1.35; }
-.request-view .request-route__step.is-future { opacity: 1; }
 .request-view-field-grid {
   display: grid;
   min-width: 0;

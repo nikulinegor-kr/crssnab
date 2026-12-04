@@ -62,6 +62,11 @@ export const RequestsBulkActions = ({
   const createProcurement = useCreateProcurement();
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
   const [hardDeleteOpen, setHardDeleteOpen] = useState(false);
+  const [pendingExecutor, setPendingExecutor] = useState<string | null>(null);
+  const [confirmDelivery, setConfirmDelivery] = useState(false);
+  const eligibleDeliveryCount = requests?.filter(request =>
+    selectedRequestIds.has(request.id) && request.status === "В пути"
+  ).length ?? 0;
   const [isDeleting, setIsDeleting] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const { data: projectOptions = [] } = useProjectOptions();
@@ -557,7 +562,7 @@ export const RequestsBulkActions = ({
               <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto">
                 {executors && executors.length > 0 ? (
                   executors.map((e) => (
-                    <DropdownMenuItem key={e.id} onClick={() => handleBulkExecutorUpdate(e.name)}>
+                    <DropdownMenuItem key={e.id} onClick={() => setPendingExecutor(e.name)}>
                       {e.name}
                     </DropdownMenuItem>
                   ))
@@ -684,7 +689,7 @@ export const RequestsBulkActions = ({
             </Button>
 
             <Button
-              onClick={handleBulkStatusChange}
+              onClick={() => setConfirmDelivery(true)}
               disabled={isSending}
               className="gap-1.5 text-xs h-8 px-3 bg-success hover:bg-success text-primary-foreground"
               size="sm"
@@ -756,6 +761,39 @@ export const RequestsBulkActions = ({
         selectedRequestIds={selectedRequestIds}
         onComplete={() => setSelectedRequestIds(new Set())}
       />
+
+      <AlertDialog open={pendingExecutor !== null} onOpenChange={open => { if (!open) setPendingExecutor(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Назначить исполнителя?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Исполнитель: {pendingExecutor}. Заявок: {selectedRequestIds.size}. Текущие назначения в этих заявках будут заменены.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction disabled={isSending || !pendingExecutor} onClick={() => {
+              if (pendingExecutor) void handleBulkExecutorUpdate(pendingExecutor);
+            }}>Назначить</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={confirmDelivery} onOpenChange={setConfirmDelivery}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Перевести заявки в статус «Доставлено в ТК»?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Будет обновлено: {eligibleDeliveryCount}. Будет пропущено: {selectedRequestIds.size - eligibleDeliveryCount}. Переход доступен для заявок со статусом «В пути».
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction disabled={isSending || !eligibleDeliveryCount} onClick={() => void handleBulkStatusChange()}>
+              Изменить статус
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={hardDeleteOpen} onOpenChange={setHardDeleteOpen}>
         <AlertDialogContent>

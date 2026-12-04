@@ -38,7 +38,15 @@ export function TaskStatusActions({ task, menu = false, primary = false, onUpdat
       invalidatePlannerTaskQueries(qc);
       onUpdated?.(data as unknown as PlannerTask);
       setAction(null);
-      toast.success(choice.label);
+      const confirmation: Partial<Record<TaskTransition["status"], string>> = {
+        accepted: "Задача принята",
+        in_progress: "Задача в работе",
+        review: "Задача отправлена на проверку",
+        done: "Задача завершена",
+        waiting: "Задача переведена в ожидание",
+        rework: "Задача возвращена на доработку",
+      };
+      toast.success(confirmation[choice.status] ?? "Статус задачи обновлён");
     } catch (error) { toast.error(error instanceof Error ? error.message : (error as { message?: string }).message ?? "Не удалось изменить статус"); }
     finally { setPending(false); }
   };
@@ -53,7 +61,7 @@ export function TaskStatusActions({ task, menu = false, primary = false, onUpdat
     <Dialog open={!!action} onOpenChange={open => { if (!open && !pending) setAction(null); }}><DialogContent className="max-w-md"><DialogHeader><DialogTitle>{action?.label}</DialogTitle><DialogDescription>{task.title}</DialogDescription></DialogHeader>
       <div className="space-y-2"><Label htmlFor={`reason-${task.id}`}>{action?.dialog === "waiting" ? "Причина ожидания" : "Что доработать"}</Label><Textarea id={`reason-${task.id}`} value={reason} onChange={e => setReason(e.target.value)} required autoFocus /></div>
       {action?.dialog === "waiting" && <div className="space-y-2"><Label htmlFor={`until-${task.id}`}>Дата возобновления</Label><Input id={`until-${task.id}`} type="date" value={until} onChange={e => setUntil(e.target.value)} /></div>}
-      <DialogFooter><Button variant="outline" disabled={pending} onClick={() => setAction(null)}>Отмена</Button><Button disabled={pending || !reason.trim()} onClick={() => { if (action) void run(action); }}>Сохранить</Button></DialogFooter>
+      <DialogFooter><Button variant="outline" disabled={pending} onClick={() => setAction(null)}>Отмена</Button><Button disabled={pending || !reason.trim()} onClick={() => { if (action) void run(action); }}>{pending ? "Сохраняем…" : action?.label}</Button></DialogFooter>
     </DialogContent></Dialog>
   </div>;
 }

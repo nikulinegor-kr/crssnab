@@ -34,13 +34,16 @@ export const RecognizeWaybillButton = ({ onRecognized, disabled, className }: Pr
       if (data?.error) throw new Error(data.error);
       const result = normalizeRecognizedWaybill(data);
       if (!result.transport_company && !result.waybill_number && !result.shipment_date && !result.delivery_date) {
-        toast.error("В документе не найдены данные ТТН");
+        toast.error("Данные ТТН не найдены", { description: "Выберите более чёткий файл или заполните поля вручную." });
         return;
       }
       await onRecognized(result);
-      toast.success("ТТН распознана", { description: "Проверьте заполненные поля" });
-    } catch (e: any) {
-      toast.error("Не удалось распознать ТТН", { description: e?.message });
+      const complete = result.transport_company && result.waybill_number && result.shipment_date && result.delivery_date;
+      toast.success(complete ? "Данные из ТТН распознаны" : "Данные из ТТН распознаны частично", {
+        description: "Проверьте даты, транспортную компанию и номер для отслеживания.",
+      });
+    } catch {
+      toast.error("Не удалось распознать ТТН", { description: "Попробуйте ещё раз или заполните поля вручную." });
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
@@ -74,6 +75,15 @@ export default function TasksHubPage() {
   const edit = (value: PlannerTask | null) => { setSelected(null); setTask(value); setDialogOpen(true); };
   const tabs = ['mine', 'created', 'control', 'all', 'done'] as const;
   const count = panel.list.data?.count ?? 0;
+  const hasListFilters = Object.values(filters).some(Boolean);
+  const resetListFilters = () => {
+    setSearch("");
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      for (const key of [...Object.keys(filters), "page"]) next.delete(key);
+      return next;
+    }, { replace: true });
+  };
   return <div className="cw-workspace">
     <header className="cw-heading"><div><h1>Задачи</h1><p>{format(new Date(), 'EEEE, d MMMM', { locale: ru })}</p></div><div className="cw-heading-actions"><Button aria-label="Новая задача" onClick={() => edit(null)}><Plus /><span>Новая задача</span></Button></div></header>
     <nav className="cw-tabs" role="tablist" aria-label="Список задач">{tabs.map(id => <button role="tab" aria-selected={tab === id} key={id} onClick={() => { setSelected(null); updateParam('tab', id); }}>{id === 'done' ? 'Выполненные' : TASK_TABS.find(t => t.id === id)?.label}</button>)}</nav>
@@ -81,7 +91,7 @@ export default function TasksHubPage() {
     <div className={`cw-grid ${selected ? 'has-detail' : ''}`}><div className="cw-main">
       <form className="cw-quick" onSubmit={async e => { e.preventDefault(); if (!quickTitle.trim() || !quickAssignee || !identity.userId || create.isPending) return; try { await create.mutateAsync({ title: quickTitle.trim(), assignee_id: quickAssignee, due_date: quickDate ? new Date(quickDate).toISOString() : null, ...quickTaskAcceptance(quickAssignee, identity.userId) }); setQuickTitle(''); } catch { /* Mutation reports failure. */ } }}>
         <div className="cw-quick-title"><Plus size={18} /><Input aria-label="Что нужно сделать" placeholder="Что нужно сделать?" value={quickTitle} onChange={e => setQuickTitle(e.target.value)} maxLength={500} /></div>
-        <div className="cw-quick-bottom"><div><TaskLookupSelect label="Исполнитель" value={quickAssignee || null} options={assignable.map(m => ({id:m.user_id,name:m.full_name || m.email || 'Сотрудник'}))} onChange={value => setQuickAssignee(value || '')} /></div><input type="date" aria-label="Срок задачи" value={quickDate} onChange={e => setQuickDate(e.target.value)} /><Button type="submit" disabled={!quickTitle.trim() || !quickAssignee || !identity.userId || create.isPending}>{create.isPending ? 'Создаём…' : 'Поставить'}</Button></div>
+        <div className="cw-quick-bottom"><div><TaskLookupSelect label="Исполнитель" value={quickAssignee || null} options={assignable.map(m => ({id:m.user_id,name:m.full_name || m.email || 'Сотрудник'}))} onChange={value => setQuickAssignee(value || '')} /></div><input type="date" aria-label="Срок задачи" value={quickDate} onChange={e => setQuickDate(e.target.value)} /><Button type="submit" disabled={!quickTitle.trim() || !quickAssignee || !identity.userId || create.isPending}>{create.isPending ? 'Создаём…' : 'Создать задачу'}</Button></div>
       </form>
       <div className="cw-toolbar"><div className="cw-search"><Search /><Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу" aria-label="Поиск задач" /></div><Button variant="outline" className={tab === 'overdue' ? 'cw-filter-active' : ''} onClick={() => updateParam('tab', tab === 'overdue' ? 'mine' : 'overdue')}>Просроченные</Button><Button variant="outline" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} aria-label="Фильтры задач"><SlidersHorizontal /></Button></div>
       {showFilters && <div className="cw-toolbar">
@@ -90,7 +100,11 @@ export default function TasksHubPage() {
         <div className="min-w-32 flex-1"><TaskLookupSelect label="Приоритет" value={filters.priority || null} options={Object.entries(PRIORITY_META).map(([id, meta]) => ({ id, name: meta.label }))} onChange={value => updateParam('priority', value)} /></div>
         {departments.length > 0 && <div className="min-w-36 flex-1"><TaskLookupSelect label="Подразделение" value={filters.department || null} options={departments} onChange={value => updateParam('department', value)} /></div>}
       </div>}
-      <section aria-busy={panel.list.isFetching}>{!panel.orgId ? <p className="cw-empty">Выберите организацию</p> : panel.list.isError ? <div role="alert" className="cw-empty"><p>Не удалось загрузить задачи</p><Button variant="outline" onClick={() => void panel.list.refetch()}>Повторить</Button></div> : <TasksHubList tasks={panel.list.data?.rows ?? []} members={members} objects={panel.objects.data ?? []} loading={panel.list.isLoading} empty={TASK_TABS.find(t => t.id === tab)?.empty ?? 'Задач нет'} onOpen={openTask} selectedId={selected?.id} />}</section>
+      <section aria-busy={panel.list.isFetching}>{!panel.orgId ? <p className="cw-empty">Выберите организацию</p> : panel.list.isError ? <WorkspaceLoadError title="Не удалось загрузить задачи" onRetry={() => void panel.list.refetch()} />
+        : hasListFilters && !panel.list.isFetching && count === 0 ? <WorkspaceEmpty>
+          <p>В этой вкладке нет задач по выбранным фильтрам.</p>
+          <Button variant="outline" size="sm" onClick={resetListFilters}>Сбросить фильтры</Button>
+        </WorkspaceEmpty> : <TasksHubList tasks={panel.list.data?.rows ?? []} members={members} objects={panel.objects.data ?? []} loading={panel.list.isLoading} empty={TASK_TABS.find(t => t.id === tab)?.empty ?? 'Задач нет'} onOpen={openTask} selectedId={selected?.id} />}</section>
       <footer className="cw-page-footer"><span>{count ? `${page * 50 + 1}–${Math.min((page + 1) * 50, count)} из ${count}` : '0 задач'}</span><div className="flex items-center gap-2"><Button variant="outline" size="icon" aria-label="Предыдущая страница" disabled={page === 0 || panel.list.isFetching} onClick={() => updateParam('page', String(page - 1))}><ChevronLeft /></Button><span>{page + 1}</span><Button variant="outline" size="icon" aria-label="Следующая страница" disabled={(page + 1) * 50 >= count || panel.list.isFetching} onClick={() => updateParam('page', String(page + 1))}><ChevronRight /></Button></div></footer>
     </div>{selected && <TaskWorkspaceDetail key={selected.id} task={panel.list.data?.rows.find(t => t.id === selected.id) ?? selected} members={members} objects={panel.objects.data ?? []} onClose={() => { setSelected(null); if (params.has('task')) updateParam('task', null); }} onEdit={() => edit(panel.list.data?.rows.find(t => t.id === selected.id) ?? selected)} onUpdated={setSelected} />}</div>
     {dialogOpen && <Suspense fallback={<Skeleton className="h-24" />}><TaskDialog open workspace defaultAssigneeId={identity.userId} task={task} onOpenChange={open => { setDialogOpen(open); if (!open) { setTask(null); invalidatePlannerTaskQueries(qc); } }} /></Suspense>}

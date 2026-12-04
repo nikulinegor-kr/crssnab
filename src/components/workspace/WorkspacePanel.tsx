@@ -15,6 +15,7 @@ export function WorkspacePanel({ title, subtitle, badge, children, footer, onClo
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
   }, []);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const [panelHeight, setPanelHeight] = useState<number>();
   useLayoutEffect(() => {
@@ -27,15 +28,26 @@ export function WorkspacePanel({ title, subtitle, badge, children, footer, onClo
     return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); };
   }, [compact]);
   const body = <>
-    <header className="cw-detail-head"><div className="cw-detail-top">{badge}<Button variant="ghost" size="icon" onClick={onClose} aria-label="Закрыть карточку"><X /></Button></div>
+    <header className="cw-detail-head"><div className="cw-detail-top">{badge}<Button variant="ghost" size="icon" ref={closeButtonRef} onClick={onClose} aria-label="Закрыть карточку"><X /></Button></div>
       {compact ? <DialogTitle>{title}</DialogTitle> : <h2>{title}</h2>}{subtitle && <p>{subtitle}</p>}
     </header>
     <div className="cw-detail-body">{children}</div>
     {footer && <footer className="cw-detail-footer">{footer}</footer>}
   </>;
-  return compact ? <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="cw-panel cw-panel-mobile" aria-describedby={undefined} onOpenAutoFocus={event => { event.preventDefault(); }}>
+  return compact ? <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="cw-panel cw-panel-mobile" aria-describedby={undefined} hideCloseButton onOpenAutoFocus={event => {
+      if (closeButtonRef.current) { event.preventDefault(); closeButtonRef.current.focus(); }
+    }}>
     {body}
   </DialogContent></Dialog> : <aside ref={panelRef} className="cw-panel" style={{maxHeight:panelHeight}} aria-label={title}>{body}</aside>;
 }
-export function WorkspaceEmpty({ children }: { children: ReactNode }) { return <div className="cw-empty">{children}</div>; }
+export function WorkspaceEmpty({ children, role }: { children: ReactNode; role?: "alert" | "status" }) {
+  return <div className="cw-empty" role={role}>{children}</div>;
+}
+
+export function WorkspaceLoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
+  return <WorkspaceEmpty>
+    <p role="alert">{title}</p>
+    <Button variant="outline" size="sm" onClick={onRetry}>Повторить</Button>
+  </WorkspaceEmpty>;
+}
 export function WorkspaceAvatar({ name }: { name: string }) { return <span className="cw-avatar" title={name}>{name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span>; }

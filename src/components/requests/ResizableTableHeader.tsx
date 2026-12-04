@@ -87,7 +87,7 @@ export const ResizableTableHeader = ({
         className
       )}
       onClick={sortable ? onSort : undefined}
-      aria-label={column === "request_date" && sortDirection === "desc" ? "Дата: сначала новые" : undefined}
+      aria-sort={sortDirection === "desc" ? "descending" : sortDirection === "asc" ? "ascending" : undefined}
     >
       {children ? (
         <div className="flex items-center justify-start">{children}</div>
@@ -111,14 +111,24 @@ export const ResizableTableHeader = ({
       )}
 
       {/* Resize handle */}
-      {resizable && <div
-        title="Потяните, чтобы изменить ширину. Двойной клик — сброс"
+      {resizable && <button
+        type="button"
+        aria-label={`Ширина колонки «${label}»: ${width} пикселей. Стрелки меняют ширину, Enter сбрасывает.`}
+        title="Потяните или используйте стрелки. Enter или двойной щелчок — сброс."
+        onKeyDown={event => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          onResize(column, width + (event.key === "ArrowLeft" ? -16 : 16));
+        }}
         className={cn(
-          "absolute top-0 -right-[3px] w-[7px] h-full cursor-col-resize z-20 group/resize flex justify-center",
+          "absolute top-0 -right-[3px] w-[7px] h-full cursor-col-resize z-20 group/resize flex justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
           isResizing && "bg-primary/20"
         )}
         onMouseDown={handleMouseDown}
-        onClick={(e) => e.stopPropagation()}
+        onClick={event => {
+          event.stopPropagation();
+          if (event.detail === 0 && defaultWidth != null) onResize(column, defaultWidth);
+        }}
         onDoubleClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -131,7 +141,7 @@ export const ResizableTableHeader = ({
             isResizing && "bg-primary"
           )}
         />
-      </div>}
+      </button>}
 
     </TableHead>
   );

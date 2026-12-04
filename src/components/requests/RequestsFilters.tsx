@@ -215,13 +215,13 @@ export const RequestsFilters = ({
     ...(priorityFilter !== "all" ? [{ key: "priority", label: `Приоритет: ${priorityFilter}`, clear: () => setPriorityFilter("all") }] : []),
     ...(yearFilter !== "all" ? [{ key: "year", label: `Год: ${yearFilter}`, clear: () => setYearFilter("all") }] : []),
     ...(applicantFilter !== "all" ? [{ key: "applicant", label: `Заявитель: ${formatPersonName(applicantFilter)}`, clear: () => setApplicantFilter("all") }] : []),
-    ...(executorFilter !== "all" ? [{ key: "executor", label: `Кто ведёт: ${formatPersonName(executorFilter)}`, clear: () => setExecutorFilter("all") }] : []),
+    ...(executorFilter !== "all" ? [{ key: "executor", label: `Исполнитель: ${formatPersonName(executorFilter)}`, clear: () => setExecutorFilter("all") }] : []),
     ...(objectFilter !== "all" ? [{ key: "object", label: `Объект: ${objectLabel || objectFilter}`, clear: () => setObjectFilter("all") }] : []),
     ...(transportCompanyFilter !== "all" ? [{ key: "transport", label: `ТК: ${transportCompanyFilter}`, clear: () => setTransportCompanyFilter("all") }] : []),
     ...(hideDelivered ? [{ key: "delivered", label: "Скрыть доставленные", clear: () => setHideDelivered(false) }] : []),
     ...(specialDateFilter ? [{
       key: "special",
-      label: ({ overdue: "Просрочено", stale: "Зависло дольше 2 дней", unpaid: "Ждёт оплаты" } as Partial<Record<Exclude<SpecialDateFilter, null>, string>>)[specialDateFilter] || "Специальный фильтр",
+      label: ({ overdue: "Просрочено", stale: "Без обновлений более 2 дней", unpaid: "Ждёт оплаты" } as Partial<Record<Exclude<SpecialDateFilter, null>, string>>)[specialDateFilter] || "Специальный фильтр",
       clear: () => setSpecialDateFilter?.(null),
     }] : []),
   ];
@@ -233,6 +233,8 @@ export const RequestsFilters = ({
         <div className="requests-filter-search-field relative flex-1 min-w-0">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
+            id="requests-registry-search"
+            aria-label="Поиск заявок"
             placeholder="Поиск заявок, артикулов, поставщиков..."
             value={searchQuery}
             onChange={(e) => {
@@ -431,12 +433,12 @@ export const RequestsFilters = ({
                 </Select>
               </div>
 
-              {/* Кто ведёт — только справочник исполнителей */}
+              {/* Исполнитель — только справочник исполнителей */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium">Кто ведёт</Label>
+                <Label className="text-xs font-medium">Исполнитель</Label>
                 <Select value={executorFilter} onValueChange={setExecutorFilter}>
                   <SelectTrigger className="text-xs h-8">
-                    <SelectValue placeholder="Кто ведёт" />
+                    <SelectValue placeholder="Исполнитель" />
                   </SelectTrigger>
                   <SelectContent className="z-50 bg-background max-h-[200px]">
                     <SelectItem value="all" className="text-xs">Все</SelectItem>
@@ -501,7 +503,7 @@ export const RequestsFilters = ({
             className="shrink-0 h-8 px-2 sm:px-3 gap-1.5 rounded-sm text-xs"
           >
             <X className="h-4 w-4" />
-            <span className="hidden sm:inline">Сбросить всё</span>
+            <span className="hidden sm:inline">Сбросить фильтры</span>
           </Button>
         )}
       </div>

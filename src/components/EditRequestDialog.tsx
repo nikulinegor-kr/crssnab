@@ -727,16 +727,14 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     setShowConflictDialog(false);
   }, [request?.id, form, clearDraft]);
 
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+  const validationMessages = [...new Set(Object.values(form.formState.errors)
+    .map(error => error?.message)
+    .filter((message): message is string => typeof message === "string"))];
+
   const handleInvalidSubmit: SubmitErrorHandler<RequestFormData> = (errors) => {
     revealRequestErrors(errors);
-    const messages = Object.values(errors)
-      .map((error) => error?.message)
-      .filter((message): message is string => typeof message === "string");
-    toast({
-      title: "Заявка не сохранена",
-      description: messages.length ? [...new Set(messages)].join(". ") : "Проверьте поля формы.",
-      variant: "destructive",
-    });
+    requestAnimationFrame(() => errorSummaryRef.current?.focus());
   };
 
   const onSubmit = async (data: RequestFormData) => {
@@ -900,8 +898,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       }
 
       toast({
-        title: "Успешно",
-        description: "Заявка сохранена",
+        title: "Изменения сохранены",
       });
 
       const statusChanged = data.status !== request.status;
@@ -987,7 +984,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
         return (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Save className="h-3 w-3" />
-            Черновик сохранён
+            Черновик сохранён в этом браузере
           </span>
         );
       }
@@ -1089,6 +1086,16 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       >
         {/* Draft Recovery Banner */}
         <DraftRecoveryBanner />
+
+        {form.formState.submitCount > 0 && validationMessages.length > 0 && (
+          <div ref={errorSummaryRef} tabIndex={-1} aria-labelledby={`${formId}-errors`}
+            className="rounded-md border border-destructive/40 bg-destructive-soft p-3 text-sm text-destructive">
+            <p id={`${formId}-errors`} className="font-semibold">Исправьте отмеченные поля</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {validationMessages.map(message => <li key={message}>{message}</li>)}
+            </ul>
+          </div>
+        )}
 
         <div className="request-form-stack">
           <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
@@ -1265,7 +1272,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
           <Button type="submit" form={formId} disabled={isSubmitting || isDeleting} className="gap-2">
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
             {!isMobile && <Save className="h-4 w-4" />}
-            {isMobile ? "Сохранить и закрыть" : "Сохранить"}
+            {isSubmitting ? "Сохраняем…" : "Сохранить изменения"}
           </Button>
         )}
       </div>

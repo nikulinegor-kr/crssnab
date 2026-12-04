@@ -75,7 +75,7 @@ const COLUMN_LABELS: Record<keyof ColumnVisibility, string> = {
   waybill_number: "№ТТН",
   amount: "Сумма",
   applicant: "Заявитель",
-  executor: "Кто ведёт",
+  executor: "Исполнитель",
   comments: "Комментарий",
   equipment: "Техника",
 };

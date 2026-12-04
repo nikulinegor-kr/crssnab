@@ -645,7 +645,7 @@ export const RequestSidePanel = ({
               onSave={(v) => saveField("applicant", v)}
             />
               <PanelField
-              label="Кто ведёт"
+              label="Исполнитель"
               type="select"
               options={executorOptions}
               value={request.executor}

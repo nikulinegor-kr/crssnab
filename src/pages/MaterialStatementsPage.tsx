@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, FileText, FolderOpen, MoreHorizontal, Package, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
+import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -109,6 +110,15 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
     queryFn: () => readPages<NamedOption>(from => supabase.from("request_objects").select("id,name")
       .eq("organization_id", org!).order("name").order("id").range(from, from + 499)),
   });
+
+  useEffect(() => {
+    if (!purchase || !project || !requestObjects.data) return;
+    const name = project.name.trim().toLocaleLowerCase("ru");
+    const matches = requestObjects.data.filter(object => object.name.trim().toLocaleLowerCase("ru") === name);
+    if (matches.length === 1) {
+      setDraft(previous => previous.object ? previous : { ...previous, object: matches[0].id });
+    }
+  }, [purchase, project, requestObjects.data]);
 
   const rows = positions.data ?? [];
   const chosen = rows.filter(row => selected.has(row.id) && !row.procurement_request_id && (!row.item_type || row.item_type === "material"));
@@ -299,7 +309,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 onClick={() => { setShowArchive(Boolean(index)); selectObject(""); }}>{label}</Button>
             ))}
           </div>
-          {projects.isError && <p className="p-3 text-sm" role="alert">Не удалось загрузить объекты.</p>}
+          {projects.isError && <WorkspaceLoadError title="Не удалось загрузить объекты" onRetry={() => void projects.refetch()} />}
           {projects.isLoading && <p className="p-3 text-sm" role="status">Загружаю объекты…</p>}
           <ul className="space-y-1 p-2">
             {visibleProjects.map(item => {
@@ -339,7 +349,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
           </ul>
         </nav>
         <div className="min-w-0">
-          {!project && !projects.isLoading && !projects.isError && <p className="rounded-xl border bg-card p-6 text-muted-foreground">{showArchive ? "В архиве пока нет объектов." : "Создайте объект, чтобы загрузить первую ведомость."}</p>}
+          {!project && !projects.isLoading && !projects.isError && <WorkspaceEmpty>
+            <p>{showArchive ? "В архиве пока нет объектов." : "Объектов пока нет."}</p>
+            {showArchive ? <Button variant="outline" onClick={() => { setShowArchive(false); selectObject(""); }}>К активным объектам</Button>
+              : <Button disabled={!org || !!busy} onClick={() => setObjectDialog(true)}>Создать объект</Button>}
+          </WorkspaceEmpty>}
           {project && (
         <section className="min-w-0 rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
@@ -358,14 +372,14 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
           </div>
           {view === "files" ? (
             <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!showArchive) upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
-              {statements.isError && <p className="p-4" role="alert">Не удалось загрузить файлы.</p>}
+              {statements.isError && <WorkspaceLoadError title="Не удалось загрузить файлы" onRetry={() => void statements.refetch()} />}
               {statements.isLoading && <p className="p-4" role="status">Загружаю файлы…</p>}
               {!statements.isLoading && !statements.isError && !statements.data?.length && <p className="p-5 text-sm text-muted-foreground">{showArchive ? "У объекта нет файлов." : "Загрузите PDF, Excel или фото ведомости."}</p>}
               {statements.data?.map(file => {
                 const count = rows.filter(row => row.statement_id === file.id).length;
                 return <div key={file.id} className="flex flex-wrap items-center gap-3 p-4">
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{count ? `Распознано позиций: ${count}` : "Позиции не распознаны"}</p></div>
+                  <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{positions.isLoading ? "Загружаем позиции…" : count ? `Распознано позиций: ${count}` : file.is_recognized ? "В файле не найдены позиции" : "Ведомость ещё не распознана"}</p></div>
                   {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
                     : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognize(file); await refresh(); })}>Распознать</Button>}
                   <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void downloadStoredFile(file.file_url, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
@@ -381,7 +395,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 <Input className="w-full sm:ml-auto sm:w-56" placeholder="Поиск по позициям" aria-label="Поиск по позициям" value={search} onChange={e => setSearch(e.target.value)} />
                 {fileFilter && <Button variant="outline" onClick={() => setFileFilter("")}>Показать все файлы</Button>}
               </div>
-              {positions.isError && <p role="alert" className="p-4">Не удалось загрузить позиции.</p>}
+              {positions.isError && <WorkspaceLoadError title="Не удалось загрузить позиции" onRetry={() => void positions.refetch()} />}
               {positions.isLoading && <p role="status" className="p-4">Загружаю позиции…</p>}
               {!positions.isLoading && !positions.isError && !shown.length && <p className="p-5 text-sm text-muted-foreground">В этом списке пока нет позиций.</p>}
               {!!shown.length && <div className="max-w-full overflow-x-auto">
@@ -409,7 +423,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
               {!!chosen.length && <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 p-3">
                 <span className="mr-auto text-sm font-medium">В списке ТМЦ · {chosen.length}</span>
                 <Button variant="outline" disabled={!!busy} onClick={() => exportSelection(chosen)}><Download className="mr-2 size-4" />Скачать Excel</Button>
-                <Button disabled={!!busy} onClick={() => { setDraft(previous => ({ ...previous, title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку</Button>
+                <Button disabled={!!busy} onClick={() => { setDraft(previous => ({ ...previous, object: "", title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
               </div>}
             </>
           )}

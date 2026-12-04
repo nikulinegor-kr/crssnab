@@ -412,7 +412,7 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
     {needsChangeReason && <div className="cw-form-field"><Label htmlFor="cw-task-reason">Причина изменения</Label><Textarea id="cw-task-reason" value={changeReason} onChange={e => setChangeReason(e.target.value)} placeholder="Почему изменились срок, исполнитель или приоритет" /></div>}
     <Button variant="ghost" className="justify-start px-0" onClick={() => setFullEditor(true)}>Дополнительные настройки</Button>
     </div>
-    <div className="cw-modal-footer"><Button variant="outline" disabled={create.isPending || update.isPending} onClick={() => onOpenChange(false)}>Отмена</Button><Button onClick={() => void handleSave()} disabled={!title.trim() || create.isPending || update.isPending}>{create.isPending || update.isPending ? 'Сохраняем…' : isEdit ? 'Сохранить' : 'Поставить задачу'}</Button></div>
+    <div className="cw-modal-footer"><Button variant="outline" disabled={create.isPending || update.isPending} onClick={() => onOpenChange(false)}>Отмена</Button><Button onClick={() => void handleSave()} disabled={!title.trim() || create.isPending || update.isPending}>{create.isPending || update.isPending ? 'Сохраняем…' : isEdit ? 'Сохранить изменения' : 'Создать задачу'}</Button></div>
   </DialogContent></Dialog>;
 
   return (
@@ -960,7 +960,7 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
           <div className="flex gap-2">
             <Button variant="outline" disabled={create.isPending || update.isPending} onClick={() => onOpenChange(false)}>Отмена</Button>
             <Button onClick={handleSave} disabled={create.isPending || update.isPending}>
-              {isEdit ? "Сохранить" : "Создать"}
+              {isEdit ? "Сохранить изменения" : "Создать задачу"}
             </Button>
           </div>
         </DialogFooter>

@@ -101,7 +101,7 @@ export const RowContextMenu = ({
         />
 
         <PeopleSubmenu
-          title="Кто ведёт"
+          title="Исполнитель"
           people={executors}
           current={executor}
           onPick={(name) => void update(requestId, "executor", name, executor)}

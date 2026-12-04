@@ -68,7 +68,7 @@ export const LogisticsSection = ({
           name="estimated_delivery_days"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="text-xs">Срок доставки (дней){invoiceRequired && " *"}</FormLabel>
+              <FormLabel className="text-xs">Срок доставки, дней{invoiceRequired && " *"}</FormLabel>
               <FormControl>
                 <Input
                   type="number"

@@ -73,16 +73,16 @@ export function getAvailableTransitions(task: TransitionTask, userId: string | n
     if (task.status === "accepted") actions.push({ status: "in_progress", label: "Начать" });
     if (task.status === "in_progress" || task.status === "rework") {
       actions.push(isDelegatedTask(task) || task.requires_acceptance
-        ? { status: "review", label: "Передать на проверку" }
-        : { status: "done", label: "Завершить" });
+        ? { status: "review", label: "Отправить на проверку" }
+        : { status: "done", label: "Завершить задачу" });
     }
     if (["backlog", "todo", "accepted", "in_progress", "rework"].includes(task.status)) {
-      actions.push({ status: "waiting", label: "Поставить на ожидание", dialog: "waiting" });
+      actions.push({ status: "waiting", label: "Перевести в ожидание", dialog: "waiting" });
     }
     if (task.status === "waiting") actions.push({ status: "in_progress", label: "Возобновить" });
   }
   if (task.status === "review" && canReviewTask(task, userId, isOrgAdmin)) {
-    actions.push({ status: "done", label: "Принять результат" }, { status: "rework", label: "На доработку", dialog: "rework" });
+    actions.push({ status: "done", label: "Принять результат" }, { status: "rework", label: "Вернуть на доработку", dialog: "rework" });
   }
   return actions;
 }

@@ -30,7 +30,7 @@ export const RequestsMiniDashboard = ({
 
   const items: Array<{ label: string; count: number; filter: Exclude<SpecialDateFilter, null> }> = [
     { label: "Просрочено", count: metrics.overdue, filter: "overdue" },
-    { label: "Зависло дольше 2 дней", count: metrics.stale, filter: "stale" },
+    { label: "Без обновлений более 2 дней", count: metrics.stale, filter: "stale" },
     { label: "Ждёт оплаты", count: metrics.unpaid, filter: "unpaid" },
   ];
 
@@ -44,6 +44,7 @@ export const RequestsMiniDashboard = ({
           <button
             key={item.filter}
             type="button"
+            aria-pressed={active}
             onClick={() => onSpecialFilterClick(active ? null : item.filter)}
             className={cn(
               "flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",

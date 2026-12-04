@@ -96,9 +96,10 @@ function LogisticsFields({ request, intent, onClose }: {
       setError((error as { message?: string })?.message || "Не удалось сохранить статус");
     } finally { setSaving(false); }
   }
+  const arrivalBeforeShipment = !!shipment && !!arrival && arrival < shipment;
   if (silent) return null;
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-    <DialogContent className="sm:max-w-md" onInteractOutside={event => { if (saving) event.preventDefault(); }}
+    <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] overflow-y-auto sm:max-w-md" onInteractOutside={event => { if (saving) event.preventDefault(); }}
       onEscapeKeyDown={event => { if (saving) event.preventDefault(); }} hideCloseButton={saving}>
       <DialogHeader>
         <DialogTitle>{status || "Что сделать дальше с заявкой?"}</DialogTitle>
@@ -112,13 +113,15 @@ function LogisticsFields({ request, intent, onClose }: {
       )}<Button variant="ghost" onClick={onClose}>Оставить текущий статус</Button></div> : <>
         <div className="grid gap-2">
           <Label htmlFor="request-transition-shipment">Дата отгрузки *</Label>
-          <Input id="request-transition-shipment" type="date" value={shipment} onChange={event => setShipment(event.target.value)} />
+          <Input id="request-transition-shipment" type="date" required value={shipment} onChange={event => setShipment(event.target.value)} />
           {inTransit && <>
-            <Label htmlFor="request-transition-arrival">Дата прихода *</Label>
-            <Input id="request-transition-arrival" type="date" min={shipment || undefined} value={arrival} onChange={event => setArrival(event.target.value)} />
-            {shipment && arrival && arrival < shipment && <p className="text-sm text-destructive">Дата прихода не может быть раньше даты отгрузки.</p>}
+            <Label htmlFor="request-transition-arrival">Плановая дата прихода *</Label>
+            <Input id="request-transition-arrival" type="date" required
+              aria-invalid={arrivalBeforeShipment || undefined}
+              aria-describedby={arrivalBeforeShipment ? "request-transition-arrival-error" : undefined} min={shipment || undefined} value={arrival} onChange={event => setArrival(event.target.value)} />
+            {arrivalBeforeShipment && <p id="request-transition-arrival-error" role="alert" className="text-sm text-destructive">Плановая дата прихода должна быть в день отгрузки или позже. Измените одну из дат.</p>}
             <Label htmlFor="request-transition-carrier">Транспортная компания *</Label>
-            <Input id="request-transition-carrier" value={carrier} onChange={event => setCarrier(event.target.value)} />
+            <Input id="request-transition-carrier" required value={carrier} onChange={event => setCarrier(event.target.value)} />
             <Label htmlFor="request-transition-waybill">Номер для отслеживания</Label>
             <Input id="request-transition-waybill" value={waybill} onChange={event => setWaybill(event.target.value)} />
             <RecognizeWaybillButton className="justify-self-start" disabled={saving} onRecognized={result => {
@@ -133,7 +136,7 @@ function LogisticsFields({ request, intent, onClose }: {
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={onClose}>Отмена</Button>
           <Button disabled={saving || !shipment || (inTransit && (!arrival || arrival < shipment || !carrier.trim()))} onClick={() => void save()}>
-            {saving ? "Сохраняем…" : "Сохранить статус"}
+            {saving ? "Сохраняем…" : inTransit ? "Сохранить и перевести в путь" : "Сохранить статус"}
           </Button>
         </DialogFooter>
       </>}

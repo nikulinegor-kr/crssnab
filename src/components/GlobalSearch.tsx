@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { useRequests } from "@/hooks/useRequests";
 import { useQuery } from "@tanstack/react-query";
@@ -51,6 +51,7 @@ export function GlobalSearch() {
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
 
   // Reference lists are only needed once the user actually opens the search,
   // and they change rarely — cache them for 15 minutes.
@@ -123,10 +124,6 @@ export function GlobalSearch() {
         inputRef.current?.focus();
         setIsOpen(true);
       }
-      if (e.key === "Escape") {
-        setIsOpen(false);
-        inputRef.current?.blur();
-      }
     };
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
@@ -180,7 +177,7 @@ export function GlobalSearch() {
             id: key,
             title: r.contractor!,
             subtitle: "Контрагент",
-            url: `/suppliers`,
+            url: `/requests?contractor=${encodeURIComponent(r.contractor!)}`,
           });
         }
       }
@@ -272,7 +269,7 @@ export function GlobalSearch() {
             id: s.id,
             title: s.name,
             subtitle: s.inn ? `ИНН ${s.inn}` : s.category || "Поставщик",
-            url: `/suppliers`,
+            url: `/suppliers?supplier=${encodeURIComponent(s.id)}`,
           });
         }
       }
@@ -313,7 +310,11 @@ export function GlobalSearch() {
       }
     });
 
-    return items.slice(0, 15);
+    const exactSupplierIds = new Set(suppliers?.filter(s =>
+      s.name.trim().toLowerCase() === q || s.inn?.trim() === q
+    ).map(s => s.id));
+    const exactSuppliers = items.filter(item => item.type === "supplier" && exactSupplierIds.has(item.id));
+    return [...exactSuppliers, ...items.filter(item => !exactSuppliers.includes(item))].slice(0, 15);
   }, [query, requests, objects, suppliers, products, warehouses]);
 
   useEffect(() => {
@@ -326,26 +327,54 @@ export function GlobalSearch() {
     setIsOpen(false);
   }, [navigate]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (!isOpen || results.length === 0) return;
+  const popupOpen = isOpen && query.trim().length > 0;
+  const activeResult = popupOpen ? results[selectedIndex] : undefined;
+  const activeOptionId = activeResult ? `${listboxId}-option-${selectedIndex}` : undefined;
+
+  useEffect(() => {
+    if (activeOptionId) {
+      document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeOptionId]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && popupOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsOpen(false);
+      setSelectedIndex(-1);
+      return;
+    }
+    if (!popupOpen || results.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setSelectedIndex(i => (i + 1) % results.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex(i => (i - 1 + results.length) % results.length);
-    } else if (e.key === "Enter" && selectedIndex >= 0) {
+      setSelectedIndex(i => i <= 0 ? results.length - 1 : i - 1);
+    } else if (e.key === "Enter" && activeResult) {
       e.preventDefault();
-      handleSelect(results[selectedIndex]);
+      handleSelect(activeResult);
     }
   };
 
   return (
-    <div ref={containerRef} className="relative w-full max-w-sm">
+    <div ref={containerRef} className="relative w-full max-w-sm" onBlur={e => {
+      if (!e.currentTarget.contains(e.relatedTarget)) {
+        setIsOpen(false);
+        setSelectedIndex(-1);
+      }
+    }}>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
           ref={inputRef}
+          role="combobox"
+          aria-label="Поиск по CRM"
+          aria-autocomplete="list"
+          aria-expanded={popupOpen}
+          aria-controls={popupOpen ? listboxId : undefined}
+          aria-activedescendant={activeOptionId}
           placeholder="Поиск... (⌘K)"
           value={query}
           onChange={(e) => {
@@ -358,7 +387,14 @@ export function GlobalSearch() {
         />
         {query && (
           <button
-            onClick={() => { setQuery(""); setIsOpen(false); }}
+            type="button"
+            aria-label="Очистить поиск"
+            onClick={() => {
+              setQuery("");
+              setIsOpen(false);
+              setSelectedIndex(-1);
+              inputRef.current?.focus();
+            }}
             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
           >
             <X className="h-3.5 w-3.5" />
@@ -366,42 +402,45 @@ export function GlobalSearch() {
         )}
       </div>
 
-      {isOpen && query.trim() && (
+      {popupOpen && (
         <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-popover border border-border rounded-lg shadow-lg overflow-hidden">
-          {results.length === 0 ? (
-            <div className="p-4 text-center text-sm text-muted-foreground">
+          {results.length === 0 && (
+            <div role="status" className="p-4 text-center text-sm text-muted-foreground">
               Ничего не найдено
             </div>
-          ) : (
-            <div className="max-h-[400px] overflow-y-auto">
-              {results.map((result, idx) => {
-                const iconConfig = ICONS[result.type];
-                const Icon = iconConfig.icon;
-                return (
-                  <button
-                    key={`${result.type}-${result.id}`}
-                    onClick={() => handleSelect(result)}
-                    className={cn(
-                      "w-full flex items-center gap-3 px-3 py-2.5 text-left",
-                      "hover:bg-accent/50 transition-colors text-sm",
-                      idx === selectedIndex && "bg-accent/50"
-                    )}
-                  >
-                    <Icon className={cn("h-4 w-4 shrink-0", iconConfig.color)} />
-                    <div className="flex-1 min-w-0">
-                      <div className="truncate font-medium text-foreground">{result.title}</div>
-                      {result.subtitle && (
-                        <div className="text-xs text-muted-foreground truncate">{result.subtitle}</div>
-                      )}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground/70 uppercase tracking-wider shrink-0">
-                      {TYPE_LABELS[result.type]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
           )}
+          <div id={listboxId} role="listbox" aria-label="Результаты поиска" className="max-h-[400px] overflow-y-auto">
+            {results.map((result, idx) => {
+              const iconConfig = ICONS[result.type];
+              const Icon = iconConfig.icon;
+              return (
+                <div
+                  key={`${result.type}-${result.id}`}
+                  id={`${listboxId}-option-${idx}`}
+                  role="option"
+                  aria-selected={idx === selectedIndex}
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={() => handleSelect(result)}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left",
+                    "hover:bg-muted transition-colors text-sm",
+                    idx === selectedIndex && "bg-primary/10"
+                  )}
+                >
+                  <Icon className={cn("h-4 w-4 shrink-0", iconConfig.color)} />
+                  <div className="flex-1 min-w-0">
+                    <div className="truncate font-medium text-foreground">{result.title}</div>
+                    {result.subtitle && (
+                      <div className="text-xs text-muted-foreground truncate">{result.subtitle}</div>
+                    )}
+                  </div>
+                  <span className="text-xs text-muted-foreground uppercase tracking-wider shrink-0">
+                    {TYPE_LABELS[result.type]}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

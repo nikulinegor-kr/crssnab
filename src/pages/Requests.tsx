@@ -1,5 +1,5 @@
 import { useLocation, useSearchParams } from "react-router-dom";
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useRequests, Request } from "@/hooks/useRequests";
 import { useUserRole } from "@/hooks/useUserRole";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
@@ -242,12 +242,9 @@ const Requests = () => {
     });
   };
 
-  const toggleAllRequests = () => {
-    if (selectedRequestIds.size === filters.filteredRequests?.length) {
-      setSelectedRequestIds(new Set());
-    } else {
-      setSelectedRequestIds(new Set(filters.filteredRequests?.map((r) => r.id) || []));
-    }
+  const toggleAllRequests = (listedRequests: Request[]) => {
+    const allSelected = listedRequests.every(request => selectedRequestIds.has(request.id));
+    setSelectedRequestIds(allSelected ? new Set() : new Set(listedRequests.map(request => request.id)));
   };
 
   // Состояние карточки в адресной строке: ?request=<id>
@@ -270,7 +267,10 @@ const Requests = () => {
     [setSearchParams]
   );
 
+  const requestPanelOrigin = useRef<HTMLElement | null>(null);
   const handleEditClick = (request: Request) => {
+    requestPanelOrigin.current = document.getElementById(`request-open-${request.id}`)
+      ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setQrRequestId(null);
     setPanelInitialTab("overview");
     setSelectedRequest(request);
@@ -278,16 +278,24 @@ const Requests = () => {
     setRequestParams(request.id);
   };
 
-  const closePanel = useCallback(() => {
+  const closePanel = useCallback((restoreFocus = true) => {
     setQrRequestId(null);
     setPanelOpen(false);
     setSelectedRequest(null);
     setPanelInitialTab("overview");
     setRequestParams(null);
+    const origin = requestPanelOrigin.current;
+    requestPanelOrigin.current = null;
+    if (restoreFocus) requestAnimationFrame(() => {
+      const target = origin?.isConnected && origin.getClientRects().length
+        ? origin
+        : document.getElementById("requests-registry-search");
+      target?.focus();
+    });
   }, [setRequestParams]);
 
   const closePanelFromTable = useCallback(() => {
-    if (panelOpen) closePanel();
+    if (panelOpen) closePanel(false);
   }, [closePanel, panelOpen]);
 
   const patchSelectedRequest = useCallback((patch: Record<string, unknown>) => {
@@ -729,7 +737,7 @@ const Requests = () => {
               isLoading={isLoading}
               selectedRequestIds={selectedRequestIds}
               toggleRequestSelection={toggleRequestSelection}
-              toggleAllRequests={toggleAllRequests}
+              toggleAllRequests={() => toggleAllRequests(visibleRequests)}
               onDeleteClick={handleDeleteClick}
               onEditClick={handleEditClick}
               onOpenRequest={handleEditClick}
@@ -810,7 +818,7 @@ const Requests = () => {
               isLoading={isLoading}
               selectedRequestIds={selectedRequestIds}
               toggleRequestSelection={toggleRequestSelection}
-              toggleAllRequests={toggleAllRequests}
+              toggleAllRequests={() => toggleAllRequests(visibleRequests)}
               onDeleteClick={handleDeleteClick}
               onEditClick={handleEditClick}
               onOpenRequest={handleEditClick}
@@ -846,7 +854,7 @@ const Requests = () => {
                 isLoading={isLoading}
                 selectedRequestIds={selectedRequestIds}
                 toggleRequestSelection={toggleRequestSelection}
-                toggleAllRequests={toggleAllRequests}
+                toggleAllRequests={() => toggleAllRequests(favoriteRequests)}
               onDeleteClick={handleDeleteClick}
               onEditClick={handleEditClick}
               onOpenRequest={handleEditClick}

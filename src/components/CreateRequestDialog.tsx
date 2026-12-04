@@ -570,7 +570,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         title: "Заявка создана, часть файлов не прикрепилась",
         description: "Откройте заявку и добавьте отсутствующие файлы.",
         variant: "destructive",
-      } : { title: "Успешно", description: "Заявка создана" });
+      } : { title: "Заявка создана" });
 
       // Send Telegram notification if auto-send is enabled
       if (newRequest) {
@@ -636,7 +636,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         } catch (itemsError: any) {
           toast({
             title: "Заявка создана, но позиции не сохранены",
-            description: itemsError?.message || "Откройте заявку и повторите сохранение позиций",
+            description: "Откройте заявку и добавьте позиции в разделе «Позиции».",
             variant: "destructive",
           });
         }

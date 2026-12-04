@@ -97,9 +97,8 @@ export const QuickBadgeSelect = ({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <span
-          role="button"
-          tabIndex={0}
+        <button
+          type="button"
           aria-label={`${label}: ${value}`}
           className={cn("relative inline-flex items-center gap-1", !trigger && "group/qs cursor-pointer")}
           onClick={(e) => e.stopPropagation()}
@@ -112,7 +111,7 @@ export const QuickBadgeSelect = ({
             </>
           )}
           {isSaving && <Loader2 className="absolute left-full top-1/2 ml-0.5 h-3 w-3 -translate-y-1/2 animate-spin text-muted-foreground" />}
-        </span>
+        </button>
       </PopoverTrigger>
       <PopoverContent
         className="w-[200px] p-1 z-[120]"

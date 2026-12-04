@@ -230,7 +230,7 @@ export const AdditionalSection = ({
         {/* ZRS Summary */}
         <div className="space-y-2">
           <div className="request-zrs-toolbar">
-            <Label className="text-xs">ЗРС (сводка заявки)</Label>
+            <Label className="text-xs">ЗРС — сводка заявки для согласования</Label>
             <div className="request-zrs-actions">
               <input
                 ref={pdfInputRef}

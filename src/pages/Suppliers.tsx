@@ -845,7 +845,7 @@ export default function Suppliers() {
 
 
   return <>
-    <SuppliersWorkspace key={currentOrgId} suppliers={filteredSuppliers ?? []} loading={isLoading} error={isError} retry={() => void refetch()} search={searchQuery} onSearch={setSearchQuery} onCreate={() => { handleCloseDialog(); handleOpenDialog(); }} onEdit={handleOpenDialog} onDelete={id => deleteMutation.mutate(id)} onSort={() => setSortDirection(value => value === 'asc' ? 'desc' : 'asc')} stats={contractorStats} statsUnavailable={statsLoading || statsError} selectedIds={selectedIds} onSelect={toggleSelected} tools={<>
+    <SuppliersWorkspace key={currentOrgId} suppliers={filteredSuppliers ?? []} directory={suppliers ?? []} loading={isLoading} error={isError} retry={() => void refetch()} search={searchQuery} onSearch={setSearchQuery} onCreate={() => { handleCloseDialog(); handleOpenDialog(); }} onEdit={handleOpenDialog} onDelete={id => deleteMutation.mutate(id)} onSort={() => setSortDirection(value => value === 'asc' ? 'desc' : 'asc')} stats={contractorStats} statsUnavailable={statsLoading || statsError} selectedIds={selectedIds} onSelect={toggleSelected} tools={<>
               {currentOrgId && (
                 <SupplierListsDialog
                   objectName="Общая"
