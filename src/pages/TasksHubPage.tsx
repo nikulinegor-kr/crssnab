@@ -1,3 +1,5 @@
+import { toast } from "@/hooks/use-toast";
+import { WorkspaceFilters } from "@/components/workspace/WorkspaceFilters";
 import { lazy, Suspense, useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -66,7 +68,7 @@ export default function TasksHubPage() {
     void import("@/integrations/supabase/client").then(async ({ supabase }) => {
       const { data, error } = await supabase.from("planner_tasks").select("*").eq("id", id).eq("organization_id", panel.orgId).single();
       if (cancelled) return;
-      if (error) { const { toast } = await import("sonner"); toast.error(error.message); return; }
+      if (error) { toast({ title: "Не удалось открыть задачу", description: "Найдите задачу в списке или повторите загрузку.", variant: "destructive" }); return; }
       setSelected(data as unknown as PlannerTask);
     });
     return () => { cancelled = true; };
@@ -84,26 +86,46 @@ export default function TasksHubPage() {
       return next;
     }, { replace: true });
   };
+  const filterLabels = {
+    search: "Поиск",
+    object: "Объект",
+    assignee: "Исполнитель",
+    priority: "Приоритет",
+    department: "Подразделение",
+  } as const;
+  const activeFilters = [
+    { key: "search", value: search },
+    { key: "object", value: panel.objects.data?.find(item => item.id === filters.object)?.name ?? (filters.object && "Выбран") },
+    { key: "assignee", value: members.find(item => item.user_id === filters.assignee)?.full_name ?? (filters.assignee && "Выбран") },
+    { key: "priority", value: PRIORITY_META[filters.priority as keyof typeof PRIORITY_META]?.label },
+    { key: "department", value: departments.find(item => item.id === filters.department)?.name ?? (filters.department && "Выбрано") },
+  ] as const;
   return <div className="cw-workspace">
     <header className="cw-heading"><div><h1>Задачи</h1><p>{format(new Date(), 'EEEE, d MMMM', { locale: ru })}</p></div><div className="cw-heading-actions"><Button aria-label="Новая задача" onClick={() => edit(null)}><Plus /><span>Новая задача</span></Button></div></header>
-    <nav className="cw-tabs" role="tablist" aria-label="Список задач">{tabs.map(id => <button role="tab" aria-selected={tab === id} key={id} onClick={() => { setSelected(null); updateParam('tab', id); }}>{id === 'done' ? 'Выполненные' : TASK_TABS.find(t => t.id === id)?.label}</button>)}</nav>
+    <nav className="cw-tabs" aria-label="Представления списка задач">{tabs.map(id => <button type="button" aria-current={tab === id ? "page" : undefined} key={id} onClick={() => { setSelected(null); updateParam('tab', id); }}>{id === 'done' ? 'Выполненные' : TASK_TABS.find(t => t.id === id)?.label}</button>)}</nav>
     <div className="cw-summary"><button onClick={() => { updateParam('tab','all'); }}><strong>{panel.kpi.data?.[0] ?? '—'}</strong>активных</button><button className="cw-late" onClick={() => updateParam('tab','overdue')}><strong>{panel.kpi.data?.[2] ?? '—'}</strong>просрочено</button><button onClick={() => updateParam('tab','control')}><strong>{panel.kpi.data?.[3] ?? '—'}</strong>ждёт моей приёмки</button></div>
     <div className={`cw-grid ${selected ? 'has-detail' : ''}`}><div className="cw-main">
       <form className="cw-quick" onSubmit={async e => { e.preventDefault(); if (!quickTitle.trim() || !quickAssignee || !identity.userId || create.isPending) return; try { await create.mutateAsync({ title: quickTitle.trim(), assignee_id: quickAssignee, due_date: quickDate ? new Date(quickDate).toISOString() : null, ...quickTaskAcceptance(quickAssignee, identity.userId) }); setQuickTitle(''); } catch { /* Mutation reports failure. */ } }}>
         <div className="cw-quick-title"><Plus size={18} /><Input aria-label="Что нужно сделать" placeholder="Что нужно сделать?" value={quickTitle} onChange={e => setQuickTitle(e.target.value)} maxLength={500} /></div>
         <div className="cw-quick-bottom"><div><TaskLookupSelect label="Исполнитель" value={quickAssignee || null} options={assignable.map(m => ({id:m.user_id,name:m.full_name || m.email || 'Сотрудник'}))} onChange={value => setQuickAssignee(value || '')} /></div><input type="date" aria-label="Срок задачи" value={quickDate} onChange={e => setQuickDate(e.target.value)} /><Button type="submit" disabled={!quickTitle.trim() || !quickAssignee || !identity.userId || create.isPending}>{create.isPending ? 'Создаём…' : 'Создать задачу'}</Button></div>
       </form>
-      <div className="cw-toolbar"><div className="cw-search"><Search /><Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу" aria-label="Поиск задач" /></div><Button variant="outline" className={tab === 'overdue' ? 'cw-filter-active' : ''} onClick={() => updateParam('tab', tab === 'overdue' ? 'mine' : 'overdue')}>Просроченные</Button><Button variant="outline" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} aria-label="Фильтры задач"><SlidersHorizontal /></Button></div>
+      <div className="cw-toolbar"><div className="cw-search"><Search /><Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Найти задачу" aria-label="Поиск задач" /></div><Button variant="outline" className={tab === 'overdue' ? 'cw-filter-active' : ''} aria-pressed={tab === 'overdue'} onClick={() => updateParam('tab', tab === 'overdue' ? 'mine' : 'overdue')}>Просроченные</Button><Button variant="outline" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} aria-label="Фильтры задач"><SlidersHorizontal /></Button></div>
       {showFilters && <div className="cw-toolbar">
         <div className="min-w-36 flex-1"><TaskLookupSelect label="Объект" value={filters.object || null} options={panel.objects.data ?? []} onChange={value => updateParam('object', value)} /></div>
         <div className="min-w-36 flex-1"><TaskLookupSelect label="Исполнитель" value={filters.assignee || null} options={members.map(m => ({ id: m.user_id, name: m.full_name || m.email || '—' }))} onChange={value => updateParam('assignee', value)} /></div>
         <div className="min-w-32 flex-1"><TaskLookupSelect label="Приоритет" value={filters.priority || null} options={Object.entries(PRIORITY_META).map(([id, meta]) => ({ id, name: meta.label }))} onChange={value => updateParam('priority', value)} /></div>
         {departments.length > 0 && <div className="min-w-36 flex-1"><TaskLookupSelect label="Подразделение" value={filters.department || null} options={departments} onChange={value => updateParam('department', value)} /></div>}
       </div>}
+      <WorkspaceFilters count={panel.list.isLoading || panel.list.isError ? undefined : count}
+        items={activeFilters.flatMap(({ key, value }) => value ? [{
+          label: `${filterLabels[key]}: ${value}`,
+          clear: () => { if (key === "search") setSearch(""); updateParam(key, null); },
+        }] : [])}
+        onReset={resetListFilters} />
       <section aria-busy={panel.list.isFetching}>{!panel.orgId ? <p className="cw-empty">Выберите организацию</p> : panel.list.isError ? <WorkspaceLoadError title="Не удалось загрузить задачи" onRetry={() => void panel.list.refetch()} />
         : hasListFilters && !panel.list.isFetching && count === 0 ? <WorkspaceEmpty>
           <p>В этой вкладке нет задач по выбранным фильтрам.</p>
-          <Button variant="outline" size="sm" onClick={resetListFilters}>Сбросить фильтры</Button>
+          <Button variant="outline" size="sm" onClick={resetListFilters}>Сбросить все фильтры</Button>
         </WorkspaceEmpty> : <TasksHubList tasks={panel.list.data?.rows ?? []} members={members} objects={panel.objects.data ?? []} loading={panel.list.isLoading} empty={TASK_TABS.find(t => t.id === tab)?.empty ?? 'Задач нет'} onOpen={openTask} selectedId={selected?.id} />}</section>
       <footer className="cw-page-footer"><span>{count ? `${page * 50 + 1}–${Math.min((page + 1) * 50, count)} из ${count}` : '0 задач'}</span><div className="flex items-center gap-2"><Button variant="outline" size="icon" aria-label="Предыдущая страница" disabled={page === 0 || panel.list.isFetching} onClick={() => updateParam('page', String(page - 1))}><ChevronLeft /></Button><span>{page + 1}</span><Button variant="outline" size="icon" aria-label="Следующая страница" disabled={(page + 1) * 50 >= count || panel.list.isFetching} onClick={() => updateParam('page', String(page + 1))}><ChevronRight /></Button></div></footer>
     </div>{selected && <TaskWorkspaceDetail key={selected.id} task={panel.list.data?.rows.find(t => t.id === selected.id) ?? selected} members={members} objects={panel.objects.data ?? []} onClose={() => { setSelected(null); if (params.has('task')) updateParam('task', null); }} onEdit={() => edit(panel.list.data?.rows.find(t => t.id === selected.id) ?? selected)} onUpdated={setSelected} />}</div>

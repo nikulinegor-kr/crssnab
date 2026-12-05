@@ -17,6 +17,19 @@ export function WorkspacePanel({ title, subtitle, badge, children, footer, onClo
   }, []);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const opener = openerRef.current;
+      requestAnimationFrame(() => {
+        if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!compact) panelRef.current?.focus({ preventScroll: true });
+  }, [compact]);
   const [panelHeight, setPanelHeight] = useState<number>();
   useLayoutEffect(() => {
     if (compact) return;
@@ -34,11 +47,23 @@ export function WorkspacePanel({ title, subtitle, badge, children, footer, onClo
     <div className="cw-detail-body">{children}</div>
     {footer && <footer className="cw-detail-footer">{footer}</footer>}
   </>;
-  return compact ? <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="cw-panel cw-panel-mobile" aria-describedby={undefined} hideCloseButton onOpenAutoFocus={event => {
+  return compact ? <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="cw-panel cw-panel-mobile" aria-describedby={undefined} hideCloseButton onCloseAutoFocus={event => {
+    if (openerRef.current?.isConnected) {
+      event.preventDefault();
+      if (document.activeElement === document.body || document.activeElement === closeButtonRef.current) {
+        openerRef.current.focus({ preventScroll: true });
+      }
+    }
+  }} onOpenAutoFocus={event => {
       if (closeButtonRef.current) { event.preventDefault(); closeButtonRef.current.focus(); }
     }}>
     {body}
-  </DialogContent></Dialog> : <aside ref={panelRef} className="cw-panel" style={{maxHeight:panelHeight}} aria-label={title}>{body}</aside>;
+  </DialogContent></Dialog> : <aside ref={panelRef} tabIndex={-1} onKeyDown={event => {
+    if (!event.defaultPrevented && event.key === "Escape" && event.currentTarget.contains(event.target as Node)) {
+      event.preventDefault();
+      onClose();
+    }
+  }} className="cw-panel" style={{maxHeight:panelHeight}} aria-label={title}>{body}</aside>;
 }
 export function WorkspaceEmpty({ children, role }: { children: ReactNode; role?: "alert" | "status" }) {
   return <div className="cw-empty" role={role}>{children}</div>;

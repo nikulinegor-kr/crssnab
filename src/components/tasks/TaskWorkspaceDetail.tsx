@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import { useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from "@/hooks/use-toast";
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkspacePanel, WorkspaceAvatar } from '@/components/workspace/WorkspacePanel';
@@ -14,7 +14,7 @@ import { useAddPlannerComment, usePlannerTaskActivity, usePlannerTaskComments } 
 import { supabase } from '@/integrations/supabase/client';
 import type { OrgMember } from '@/hooks/useOrgMembers';
 import { TaskStatusActions } from './TaskStatusActions';
-import { taskTone } from '@/lib/taskWorkspace';
+import { taskGroup } from '@/lib/taskWorkspace';
 
 export function TaskWorkspaceDetail({ task, members, objects, onClose, onEdit, onUpdated }: {
   task: PlannerTask; members: OrgMember[]; objects: { id: string; name: string }[]; onClose: () => void; onEdit: () => void; onUpdated: (task: PlannerTask) => void;
@@ -36,14 +36,15 @@ export function TaskWorkspaceDetail({ task, members, objects, onClose, onEdit, o
       if (path) { const { data, error } = await supabase.storage.from('planner-attachments').createSignedUrl(path, 300); if (error) throw error; target = data.signedUrl; }
       if (!/^https?:\/\//i.test(target)) throw new Error('Файл недоступен');
       window.open(target, '_blank', 'noopener,noreferrer');
-    } catch { toast.error('Не удалось открыть файл'); }
+    } catch { toast({ title: "Не удалось открыть файл", variant: "destructive" }); }
   };
-  return <WorkspacePanel title={task.title} badge={<span className={`cw-status ${taskTone(task.status)}`}>{PLANNER_STATUS_LABELS[task.status]}</span>} onClose={onClose}
+  const overdue = taskGroup(task, format(new Date(), "yyyy-MM-dd")) === "late";
+  return <WorkspacePanel title={task.title} badge={<span className="work-stage">{PLANNER_STATUS_LABELS[task.status]}</span>} onClose={onClose}
     footer={<><Button variant="outline" onClick={onEdit}>Редактировать</Button><TaskStatusActions primary task={task} onUpdated={onUpdated} /></>}>
     <section className="cw-detail-section"><dl className="cw-fields">
       <div><dt>Исполнитель</dt><dd className="cw-person"><WorkspaceAvatar name={name(task.assignee_id)} />{name(task.assignee_id)}</dd></div>
-      <div><dt>Срок</dt><dd>{task.due_date ? format(new Date(task.due_date), 'd MMMM yyyy', { locale: ru }) : 'Без срока'}{task.due_time ? `, ${task.due_time.slice(0,5)}` : ''}</dd></div>
-      <div><dt>Приоритет</dt><dd>{PRIORITY_META[task.priority]?.label}</dd></div>
+      <div><dt>Срок</dt><dd>{overdue && <span className="work-deadline">Срок истёк</span>} {task.due_date ? format(new Date(task.due_date), 'd MMMM yyyy', { locale: ru }) : 'Без срока'}{task.due_time ? `, ${task.due_time.slice(0,5)}` : ''}</dd></div>
+      <div><dt>Приоритет</dt><dd><span className="work-priority">{PRIORITY_META[task.priority]?.label ?? "Планово"}</span></dd></div>
       <div><dt>Объект</dt><dd>{objects.find(o => o.id === task.object_id)?.name ?? 'Не указан'}</dd></div>
       {task.equipment_id && <div><dt>Техника</dt><dd>{equipment.isError ? 'Не удалось загрузить' : equipment.data ? <a href={`/equipment/${equipment.data.id}`}>{equipment.data.brand} {equipment.data.model}</a> : 'Загрузка…'}</dd></div>}
       {(isDelegatedTask(task) || task.requires_acceptance) && <div><dt>Приёмка</dt><dd>{name(isDelegatedTask(task) ? task.created_by : task.reviewer_id)}</dd></div>}

@@ -121,6 +121,28 @@ All colors MUST be HSL.
   
   
   :root {
+    --work-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --work-title: 1.375rem;
+    --work-title-leading: 1.75rem;
+    --work-section: 1rem;
+    --work-section-leading: 1.375rem;
+    --work-text: .875rem;
+    --work-leading: 1.25rem;
+    --work-label: .8125rem;
+    --work-label-leading: 1.125rem;
+    --work-caption: .75rem;
+    --work-caption-leading: 1rem;
+    --work-space-1: .25rem;
+    --work-space-2: .5rem;
+    --work-space-3: .75rem;
+    --work-space-4: 1rem;
+    --work-space-6: 1.5rem;
+    --work-space-8: 2rem;
+    --work-radius-control: .5rem;
+    --work-radius-surface: .75rem;
+    --work-radius-dialog: 1rem;
+    --work-control: 2.5rem;
+    --work-touch: 2.75rem;
     --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
@@ -160,7 +182,7 @@ All colors MUST be HSL.
     --destructive-foreground: 0 0% 100%;
 
     --border: 214 19% 91%;
-    --input: 214 14% 84%;
+    --input: 218 10% 52%;
     --ring: 224 37% 50%;
 
     --success: 160 89% 25%;
@@ -222,7 +244,7 @@ All colors MUST be HSL.
     --destructive-foreground: 0 0% 10%;
 
     --border: 0 0% 18%;
-    --input: 0 0% 23%;
+    --input: 219 8% 56%;
     --ring: 224 50% 69%;
 
     --success: 162 62% 51%;
@@ -260,9 +282,9 @@ All colors MUST be HSL.
   }
 
   /* Row density */
-  html[data-density="compact"] { --row-h: 32px; }
-  html[data-density="normal"]  { --row-h: 40px; }
-  html[data-density="roomy"]   { --row-h: 52px; }
+  [data-density="compact"] { --row-h: 32px; --row-inset: var(--work-space-1); }
+  [data-density="normal"] { --row-h: 40px; --row-inset: var(--work-space-2); }
+  [data-density="roomy"] { --row-h: 52px; --row-inset: var(--work-space-3); }
 }
 
 @layer components {
@@ -341,9 +363,6 @@ All colors MUST be HSL.
     font-variant-numeric: tabular-nums;
   }
 
-  .requests-registry [data-density="compact"] { --row-h: 32px; }
-  .requests-registry [data-density="normal"] { --row-h: 40px; }
-  .requests-registry [data-density="roomy"] { --row-h: 52px; }
 
   /* Заголовки групп (объект, проект) — всегда по левому краю */
   .requests-registry table tbody td[colspan] {
@@ -536,9 +555,55 @@ All colors MUST be HSL.
     --card-foreground: 235 21% 16%;
     --muted: 225 22% 96%;
   }
-  .mobile-brand, .mobile-brand * { font-family: "Medeo Sans", "Inter", system-ui, sans-serif; }
+  .mobile-brand, .mobile-brand * { font-family: var(--work-font); }
   .mobile-brand .font-numeric { font-variant-numeric: tabular-nums; }
   .mobile-app-header { height: 54px !important; }
 }
 .mobile-phase-panel { background: #F4F5F8; }
 .dark .mobile-phase-panel { background: hsl(var(--muted)); }
+
+.work-filter-chip {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--work-space-1);
+  padding-inline-start: var(--work-space-2);
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  font-size: var(--work-label);
+  line-height: var(--work-label-leading);
+  overflow-wrap: anywhere;
+}
+
+.work-stage, .work-priority, .work-deadline {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: baseline;
+  gap: var(--work-space-1);
+  overflow-wrap: anywhere;
+}
+
+.work-stage::before, .work-priority::before {
+  content: "";
+  width: .45em;
+  height: .45em;
+  border-radius: 50%;
+  flex: none;
+  align-self: center;
+  background: var(--signal-color, hsl(var(--primary)));
+}
+
+.work-priority { font-weight: 600; }
+.work-priority::before { border-radius: 1px; transform: rotate(45deg); }
+.work-deadline {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: var(--work-space-1);
+  color: hsl(var(--destructive));
+  font-size: var(--work-caption);
+  line-height: var(--work-caption-leading);
+  font-weight: 600;
+}

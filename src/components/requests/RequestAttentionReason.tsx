@@ -18,7 +18,7 @@ export function RequestAttentionReason({ request, filter }: { request: Request; 
   }
   if (filter === "overdue" && request.delivery_date) {
     const days = differenceInCalendarDays(new Date(), new Date(request.delivery_date));
-    if (days > 0) return <span className="block text-xs font-medium text-destructive">
+    if (days > 0) return <span className="work-deadline">
       Просрочен приход на {days} {pluralRu(days, ["день", "дня", "дней"])}
     </span>;
   }

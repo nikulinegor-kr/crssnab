@@ -1,3 +1,4 @@
+import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useRequests, Request } from "@/hooks/useRequests";
@@ -525,12 +526,9 @@ const Requests = () => {
   const tabs = [...mainTabs, ...analyticsTabs] as const;
 
   const emptyRegistry = isError && !requests ? (
-    <div className="p-6 text-center" role="alert">
-      <p>Не удалось загрузить заявки</p>
-      <Button variant="outline" onClick={() => void refetch()}>Повторить загрузку</Button>
-    </div>
+    <WorkspaceLoadError title="Не удалось загрузить заявки" onRetry={() => void refetch()} />
   ) : !isLoading && !visibleRequests.length ? (
-    <div className="space-y-2 p-6 text-center">
+    <WorkspaceEmpty>
       {requests?.length || filters.searchQuery || filters.hasUrlFilters || semanticSearchIds ? (
         <>
           <p>По заданным условиям заявок нет</p>
@@ -543,7 +541,7 @@ const Requests = () => {
           {canCreate && <Button variant="outline" onClick={() => setIsCreateDialogOpen(true)}>Создать заявку</Button>}
         </>
       )}
-    </div>
+    </WorkspaceEmpty>
   ) : null;
 
   return (

@@ -1179,7 +1179,7 @@ export const RequestSidePanel = ({
                 type="select"
                 value={request.priority || "Планово"}
                 options={PRIORITIES.map((value) => ({ value, label: value }))}
-                display={<span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getPriorityColor(request.priority || "Планово") }} />{request.priority || "Планово"}</span>}
+                display={<span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2 shrink-0 rotate-45 rounded-[1px]" style={{ backgroundColor: getPriorityColor(request.priority || "Планово") }} />{request.priority || "Планово"}</span>}
                 saveOnChange
                 readOnly={readOnly || (!!activeEditor && activeEditor !== "priority")}
                 onEditingChange={(editing) => setActiveEditor((current) => editing ? "priority" : current === "priority" ? null : current)}

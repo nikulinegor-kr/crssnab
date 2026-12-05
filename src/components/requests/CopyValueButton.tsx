@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -27,7 +27,7 @@ export const CopyValueButton = ({ value, label = "Скопировано", class
       ta.remove();
     }
     setCopied(true);
-    toast.success(label);
+    toast({ title: label });
     setTimeout(() => setCopied(false), 2000);
   };
 

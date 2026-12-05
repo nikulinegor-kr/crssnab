@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { getCarrierTracker } from "@/lib/carrierTracking";
 
@@ -21,9 +21,13 @@ export const TrackCargoButton = ({ carrier, ttn, className }: Props) => {
     e.stopPropagation();
     // Открываем окно синхронно, чтобы браузер не заблокировал его.
     window.open(tracker.url, "_blank", "noopener,noreferrer");
-    navigator.clipboard?.writeText(value).catch(() => undefined);
-    toast.success(
-      tracker.direct ? "ТТН скопирован, открываю отслеживание" : "ТТН скопирован — вставьте его на сайте ТК (Ctrl+V)"
+    if (!navigator.clipboard) {
+      toast({ title: "Открыто отслеживание", description: `Номер для отслеживания: ${value}` });
+      return;
+    }
+    void navigator.clipboard.writeText(value).then(
+      () => toast({ title: "Номер для отслеживания скопирован", description: tracker.direct ? undefined : "Вставьте номер на сайте перевозчика." }),
+      () => toast({ title: "Не удалось скопировать номер", description: `Номер для отслеживания: ${value}`, variant: "destructive" }),
     );
   };
 

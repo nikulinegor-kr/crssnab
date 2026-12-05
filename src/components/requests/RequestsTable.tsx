@@ -1,5 +1,5 @@
 import { RequestAttentionReason } from "./RequestAttentionReason";
-import { useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
+import { WorkspaceTableDensity, useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
 import { interceptRequestStatus, requiresLogistics } from "@/lib/requestDeliveryReceipt";
 import { sendRequestToAppleReminders } from "@/lib/appleReminders";
 import { Bell } from "lucide-react";
@@ -10,7 +10,6 @@ import { useOrgStatuses } from "@/hooks/useOrgStatuses";
 import { CopyValueButton } from "@/components/requests/CopyValueButton";
 import { TrackCargoButton } from "@/components/requests/TrackCargoButton";
 import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
-import { useUiScale } from "@/hooks/useUiScale";
 
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
@@ -229,6 +228,7 @@ export const RequestsTable = ({
 
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
+  const tableHeaderRef = useRef<HTMLTableSectionElement>(null);
   const [tableContainerWidth, setTableContainerWidth] = useState(0);
   const visibility = columnVisibility;
   const { widths, updateWidth, resetToDefaults: resetColumnWidths } = useTableColumnWidths();
@@ -245,20 +245,22 @@ export const RequestsTable = ({
   useEffect(() => {
     const element = tableScrollRef.current;
     if (!element) return;
+    const header = tableHeaderRef.current;
     const measure = () => {
+      if (header) element.style.setProperty("--registry-header-height", `${header.offsetHeight}px`);
       const nextWidth = element.clientWidth;
       setTableContainerWidth((current) => current === nextWidth ? current : nextWidth);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    if (header) observer.observe(header);
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [isLoading, requests?.length]);
-  const { scale: uiScale, setScale: setUiScale } = useUiScale();
   const { density, setDensity } = useWorkspaceTableDensity();
 
   // Меню статуса / приоритета / исполнителя (клик по ячейке либо клавиши S / P / I)
@@ -537,27 +539,7 @@ export const RequestsTable = ({
           <ChevronsRight className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <div className="hidden lg:flex items-center gap-1" aria-label="Плотность и масштаб">
-        {([
-          ["compact", 100, "Плотно"],
-          ["normal", 110, "Обычно"],
-          ["roomy", 125, "Свободно"],
-        ] as const).map(([value, scale, label]) => (
-          <Button
-            key={value}
-            type="button"
-            size="sm"
-            variant={density === value ? "secondary" : "ghost"}
-            className="h-6 px-2 text-xs"
-            onClick={() => {
-              setDensity(value);
-              setUiScale(scale);
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+      <WorkspaceTableDensity density={density} setDensity={setDensity} />
 
     </div>
   );
@@ -609,7 +591,7 @@ export const RequestsTable = ({
             <col style={{ width: 40 }} />
           </colgroup>
 
-          <TableHeader className="bg-muted [&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-muted">
+          <TableHeader ref={tableHeaderRef} className="bg-muted [&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-muted">
             <TableRow className="border-b border-border hover:bg-transparent" style={{ height: 'var(--row-h)' }}>
               <TableHead className="relative text-center p-1 border-b align-middle">
                 {visibility.select !== false && (
@@ -763,7 +745,7 @@ export const RequestsTable = ({
                       className="requests-phase-row cursor-pointer border-y border-border bg-muted hover:bg-muted"
                       onClick={() => toggleGroup(`phase-${it.key}`)}
                     >
-                      <TableCell colSpan={totalColCount} data-align="left" className="sticky top-[var(--row-h)] z-10 bg-muted px-2 py-1.5 text-left">
+                      <TableCell colSpan={totalColCount} data-align="left" className="sticky top-[var(--registry-header-height,var(--row-h))] z-10 bg-muted px-2 py-1.5 text-left">
                         <div className="flex items-center justify-start gap-2 text-xs">
                           <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
                           <span className={cn("h-3.5 w-[3px] shrink-0 rounded-full", it.accent)} />
@@ -856,7 +838,6 @@ export const RequestsTable = ({
                 const shipmentProgress = shipmentsSummary?.[request.id];
                 const partiallyDelivered = isPartiallyDelivered(shipmentProgress);
                 const overdue = shipmentProgress?.total ? shipmentProgress.overdue > 0 : Boolean(request.delivery_date && !DELIVERED_ST.includes(request.status) && isBefore(new Date(request.delivery_date), startOfToday()));
-                const isNewRequest = request.status === "Новая заявка";
                 const isShippingToday = Boolean(
                   request.shipment_date &&
                   request.status !== "В пути" &&
@@ -889,14 +870,13 @@ export const RequestsTable = ({
                     "group border-b border-border",
                     selectedRequestIds.has(request.id) || activeRequestId === request.id
                       ? "bg-[hsl(var(--row-sel))] hover:bg-[hsl(var(--row-sel))]"
-                      : isNewRequest
-                        ? "bg-destructive/[0.07] hover:bg-[hsl(var(--row-hover))]"
-                        : isShippingToday
-                          ? "bg-warning/[0.09] hover:bg-[hsl(var(--row-hover))]"
-                          : isChildRow
-                            ? "bg-primary/[0.03] hover:bg-[hsl(var(--row-hover))]"
-                            : "hover:bg-[hsl(var(--row-hover))]"
+                      : isShippingToday
+                        ? "bg-warning/[0.09] hover:bg-[hsl(var(--row-hover))]"
+                        : isChildRow
+                          ? "bg-primary/[0.03] hover:bg-[hsl(var(--row-hover))]"
+                          : "hover:bg-[hsl(var(--row-hover))]"
                   )}
+                  data-card-open={activeRequestId === request.id || undefined}
                   data-state={selectedRequestIds.has(request.id) ? "selected" : undefined}
                   onDoubleClick={(e) => handleRowDoubleClick(request, e)}
                   style={{ minHeight: 'var(--row-h)' }}
@@ -1052,7 +1032,8 @@ export const RequestsTable = ({
                         badge={
                           <span className="inline-flex min-h-6 cursor-pointer items-center gap-2 rounded-md px-1.5 text-[14px] hover:bg-muted">
                             <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              className="h-1.5 w-1.5 shrink-0 rotate-45 rounded-[1px]"
+                              aria-hidden="true"
                               style={{ backgroundColor: getPriorityColor(request.priority || "Планово") }}
                             />
                             {request.priority || "Планово"}
@@ -1084,7 +1065,7 @@ export const RequestsTable = ({
                         <span className="inline-block px-1.5 text-xs font-medium text-destructive">Аварийно</span>
                       )}
                       <RequestAttentionReason request={request} filter={attentionFilter} />
-                      {overdue && attentionFilter !== "overdue" && <span className="inline-block rounded bg-destructive-soft px-1.5 text-xs font-medium text-destructive">Просрочен приход</span>}
+                      {overdue && attentionFilter !== "overdue" && <span className="work-deadline">Просрочен приход</span>}
                     </TableCell>
                   )}
 

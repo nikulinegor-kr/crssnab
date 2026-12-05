@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +23,7 @@ export function TaskStatusActions({ task, menu = false, primary = false, onUpdat
   const actions = getAvailableTransitions(task, userId, isAdmin);
   const run = async (choice: TaskTransition) => {
     if (pending) return;
-    if (choice.dialog && !reason.trim()) { toast.error(choice.dialog === "waiting" ? "Укажите причину ожидания" : "Укажите, что доработать"); return; }
+    if (choice.dialog && !reason.trim()) { toast({ title: choice.dialog === "waiting" ? "Укажите причину ожидания" : "Укажите, что доработать", variant: "destructive" }); return; }
     setPending(true);
     const patch = {
       status: choice.status,
@@ -46,8 +46,8 @@ export function TaskStatusActions({ task, menu = false, primary = false, onUpdat
         waiting: "Задача переведена в ожидание",
         rework: "Задача возвращена на доработку",
       };
-      toast.success(confirmation[choice.status] ?? "Статус задачи обновлён");
-    } catch { toast.error("Не удалось изменить статус задачи", { description: "Повторите действие." }); }
+      toast({ title: confirmation[choice.status] ?? "Статус задачи обновлён" });
+    } catch { toast({ title: "Не удалось изменить статус задачи", description: "Повторите действие.", variant: "destructive" }); }
     finally { setPending(false); }
   };
   const choose = (choice: TaskTransition) => {

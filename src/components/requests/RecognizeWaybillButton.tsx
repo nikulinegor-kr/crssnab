@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Loader2, ScanLine } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizeRecognizedWaybill, type RecognizedWaybill } from "@/lib/recognizeWaybill";
@@ -34,16 +34,16 @@ export const RecognizeWaybillButton = ({ onRecognized, disabled, className }: Pr
       if (data?.error) throw new Error(data.error);
       const result = normalizeRecognizedWaybill(data);
       if (!result.transport_company && !result.waybill_number && !result.shipment_date && !result.delivery_date) {
-        toast.error("Данные ТТН не найдены", { description: "Выберите более чёткий файл или заполните поля вручную." });
+        toast({ title: "Данные ТТН не найдены", variant: "destructive", description: "Выберите более чёткий файл или заполните поля вручную." });
         return;
       }
       await onRecognized(result);
       const complete = result.transport_company && result.waybill_number && result.shipment_date && result.delivery_date;
-      toast.success(complete ? "Данные из ТТН распознаны" : "Данные из ТТН распознаны частично", {
+      toast({ title: complete ? "Данные из ТТН распознаны" : "Данные из ТТН распознаны частично",
         description: "Проверьте даты, транспортную компанию и номер для отслеживания.",
       });
     } catch {
-      toast.error("Не удалось распознать ТТН", { description: "Попробуйте ещё раз или заполните поля вручную." });
+      toast({ title: "Не удалось распознать ТТН", variant: "destructive", description: "Попробуйте ещё раз или заполните поля вручную." });
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";

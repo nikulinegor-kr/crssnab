@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import { ArrowLeft, Copy, Send, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,7 +17,7 @@ import { confirmedProposalInput, type TaskProposal, type AssistantReply } from "
 export function ClaudeTaskProposal({ proposal, requestId, onEdit }: { proposal: TaskProposal; requestId: string; onEdit: (p: TaskProposal) => void }) {
  const create=useCreatePlannerTask();const {data:members=[]}=usePlannerMembers();const [created,setCreated]=useState(false);
  const name=members.find(m=>m.user_id===proposal.assignee_id)?.full_name ?? "не назначен";
- return <div className="rounded-md border border-border p-3"><p className="break-words text-sm font-medium">Создать задачу: {proposal.title}</p><p className="mt-1 text-xs text-muted-foreground">{name} · срок {proposal.due_date??"не указан"}</p><div className="mt-2 flex gap-2"><Button className="min-h-11" disabled={created||create.isPending} onClick={async()=>{const input=confirmedProposalInput(proposal,requestId,true);if(!input)return;try{await create.mutateAsync(input);setCreated(true);}catch{toast.error("Не удалось создать задачу");}}}>{created?"Создана":"Создать"}</Button><Button variant="outline" className="min-h-11" disabled={created} onClick={()=>onEdit(proposal)}>Изменить</Button></div></div>;
+ return <div className="rounded-md border border-border p-3"><p className="break-words text-sm font-medium">Создать задачу: {proposal.title}</p><p className="mt-1 text-xs text-muted-foreground">{name} · срок {proposal.due_date??"не указан"}</p><div className="mt-2 flex gap-2"><Button className="min-h-11" disabled={created||create.isPending} onClick={async()=>{const input=confirmedProposalInput(proposal,requestId,true);if(!input)return;try{await create.mutateAsync(input);setCreated(true);}catch{toast({ title: "Не удалось создать задачу", variant: "destructive" });}}}>{created?"Создана":"Создать"}</Button><Button variant="outline" className="min-h-11" disabled={created} onClick={()=>onEdit(proposal)}>Изменить</Button></div></div>;
 }
 function parseReply(content: string): Partial<AssistantReply> {
  try {const parsed=JSON.parse(content);if(typeof parsed.text==="string")return parsed;}catch{}
@@ -39,7 +39,7 @@ export function ClaudeRequestAssistant({requestId,requestNumber,organizationId,o
   catch(e){setError(e instanceof Error?e.message:"Не удалось получить ответ");}
   finally{await qc.invalidateQueries({queryKey:["claude-request-history",requestId]});setPending(false);}
  };
- const copy=async(text:string)=>{try{await navigator.clipboard.writeText(text);toast.success("Скопировано");}catch{toast.error("Не удалось скопировать");}};
+ const copy=async(text:string)=>{try{await navigator.clipboard.writeText(text);toast({ title: "Скопировано" });}catch{toast({ title: "Не удалось скопировать", variant: "destructive" });}};
  return <div className="flex h-full min-h-0 min-w-0 flex-col bg-card">
  <div className="shrink-0 border-b border-border p-3"><Button variant="ghost" className="min-h-11 px-0" onClick={onBack}><ArrowLeft/>Назад к заявке</Button><h3 className="text-base font-semibold">Claude</h3><div className="mt-2 flex flex-wrap gap-2"><Button variant="outline" className="min-h-11" disabled={pending} onClick={()=>void send("summary")}>Сводка</Button><Button variant="outline" className="min-h-11" disabled={pending} onClick={()=>setLetter(v=>!v)}>Письмо поставщику</Button><Button variant="outline" className="min-h-11" disabled={pending} onClick={()=>void send("next_step")}>Что дальше</Button></div>
  {letter&&<div className="mt-3 space-y-2"><Select value={letterType} onValueChange={setLetterType}><SelectTrigger className="min-h-11"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="quote">Запрос КП</SelectItem><SelectItem value="shipment">Уточнить отгрузку</SelectItem><SelectItem value="invoice">Запрос счёта</SelectItem></SelectContent></Select><ContractorSelect value={supplier} onChange={setSupplier} options={(suppliers.data??[]).map(s=>({value:s.id,label:s.name}))} placeholder="Поставщик (необязательно)"/><Button className="min-h-11" disabled={pending||suppliers.isLoading} onClick={()=>void send("supplier_letter")}>Подготовить письмо</Button></div>}</div>

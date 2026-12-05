@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, FileText, FolderOpen, MoreHorizontal, Package, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
+import { WorkspaceFilters } from "@/components/workspace/WorkspaceFilters";
 import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -438,6 +439,12 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 {selectedOnly && !chosen.length && <Button variant="outline" onClick={() => setSelectedOnly(false)}>Вернуться к фильтрам</Button>}
                 {fileFilter && <Button variant="outline" onClick={() => setFileFilter("")}>Показать все файлы</Button>}
               </div>
+              <WorkspaceFilters count={positions.isLoading || positions.isError ? undefined : shown.length}
+                items={[
+                  ...(search ? [{ label: `Поиск: ${search}`, clear: () => setSearch("") }] : []),
+                  ...(fileFilter ? [{ label: `Файл: ${statements.data?.find(file => file.id === fileFilter)?.file_name ?? "Ведомость"}`, clear: () => setFileFilter("") }] : []),
+                ]}
+                onReset={() => { setSearch(""); setFileFilter(""); }} />
               {positions.isError && <WorkspaceLoadError title="Не удалось загрузить позиции" onRetry={() => void positions.refetch()} />}
               {positions.isLoading && <p role="status" className="p-4">Загружаю позиции…</p>}
               {!positions.isLoading && !positions.isError && !shown.length && <p className="p-5 text-sm text-muted-foreground">В этом списке пока нет позиций.</p>}

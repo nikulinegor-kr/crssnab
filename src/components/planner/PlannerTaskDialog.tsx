@@ -16,7 +16,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Plus, X, Trash2, History, Lock, Repeat, Link2, ChevronsUpDown, Check, Truck, AlertTriangle, ExternalLink, Archive } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import {
@@ -313,7 +313,7 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
   const handleSave = async () => {
     const v = validate();
     if (!v.ok) {
-      toast.error("Заполните обязательные поля", { description: v.missing.join(", ") });
+      toast({ title: "Заполните обязательные поля", description: v.missing.join(", "), variant: "destructive" });
       return;
     }
     // Block save if any selected equipment has an unresolved conflict.
@@ -325,7 +325,7 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
           return e ? equipmentLabelLocal(e) : "техника";
         })
         .join(", ");
-      toast.error("Конфликт занятости техники", {
+      toast({ title: "Конфликт занятости техники", variant: "destructive",
         description: isAdmin
           ? `Подтвердите «Всё равно добавить» или выберите другую: ${names}`
           : `Техника занята в другой задаче: ${names}`,
@@ -359,7 +359,7 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
     try {
       if (isEdit && task) {
         await update.mutateAsync({ id: task.id, patch: payload as any });
-        toast.success("Изменения сохранены");
+        toast({ title: "Изменения сохранены" });
       } else {
         await create.mutateAsync(payload as any);
       }

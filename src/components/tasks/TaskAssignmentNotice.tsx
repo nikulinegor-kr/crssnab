@@ -11,7 +11,7 @@ import { useAuthUserId } from "@/hooks/useOrgMembership";
 import { invalidatePlannerTaskQueries } from "@/hooks/usePlannerTasks";
 import { normalizeNotificationLink } from "@/lib/notificationLinks";
 import type { Notification } from "@/hooks/useNotifications";
-import { toast } from "sonner";
+import { toast } from "@/hooks/use-toast";
 
 export function TaskAssignmentNotice() {
   const { currentOrgId } = useCurrentOrganization();
@@ -50,10 +50,10 @@ export function TaskAssignmentNotice() {
       invalidatePlannerTaskQueries(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["task-assignment-notices"] });
       await queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      toast.success("Задача принята");
+      toast({ title: "Задача принята" });
       navigate(link);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Не удалось принять задачу");
+      toast({ title: "Не удалось принять задачу", description: "Повторите действие.", variant: "destructive" });
     } finally { setPendingId(null); }
   };
 

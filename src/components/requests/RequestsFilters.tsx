@@ -491,7 +491,7 @@ export const RequestsFilters = ({
             {chips.map((chip) => (
               <span
                 key={chip.key}
-                className="inline-flex min-h-8 min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-muted pl-2 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [overflow-wrap:anywhere]"
+                className="work-filter-chip"
               >
                 <span className="min-w-0">{chip.label}</span>
                 <Button
