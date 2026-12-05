@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ interface BrandingSettingsProps {
 
 export const BrandingSettings = ({ organizationId }: BrandingSettingsProps) => {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [logoUrl, setLogoUrl] = useState("");
@@ -56,13 +58,14 @@ export const BrandingSettings = ({ organizationId }: BrandingSettingsProps) => {
       const { error } = await supabase
         .from("organizations")
         .update({
-          logo_url: logoUrl,
+          logo_url: logoUrl.trim() || null,
           primary_color: primaryColor,
           secondary_color: secondaryColor,
         })
         .eq("id", organizationId);
 
       if (error) throw error;
+      void queryClient.invalidateQueries({ queryKey: ["org-branding", organizationId] });
 
       toast({
         title: "Успешно",

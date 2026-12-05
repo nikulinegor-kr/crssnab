@@ -22,7 +22,8 @@ interface AppLayoutProps {
 }
 
 export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLayoutProps) {
-  const { orgName } = useOrgBranding();
+  const { orgName, logoUrl } = useOrgBranding();
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
   const { pathname } = useLocation();
   const isMobile = useIsMobile();
 
@@ -66,8 +67,12 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
                 </span>
               </span>
               <span className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />
-              <span className="text-sm font-semibold text-foreground truncate hidden sm:block max-w-[220px]">
-                {orgName}
+              <span className="hidden min-w-0 max-w-[220px] items-center gap-2 text-sm font-semibold text-foreground sm:inline-flex">
+                {logoUrl && failedLogoUrl !== logoUrl && (
+                  <img src={logoUrl} alt="" width={24} height={24}
+                    className="size-6 shrink-0 object-contain" onError={() => setFailedLogoUrl(logoUrl)} />
+                )}
+                <span className="truncate">{orgName}</span>
               </span>
             </div>
             <div className="flex-1 flex justify-center px-2 max-md:hidden">

@@ -592,7 +592,7 @@ const Requests = () => {
                   onClick={() => setIsCreateDialogOpen(true)}
                   aria-label="Новая заявка"
                   size="sm"
-                  className="h-[46px] gap-1.5 px-4 text-sm font-semibold shadow-none md:h-8 md:px-3 md:text-xs sm:sticky sm:top-16 sm:z-10"
+                  className="max-sm:h-[46px] gap-2 font-semibold shadow-none sm:sticky sm:top-16 sm:z-10"
                 >
                   <Plus className="h-4 w-4" />
                   <span className="hidden xs:inline">Новая заявка</span>
