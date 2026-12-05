@@ -152,7 +152,9 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   }, [purchase, project, requestObjects.data, objectLinkKey]);
 
   const rows = positions.data ?? [];
-  const chosen = rows.filter(row => selected.has(row.id) && !row.procurement_request_id && (!row.item_type || row.item_type === "material"));
+  const chosen = rows.filter(row => selected.has(row.id) && (!row.item_type || row.item_type === "material"));
+  const availableForPurchase = chosen.filter(row => !row.procurement_request_id);
+  const alreadyInPurchase = chosen.length - availableForPurchase.length;
   const shown = selectedOnly ? chosen : rows.filter(row => (row.item_type || "material") === group
     && (!fileFilter || row.statement_id === fileFilter)
     && [row.name, row.standard, row.type_mark, row.notes].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
@@ -283,12 +285,12 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   });
 
   const createPurchase = () => run("Создаю заявку…", async () => {
-    if (!org || !project || !requestObject || !applicant || !executor) {
+    if (!org || !project || !requestObject || !applicant || !executor || !availableForPurchase.length) {
       throw new Error("Выберите объект, заявителя и исполнителя из справочников.");
     }
     const { error } = await supabase.rpc("create_material_purchase", {
       p_organization: org, p_object: project.id, p_request_object: requestObject.id,
-      p_items: chosen.map(row => row.id), p_title: draft.title, p_applicant: applicant.name,
+      p_items: availableForPurchase.map(row => row.id), p_title: draft.title, p_applicant: applicant.name,
       p_executor: executor.name, p_priority: draft.priority, p_reason: draft.reason, p_date: day(),
     });
     if (error?.message.includes("Для дробных количеств нужно обновить тип количества")) {
@@ -303,8 +305,6 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       }
     }
     setPurchase(false);
-    setSelected(new Set());
-    setSelectedOnly(false);
     await Promise.all([refresh(), client.invalidateQueries({ queryKey: ["requests"] })]);
     toast({ title: "Создана заявка на закупку" });
   });
@@ -479,7 +479,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                     const link = row.procurement_request_id;
                     const request = link ? statuses.data?.get(link) : null;
                     return <tr key={row.id} className="border-t">
-                      <td className="p-3">{!showArchive && (group === "material" || selectedOnly) && !link && <input type="checkbox" aria-label={`Выбрать ${row.name}`} checked={selected.has(row.id)}
+                      <td className="p-3">{!showArchive && (!row.item_type || row.item_type === "material") && <input type="checkbox" aria-label={`Выбрать ${row.name}`} checked={selected.has(row.id)}
                         onChange={e => { const checked = e.target.checked; setSelected(previous => {
                           const next = new Set(previous); if (checked) next.add(row.id); else next.delete(row.id); return next;
                         }); }} />}</td>
@@ -492,11 +492,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 </table>
               </div>}
               {!!chosen.length && <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 p-3">
-                <span className="mr-auto text-sm font-medium">Выбрано позиций: {chosen.length}{hiddenChosenCount > 0 && `. Скрыто фильтрами: ${hiddenChosenCount}`}</span>
+                <span className="mr-auto text-sm font-medium">Выбрано позиций: {chosen.length}{alreadyInPurchase > 0 && `. Уже в заявках: ${alreadyInPurchase}`}{hiddenChosenCount > 0 && `. Скрыто фильтрами: ${hiddenChosenCount}`}</span>
                 <Button variant="ghost" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(value => !value)}>{selectedOnly ? "Вернуться к фильтрам" : "Показать выбранные"}</Button>
                 <Button variant="ghost" onClick={() => { setSelected(new Set()); setSelectedOnly(false); }}>Снять выбор</Button>
                 <Button variant="outline" disabled={!!busy} onClick={() => exportSelection(chosen)}><Download className="mr-2 size-4" />Скачать Excel</Button>
-                <Button disabled={!!busy} onClick={() => { setRememberObject(false); setDraft(previous => ({ ...previous, object: "", applicant: "", executor: "", title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
+                <Button disabled={!!busy || !availableForPurchase.length} onClick={() => { setRememberObject(false); setDraft(previous => ({ ...previous, object: "", applicant: "", executor: "", title: proposedTitle(availableForPurchase, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
               </div>}
             </>
           )}
@@ -560,7 +560,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
         </DialogContent>
       </Dialog>
       <Dialog open={purchase} onOpenChange={open => { if (!busy) setPurchase(open); }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>Заявка на закупку · {chosen.length} поз.</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>Заявка на закупку · {availableForPurchase.length} поз.</DialogTitle></DialogHeader>
           <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void createPurchase(); }}>
             <p className="text-sm text-muted-foreground">Объект ведомости: {project?.name}</p>
             <div className="grid gap-1 text-sm">
@@ -574,10 +574,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
               <input type="checkbox" checked={rememberObject} onChange={event => setRememberObject(event.target.checked)} />
               Запомнить связь в этом браузере
             </label>
+            {alreadyInPurchase > 0 && <p className="text-sm text-muted-foreground">Уже в заявках: {alreadyInPurchase}. В новую заявку войдут только свободные позиции.</p>}
             <details open className="rounded-md border p-2 text-sm">
-              <summary className="cursor-pointer">Состав заявки · {chosen.length}</summary>
+              <summary className="cursor-pointer">Состав заявки · {availableForPurchase.length}</summary>
               <ul className="mt-2 max-h-48 list-disc overflow-y-auto pl-5">
-                {chosen.map(row => <li key={row.id}>{row.name} · {row.quantity ?? "—"} {row.unit}</li>)}
+                {availableForPurchase.map(row => <li key={row.id}>{row.name} · {row.quantity ?? "—"} {row.unit}</li>)}
               </ul>
             </details>
             {requestObjects.isError && <p role="alert">Не удалось загрузить объекты заявок. <Button type="button" variant="link" onClick={() => void requestObjects.refetch()}>Повторить загрузку</Button></p>}
@@ -610,8 +611,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 {["Планово", "Приоритетно", "Аварийно"].map(value => <option key={value}>{value}</option>)}
               </select>
             </label>
-            {chosen.some(row => !(Number(row.quantity) > 0)) && <p role="alert" className="text-sm text-destructive">Укажите количество больше нуля для каждой выбранной позиции или снимите выбор с этих позиций.</p>}
-            <Button type="submit" disabled={!!busy || !requestObject || !applicant || !executor || !chosen.length || chosen.some(row => !(Number(row.quantity) > 0))}>Создать заявку на закупку</Button>
+            {availableForPurchase.some(row => !(Number(row.quantity) > 0)) && <p role="alert" className="text-sm text-destructive">Укажите количество больше нуля для каждой выбранной позиции или снимите выбор с этих позиций.</p>}
+            <Button type="submit" disabled={!!busy || !requestObject || !applicant || !executor || !availableForPurchase.length || availableForPurchase.some(row => !(Number(row.quantity) > 0))}>Создать заявку на закупку</Button>
           </form>
         </DialogContent>
       </Dialog>
