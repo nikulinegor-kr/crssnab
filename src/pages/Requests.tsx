@@ -568,7 +568,7 @@ const Requests = () => {
               )}
             </p>
           </div>
-          <div className="flex max-w-full flex-wrap items-center gap-2 sm:order-3">
+          <div className="flex max-w-full flex-wrap items-center gap-2 sm:order-3 sm:[&_button]:h-10 sm:[&_button]:w-40 sm:[&_button]:gap-2 sm:[&_button]:px-2 sm:[&_button]:text-xs">
             {canCreate && activeTab === "active" && (
               <>
                 <Button
@@ -577,7 +577,7 @@ const Requests = () => {
                   size="sm"
                   variant="outline"
                   title="Скачать все счета на оплату (ZIP)"
-                  className="hidden h-8 gap-1.5 px-3 text-xs font-medium shadow-none sm:inline-flex"
+                  className="hidden font-medium shadow-none sm:inline-flex"
                 >
                   <Printer className="h-4 w-4" />
                   <span className="hidden sm:inline">{isDownloadingInvoices ? "Собираем..." : "Счета на оплату"}</span>
