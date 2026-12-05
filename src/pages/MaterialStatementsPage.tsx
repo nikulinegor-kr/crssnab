@@ -118,6 +118,21 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       .eq("organization_id", org!).order("name").order("id").range(from, from + 499)),
   });
 
+  const participants = useQuery({
+    queryKey: ["request-participants", org], enabled: !!org && purchase,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("request_participants").select("*")
+        .eq("organization_id", org!).eq("is_active", true).order("name");
+      if (error) throw error;
+      return data;
+    },
+  });
+  const applicants = participants.data?.filter(person => person.participant_type === "applicant") ?? [];
+  const executors = participants.data?.filter(person => person.participant_type === "executor") ?? [];
+  const applicant = applicants.find(person => person.id === draft.applicant);
+  const executor = executors.find(person => person.id === draft.executor);
+  const requestObject = requestObjects.data?.find(object => object.id === draft.object);
+
   const objectLinkKey = org && project ? `crss:material-purchase-object:${org}:${project.id}` : null;
   useEffect(() => {
     if (!purchase || !project || !requestObjects.data) return;
@@ -268,11 +283,17 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   });
 
   const createPurchase = () => run("Создаю заявку…", async () => {
-    const { error } = await supabase.rpc("create_material_purchase" as any, {
-      p_organization: org, p_object: project?.id, p_request_object: draft.object,
-      p_items: chosen.map(row => row.id), p_title: draft.title, p_applicant: draft.applicant,
-      p_executor: draft.executor, p_priority: draft.priority, p_reason: draft.reason, p_date: day(),
+    if (!org || !project || !requestObject || !applicant || !executor) {
+      throw new Error("Выберите объект, заявителя и исполнителя из справочников.");
+    }
+    const { error } = await supabase.rpc("create_material_purchase", {
+      p_organization: org, p_object: project.id, p_request_object: requestObject.id,
+      p_items: chosen.map(row => row.id), p_title: draft.title, p_applicant: applicant.name,
+      p_executor: executor.name, p_priority: draft.priority, p_reason: draft.reason, p_date: day(),
     });
+    if (error?.message.includes("Для дробных количеств нужно обновить тип количества")) {
+      throw new Error("Заявка не создана. Для дробных количеств нужно применить обновление базы CRM. Сообщите администратору.");
+    }
     if (error) throw error;
     if (rememberObject && objectLinkKey) {
       try {
@@ -475,7 +496,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 <Button variant="ghost" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(value => !value)}>{selectedOnly ? "Вернуться к фильтрам" : "Показать выбранные"}</Button>
                 <Button variant="ghost" onClick={() => { setSelected(new Set()); setSelectedOnly(false); }}>Снять выбор</Button>
                 <Button variant="outline" disabled={!!busy} onClick={() => exportSelection(chosen)}><Download className="mr-2 size-4" />Скачать Excel</Button>
-                <Button disabled={!!busy} onClick={() => { setRememberObject(false); setDraft(previous => ({ ...previous, object: "", title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
+                <Button disabled={!!busy} onClick={() => { setRememberObject(false); setDraft(previous => ({ ...previous, object: "", applicant: "", executor: "", title: proposedTitle(chosen, project.name) })); setPurchase(true); }}><ShoppingCart className="mr-2 size-4" />Создать заявку на закупку</Button>
               </div>}
             </>
           )}
@@ -542,12 +563,13 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
         <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>Заявка на закупку · {chosen.length} поз.</DialogTitle></DialogHeader>
           <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void createPurchase(); }}>
             <p className="text-sm text-muted-foreground">Объект ведомости: {project?.name}</p>
-            <label className="grid gap-1 text-sm">Объект заявки
-              <select required className="rounded-md border bg-background p-2" value={draft.object} onChange={e => setDraft({ ...draft, object: e.target.value })}>
+            <div className="grid gap-1 text-sm">
+              <label htmlFor="purchase-request-object">Объект заявки</label>
+              <select id="purchase-request-object" required disabled={requestObjects.isPending || requestObjects.isError || !requestObjects.data?.length} className="min-h-10 rounded-lg border border-input bg-background px-3" value={draft.object} onChange={e => setDraft({ ...draft, object: e.target.value })}>
                 <option value="">Выберите объект CRM</option>
                 {requestObjects.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
-            </label>
+            </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={rememberObject} onChange={event => setRememberObject(event.target.checked)} />
               Запомнить связь в этом браузере
@@ -559,17 +581,37 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
               </ul>
             </details>
             {requestObjects.isError && <p role="alert">Не удалось загрузить объекты заявок. <Button type="button" variant="link" onClick={() => void requestObjects.refetch()}>Повторить загрузку</Button></p>}
-            {(["title", "applicant", "executor", "reason"] as const).map((field, index) => <label key={field} className="grid gap-1 text-sm">
-              {["Название заявки", "Заявитель", "Исполнитель", "Обоснование"][index]}
-              <Input required maxLength={field === "title" ? 500 : field === "reason" ? 2000 : 200} value={draft[field]} onChange={e => setDraft({ ...draft, [field]: e.target.value })} />
-            </label>)}
+            <label className="grid gap-1 text-sm">Название заявки
+              <Input required maxLength={500} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
+            </label>
+            {([
+              { field: "applicant", label: "Заявитель", placeholder: "Выберите заявителя", options: applicants },
+              { field: "executor", label: "Исполнитель", placeholder: "Выберите исполнителя", options: executors },
+            ] as const).map(({ field, label, placeholder, options }) => (
+              <div key={field} className="grid gap-1 text-sm">
+                <label htmlFor={`purchase-${field}`}>{label}</label>
+                <select id={`purchase-${field}`} required disabled={participants.isPending || participants.isError || !options.length}
+                  className="min-h-10 rounded-lg border border-input bg-background px-3"
+                  value={draft[field]} onChange={e => setDraft({ ...draft, [field]: e.target.value })}>
+                  <option value="">{participants.isPending ? "Загружаем список…" : placeholder}</option>
+                  {options.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
+                </select>
+              </div>
+            ))}
+            {participants.isError && <p role="alert">Не удалось загрузить участников заявок. <Button type="button" variant="link" onClick={() => void participants.refetch()}>Повторить загрузку</Button></p>}
+            {participants.isSuccess && (!applicants.length || !executors.length) && (
+              <p role="status" className="text-sm text-muted-foreground">Добавьте {(!applicants.length && !executors.length) ? "заявителя и исполнителя" : !applicants.length ? "заявителя" : "исполнителя"} в справочник участников заявок.</p>
+            )}
+            <label className="grid gap-1 text-sm">Обоснование
+              <Input required maxLength={2000} value={draft.reason} onChange={e => setDraft({ ...draft, reason: e.target.value })} />
+            </label>
             <label className="grid gap-1 text-sm">Приоритет
               <select className="rounded-md border bg-background p-2" value={draft.priority} onChange={e => setDraft({ ...draft, priority: e.target.value })}>
                 {["Планово", "Приоритетно", "Аварийно"].map(value => <option key={value}>{value}</option>)}
               </select>
             </label>
             {chosen.some(row => !(Number(row.quantity) > 0)) && <p role="alert" className="text-sm text-destructive">Укажите количество больше нуля для каждой выбранной позиции или снимите выбор с этих позиций.</p>}
-            <Button type="submit" disabled={!!busy || !chosen.length || chosen.some(row => !(Number(row.quantity) > 0))}>Создать заявку на закупку</Button>
+            <Button type="submit" disabled={!!busy || !requestObject || !applicant || !executor || !chosen.length || chosen.some(row => !(Number(row.quantity) > 0))}>Создать заявку на закупку</Button>
           </form>
         </DialogContent>
       </Dialog>
