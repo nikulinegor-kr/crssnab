@@ -379,6 +379,7 @@ export const FinanceSection = ({
               <FormLabel className="text-xs">Контрагент{invoiceRequired && " *"}</FormLabel>
               <FormControl>
                 <ContractorSelect
+                  required={invoiceRequired}
                   value={field.value || ""}
                   onChange={field.onChange}
                   disabled={disabled}

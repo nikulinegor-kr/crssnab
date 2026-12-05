@@ -150,6 +150,7 @@ const requestSchema = z.object({
 type RequestFormData = z.infer<typeof requestSchema>;
 
 interface EditRequestDialogProps {
+  onReturnFocus?: () => void;
   request: Request | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -157,7 +158,7 @@ interface EditRequestDialogProps {
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDialogProps) => {
+export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }: EditRequestDialogProps) => {
   const isMobile = useIsMobile();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -639,25 +640,6 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
   // "Сохранить" (onSubmit). Локальный draft продолжает сохраняться отдельно.
 
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    if (!open) return;
-    
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        form.handleSubmit(onSubmit, handleInvalidSubmit)();
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        handleClose();
-      }
-    };
-    
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, form]);
-
   // Handle close with confirmation
   const handleClose = useCallback(() => {
     if (serverSaveState === 'saved' || !hasUnsavedChanges()) {
@@ -1060,15 +1042,18 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
   // Auto-scroll to focused input on mobile
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     if (isMobile) {
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
       setTimeout(() => {
-        e.target.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        e.target.scrollIntoView({ behavior, block: "center", inline: "nearest" });
       }, 300);
     }
   };
 
   const handleOpenAutoFocus = (event: Event) => {
     event.preventDefault();
-    (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+    const dialog = event.currentTarget as HTMLElement;
+    const initial = isMobile ? dialog : dialog.querySelector<HTMLElement>(".request-description-input:not(:disabled)") ?? dialog;
+    initial.focus({ preventScroll: true });
   };
 
   const invoiceUrl = selectRequestInvoiceUrl(existingDocumentUrls);
@@ -1360,9 +1345,17 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
             isMobile ? "h-dvh max-h-dvh w-full max-w-full rounded-t-xl" : "request-form-window",
           )}
           tabIndex={-1}
+          onKeyDown={event => {
+            if (event.defaultPrevented || !(event.target instanceof HTMLElement)
+              || event.target.closest('[role="dialog"]') !== event.currentTarget) return;
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+              event.preventDefault();
+              void form.handleSubmit(onSubmit, handleInvalidSubmit)();
+            }
+          }}
           onOpenAutoFocus={handleOpenAutoFocus}
+          onCloseAutoFocus={onReturnFocus ? event => { event.preventDefault(); onReturnFocus(); } : undefined}
           onInteractOutside={(e) => e.preventDefault()}
-          onEscapeKeyDown={isMobile ? (e) => e.preventDefault() : undefined}
         >
           <SheetHeader className="request-edit-header space-y-0">
             <div className="request-edit-header__title">

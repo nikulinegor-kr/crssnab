@@ -580,9 +580,9 @@ export const RequestsTable = ({
       >
 
         <div className="flex min-h-0 flex-1 flex-col border-0 bg-card" ref={tableWrapRef}>
-        <div ref={tableScrollRef} className="requests-table-scroll min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto overscroll-contain">
+        <div ref={tableScrollRef} role="region" aria-label="Прокрутка таблицы заявок" tabIndex={0} className="requests-table-scroll min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto overscroll-contain">
 
-        <Table className="border-collapse" style={{ tableLayout: 'fixed', width: tableLayout.tableWidth, minWidth: tableLayout.baseWidth }}>
+        <Table aria-label="Заявки" className="border-collapse" style={{ tableLayout: 'fixed', width: tableLayout.tableWidth, minWidth: tableLayout.baseWidth }}>
           <colgroup>
             <col style={{ width: visibility.select === false ? 8 : 32 }} />
             {visibility.request_date && <col style={{ width: displayWidths.request_date }} />}
@@ -831,7 +831,7 @@ export const RequestsTable = ({
                           <ChevronDown className={`h-4 w-4 transition-transform ${open ? '' : '-rotate-90'}`} />
                           <FolderOpen className="h-4 w-4 text-primary" />
                           <span className="font-semibold text-foreground">{it.name}</span>
-                          <Badge variant="outline" className="text-[10px]">{s.computedStatus}</Badge>
+                          <Badge variant="outline" className="text-xs">{s.computedStatus}</Badge>
                           <span className="text-muted-foreground">📦 {s.total}</span>
                           <span className="text-muted-foreground">🏢 {s.suppliers}</span>
                           <span className="text-muted-foreground">🧾 {s.invoices}</span>
@@ -977,7 +977,7 @@ export const RequestsTable = ({
                         )}
                         {(taskCounts?.get(request.id) ?? 0) > 0 && (
                           <span
-                            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1 py-0.5 text-[10px] font-medium text-primary"
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1 py-0.5 text-xs font-medium text-primary"
                             title={`Задач в планировщике: ${taskCounts?.get(request.id)}`}
                           >
                             <ClipboardList className="h-3 w-3" />

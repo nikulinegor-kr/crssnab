@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { forwardRef, useId, useState, useMemo, type ComponentPropsWithoutRef } from "react";
 import { Plus, X, Trash2, Pencil, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { formatCompanyName, normalizeForComparison } from "@/lib/companyFormat";
 import { useToast } from "@/hooks/use-toast";
 
-interface ContractorSelectProps {
+interface ContractorSelectProps extends Pick<ComponentPropsWithoutRef<"button">, "id" | "aria-describedby" | "aria-invalid" | "aria-label"> {
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
@@ -43,9 +43,10 @@ interface ContractorSelectProps {
   onEdit?: (id: string, newName: string) => Promise<void>;
   disabled?: boolean;
   placeholder?: string;
+  required?: boolean;
 }
 
-export function ContractorSelect({
+export const ContractorSelect = forwardRef<HTMLButtonElement, ContractorSelectProps>(function ContractorSelect({
   value,
   onChange,
   options,
@@ -55,8 +56,11 @@ export function ContractorSelect({
   onEdit,
   disabled = false,
   placeholder = "Выбрать из списка",
-}: ContractorSelectProps) {
+  required = false,
+  ...triggerProps
+}, ref) {
   const { toast } = useToast();
+  const choiceDescriptionId = useId();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -65,6 +69,7 @@ export function ContractorSelect({
   const [newInn, setNewInn] = useState("");
   const [isAdding, setIsAdding] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeOption, setActiveOption] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState<{ value: string; label: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [editItem, setEditItem] = useState<{ value: string; label: string } | null>(null);
@@ -204,35 +209,30 @@ export function ContractorSelect({
     setEditName(option.label);
   };
 
+  const highlighted = filteredOptions.find(option => option.value === activeOption) ?? filteredOptions[0];
+
   return (
     <div className="flex w-full min-w-0 gap-2">
       {/* Основное поле с выбранным значением - клик открывает список */}
       <Dialog open={isSearchOpen} onOpenChange={setIsSearchOpen}>
-        <DialogTrigger asChild>
-          <div className="relative flex-1 min-w-0">
-            <Input
-              value={value || ""}
-              readOnly
-              disabled={disabled}
-              placeholder={placeholder}
-              className="pr-8 cursor-pointer min-w-0"
-            />
-            {value && !disabled && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleClear();
-                }}
-              >
-                <X className="h-3.5 w-3.5 text-muted-foreground" />
-              </Button>
-            )}
-          </div>
-        </DialogTrigger>
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <span id={choiceDescriptionId} className="sr-only">{value ? `Выбрано: ${value}.` : "Контрагент не выбран."}{required && " Обязательное поле."}</span>
+          <DialogTrigger asChild>
+            <Button ref={ref} {...triggerProps} type="button" variant="outline" disabled={disabled}
+              aria-describedby={[triggerProps["aria-describedby"], choiceDescriptionId].filter(Boolean).join(" ")}
+              aria-label={triggerProps["aria-label"] ?? (triggerProps.id ? undefined : placeholder)}
+              className={cn("h-auto min-h-11 min-w-0 flex-1 justify-start whitespace-normal text-left [overflow-wrap:anywhere]",
+                !value && "text-muted-foreground")}>
+              {value || placeholder}
+            </Button>
+          </DialogTrigger>
+          {value && !disabled && (
+            <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0"
+              aria-label="Очистить контрагента" onClick={handleClear}>
+              <X className="size-4" />
+            </Button>
+          )}
+        </div>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>Поиск контрагента</DialogTitle>
@@ -240,82 +240,37 @@ export function ContractorSelect({
               Найдите контрагента из списка
             </DialogDescription>
           </DialogHeader>
-          <Command shouldFilter={false} className="border rounded-lg">
-            <CommandInput
-              placeholder="Поиск контрагента..."
-              value={searchQuery}
-              onValueChange={setSearchQuery}
-            />
-            <CommandList className="max-h-[300px]">
+          <Command shouldFilter={false} value={activeOption} onValueChange={setActiveOption} className="border rounded-lg">
+            <CommandInput aria-label="Поиск контрагента" placeholder="Поиск контрагента…"
+              value={searchQuery} onValueChange={setSearchQuery} />
+            <CommandList className="max-h-[min(18rem,40dvh)]">
               <CommandEmpty>Ничего не найдено</CommandEmpty>
               <CommandGroup>
-                {filteredOptions.map((option) => {
-                  const canMutate = isUuid(option.value);
-
-                  return (
-                    <CommandItem
-                      key={option.value}
-                      value={option.value}
-                      onSelect={() => handleSelect(option.label)}
-                      className="flex items-center justify-between group"
-                    >
-                      <div className="flex items-center">
-                        <Check
-                          className={cn(
-                            "mr-2 h-4 w-4",
-                            value === option.label ? "opacity-100" : "opacity-0"
-                          )}
-                        />
-                        {option.label}
-                      </div>
-                      <div className="flex gap-1">
-                        {onEdit && canMutate && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setIsSearchOpen(false);
-                              openEditDialog(option);
-                            }}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                        {onDelete && canMutate && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setIsSearchOpen(false);
-                              setDeleteConfirm(option);
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </CommandItem>
-                  );
-                })}
+                {filteredOptions.map(option => (
+                  <CommandItem key={option.value} value={option.value}
+                    onSelect={() => handleSelect(option.label)} className="min-h-11 gap-2 [overflow-wrap:anywhere]">
+                    <Check aria-hidden className={cn("size-4 shrink-0", value === option.label ? "opacity-100" : "opacity-0")} />
+                    {option.label}
+                  </CommandItem>
+                ))}
               </CommandGroup>
             </CommandList>
           </Command>
+          {highlighted && isUuid(highlighted.value) && (onEdit || onDelete) && (
+            <div role="group" aria-label={`Действия с контрагентом «${highlighted.label}»`} className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{highlighted.label}</span>
+              {onEdit && <Button type="button" variant="outline" size="icon" className="size-11"
+                aria-label={`Редактировать контрагента «${highlighted.label}»`}
+                onClick={() => { setIsSearchOpen(false); openEditDialog(highlighted); }}>
+                <Pencil className="size-4" />
+              </Button>}
+              {onDelete && <Button type="button" variant="outline" size="icon" className="size-11 text-destructive"
+                aria-label={`Удалить контрагента «${highlighted.label}»`}
+                onClick={() => { setIsSearchOpen(false); setDeleteConfirm(highlighted); }}>
+                <Trash2 className="size-4" />
+              </Button>}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -505,4 +460,4 @@ export function ContractorSelect({
       )}
     </div>
   );
-}
+});

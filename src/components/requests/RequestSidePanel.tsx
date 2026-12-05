@@ -149,6 +149,12 @@ export const RequestSidePanel = ({
   const [activeSection, setActiveSection] = useState<ViewSection>(initialTab);
   const [positionsOpen, setPositionsOpen] = useState(false);
   const [movementRequestId, setMovementRequestId] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => panelRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   const viewScrollRef = useRef<HTMLDivElement>(null);
   const alignMovementAfterLoad = useRef(false);
   const goToSection = useCallback((section: ViewSection, behavior: ScrollBehavior = "smooth") => {
@@ -256,6 +262,7 @@ export const RequestSidePanel = ({
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      if (event.defaultPrevented || !panelRef.current?.contains(target)) return;
       const inField = !!target?.matches("input, textarea, select, [contenteditable='true']");
       if (editMode && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
         event.preventDefault();
@@ -1033,7 +1040,7 @@ export const RequestSidePanel = ({
   );
 
   const content = (
-    <aside
+    <aside ref={panelRef} tabIndex={-1}
       className={cn(
         "request-side-panel request-view requests-registry mobile-brand flex min-h-0 flex-col border-l border-border bg-card",
         assistantOpen && "max-sm:!fixed max-sm:!inset-0 max-sm:!z-[220] max-sm:!h-[100dvh] max-sm:!w-screen",
@@ -1172,7 +1179,7 @@ export const RequestSidePanel = ({
                 type="select"
                 value={request.priority || "Планово"}
                 options={PRIORITIES.map((value) => ({ value, label: value }))}
-                display={<span style={{ color: getPriorityColor(request.priority || "Планово") }}>{request.priority || "Планово"}</span>}
+                display={<span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getPriorityColor(request.priority || "Планово") }} />{request.priority || "Планово"}</span>}
                 saveOnChange
                 readOnly={readOnly || (!!activeEditor && activeEditor !== "priority")}
                 onEditingChange={(editing) => setActiveEditor((current) => editing ? "priority" : current === "priority" ? null : current)}
@@ -1315,6 +1322,10 @@ export const RequestSidePanel = ({
       <EditRequestDialog
         request={request as any}
         open={editorOpen}
+        onReturnFocus={() => {
+          const target = document.getElementById(`request-open-${request.id}`) ?? document.getElementById("requests-registry-search");
+          target?.focus({ preventScroll: true });
+        }}
         onOpenChange={(o) => {
           setEditorOpen(o);
           if (!o) {

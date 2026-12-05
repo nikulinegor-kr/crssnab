@@ -170,8 +170,8 @@ const PeopleSubmenu = ({ title, people, current, onPick }: PeopleSubmenuProps) =
           autoFocus
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.stopPropagation()}
-          placeholder="Поиск"
-          className="mb-1 h-7 w-full rounded border border-border bg-background px-2 text-xs focus:outline-none"
+          placeholder="Поиск" aria-label="Поиск по списку"
+          className="mb-1 h-7 w-full rounded border border-border bg-background px-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
         />
         <div className="max-h-[280px] overflow-y-auto">
           <ContextMenuItem onSelect={() => onPick(null)}>

@@ -71,7 +71,7 @@ export function focusRequestError(field: string, focus: (field: string) => void)
   requestAnimationFrame(() => {
     const container = scope.querySelector(`[data-form-field="${CSS.escape(field)}"]`);
     const control = container?.querySelector<HTMLElement>(
-      "input:not([type=hidden]):enabled, textarea:enabled, select:enabled, button[role=combobox]:enabled",
+      "input:not([type=hidden]):enabled, textarea:enabled, select:enabled, button[role=combobox]:enabled, button[aria-haspopup=dialog]:enabled",
     );
     if (control) control.focus();
     else focus(field);

@@ -441,11 +441,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
               {positions.isError && <WorkspaceLoadError title="Не удалось загрузить позиции" onRetry={() => void positions.refetch()} />}
               {positions.isLoading && <p role="status" className="p-4">Загружаю позиции…</p>}
               {!positions.isLoading && !positions.isError && !shown.length && <p className="p-5 text-sm text-muted-foreground">В этом списке пока нет позиций.</p>}
-              {!!shown.length && <div className="workspace-data max-w-full overflow-x-auto" data-density={tableDensity.density}>
-                <table className="workspace-density-table w-full min-w-[740px] border-collapse text-left text-sm">
+              {!!shown.length && <div role="region" aria-label="Прокрутка таблицы позиций" tabIndex={0} className="workspace-data max-w-full overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" data-density={tableDensity.density}>
+                <table aria-label="Позиции ведомости" className="workspace-density-table w-full min-w-[740px] border-collapse text-left text-sm">
                   <thead className="bg-muted/60 text-muted-foreground"><tr>
-                    <th className="p-3"><span className="sr-only">Выбрать</span></th>
-                    {["Наименование", "ГОСТ / ТУ", "Количество", "Ед. изм.", "Примечания", "Этап закупки"].map(label => <th key={label} className="p-3 font-medium">{label}</th>)}
+                    <th scope="col" className="p-3"><span className="sr-only">Выбрать</span></th>
+                    {["Наименование", "ГОСТ / ТУ", "Количество", "Ед. изм.", "Примечания", "Этап закупки"].map(label => <th key={label} scope="col" className="p-3 font-medium">{label}</th>)}
                   </tr></thead>
                   <tbody>{shown.map(row => {
                     const link = row.procurement_request_id;

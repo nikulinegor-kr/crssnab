@@ -13,7 +13,7 @@ export const MobileAttentionChips = ({ active, onChange }: { active: SpecialDate
       const on = active === item.filter;
       return (
         <button key={item.filter} type="button" aria-pressed={on} onClick={() => onChange(on ? null : item.filter)}
-          className={cn("min-h-10 min-w-0 rounded-lg border px-1 text-[12px] font-medium leading-tight",
+          className={cn("min-h-11 min-w-0 rounded-lg border px-1 py-1 text-[0.8125rem] font-medium leading-[1.125rem] [overflow-wrap:anywhere]",
             on ? "border-primary bg-primary-soft text-primary" : "border-border bg-card text-foreground")}>
           {item.label}
         </button>

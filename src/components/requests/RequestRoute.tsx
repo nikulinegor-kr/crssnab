@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { Request } from "@/hooks/useRequests";
 import { getRequestRouteStage, isRequestRouteStepDone, REQUEST_ROUTE_LABELS } from "@/lib/requestCard";
 import { cn } from "@/lib/utils";
@@ -21,8 +22,10 @@ export function RequestRoute({ request }: RequestRouteProps) {
               className={cn("request-route__step", `request-route__step--${index}`, index === current && "is-current", done && "is-done", index > current && !done && "is-future")}
               aria-current={index === current ? "step" : undefined}
             >
-              <span className="request-route__dot" aria-hidden="true" />
-              <span>{label}</span>
+              <span className="request-route__dot" aria-hidden="true">
+                {done && index !== current && <Check className="size-3" />}
+              </span>
+              <span>{label}{done && index !== current && <span className="sr-only"> — пройден</span>}</span>
             </li>
           );
         })}

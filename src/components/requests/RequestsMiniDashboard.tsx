@@ -35,8 +35,8 @@ export const RequestsMiniDashboard = ({
   ];
 
   return (
-    <div className="requests-attention-surface flex min-h-9 items-center gap-2 overflow-x-auto bg-card px-2 py-1.5">
-      <span className="shrink-0 text-xs font-semibold text-foreground">Требует внимания</span>
+    <div className="requests-attention-surface flex min-h-9 flex-wrap items-center gap-2 bg-card px-2 py-1.5">
+      <span className="text-[0.8125rem] font-semibold text-foreground">Требует внимания</span>
       <span className="h-4 w-px shrink-0 bg-border" />
       {items.map((item) => {
         const active = activeSpecialFilter === item.filter;
@@ -47,13 +47,13 @@ export const RequestsMiniDashboard = ({
             aria-pressed={active}
             onClick={() => onSpecialFilterClick(active ? null : item.filter)}
             className={cn(
-              "flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+              "flex min-h-8 max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[0.8125rem] leading-[1.125rem] transition-colors",
               active
                 ? "border-primary bg-primary-soft text-primary"
                 : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >
-            <span>{item.label}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{item.label}</span>
             <span className={cn("font-numeric font-semibold", item.filter === "overdue" && item.count > 0 && "text-destructive")}>{item.count}</span>
           </button>
         );

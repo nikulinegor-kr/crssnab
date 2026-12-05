@@ -24,7 +24,7 @@ export const MobileRequestRow = ({ request, onOpen, arrivalLabel = "Приход
   const overdue = isArrivalOverdue(request);
   return (
     <li className="border-b border-border last:border-b-0">
-      <button type="button" onClick={() => onOpen(request)} className="block w-full min-w-0 px-0 py-3 text-left [overflow-wrap:anywhere]">
+      <button id={`request-open-${request.id}`} type="button" onClick={() => onOpen(request)} className="block w-full min-w-0 px-0 py-3 text-left [overflow-wrap:anywhere]">
         <span className="block break-words text-[15px] font-medium leading-snug text-foreground">{request.description || "—"}</span>
         <span className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]">
           <span className="flex min-w-0 items-center gap-1.5">

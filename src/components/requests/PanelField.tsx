@@ -138,8 +138,8 @@ export const PanelField = ({
               autoFocus
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Поиск"
-              className="h-8 w-full bg-transparent text-xs focus:outline-none"
+              placeholder="Поиск" aria-label="Поиск по списку"
+              className="h-8 w-full bg-transparent text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
             />
           </div>
           <div className="max-h-[240px] overflow-y-auto pt-1">
