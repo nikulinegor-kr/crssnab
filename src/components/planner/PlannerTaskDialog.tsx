@@ -359,11 +359,12 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
     try {
       if (isEdit && task) {
         await update.mutateAsync({ id: task.id, patch: payload as any });
+        toast.success("Изменения сохранены");
       } else {
         await create.mutateAsync(payload as any);
       }
       onOpenChange(false);
-    } catch { /* The mutation displays the database message and keeps the form open. */ }
+    } catch { /* The mutation displays the error message and keeps the form open. */ }
   };
 
   const handleDelete = async () => {
@@ -399,7 +400,7 @@ export function PlannerTaskDialog({ open, onOpenChange, task, defaultStatus, def
       <div className="cw-form-field"><Label htmlFor="cw-task-due">Срок</Label><Input type="date" id="cw-task-due" value={dueDate} onChange={e => setDueDate(e.target.value)} /></div><div className="cw-form-field"><Label htmlFor="cw-task-time">Время</Label><Input type="time" id="cw-task-time" value={dueTime} onChange={e => setDueTime(e.target.value)} /></div>
     </div>
     <label className="flex gap-2 items-start text-sm"><Checkbox checked={effectiveAcceptance} disabled={!canConfigureAcceptance} onCheckedChange={checked => { setRequiresAcceptance(checked === true); if (checked && !reviewerId && userId !== assigneeId) setReviewerId(userId); }} />{authorApproval ? "Результат принимает постановщик" : "Требует приёмки результата"}</label>
-    {effectiveAcceptance && <TaskLookupSelect label="Кто принимает результат" value={effectiveReviewer} disabled={!canConfigureAcceptance} options={assignableMembers.filter(m => m.user_id !== assigneeId).map(m => ({id:m.user_id,name:m.full_name || m.email || 'Сотрудник'}))} onChange={setReviewerId} />}
+    {effectiveAcceptance && <TaskLookupSelect label="Проверяющий" value={effectiveReviewer} disabled={!canConfigureAcceptance} options={assignableMembers.filter(m => m.user_id !== assigneeId).map(m => ({id:m.user_id,name:m.full_name || m.email || 'Сотрудник'}))} onChange={setReviewerId} />}
     <div className="cw-form-field"><Label>Заявка</Label><Popover><PopoverTrigger asChild><Button type="button" variant="outline" role="combobox" className="w-full justify-between font-normal"><span className="truncate">{selectedRequest ? `${selectedRequest.description || "Без названия"}` : "Прикрепить заявку"}</span><ChevronsUpDown className="h-4 w-4 opacity-50 shrink-0" /></Button></PopoverTrigger><PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start"><Command><CommandInput placeholder="Найти заявку…" /><CommandList className="max-h-64"><CommandEmpty>Заявка не найдена</CommandEmpty><CommandGroup><CommandItem value="__none__" onSelect={() => setRequestId(null)}>Без заявки</CommandItem>{(requestsList as any[]).map(r => <CommandItem key={r.id} value={`${r.request_number ?? ""} ${r.description ?? ""} ${r.executor ?? ""} ${r.contractor ?? ""}`} onSelect={() => setRequestId(r.id)}><div className="truncate">{r.description || "Без названия"}</div></CommandItem>)}</CommandGroup></CommandList></Command></PopoverContent></Popover></div>
     <details open={isEdit || !!defaultEquipmentId}><summary>Описание, объект и техника</summary><div className="space-y-4">
       <div className="cw-form-field"><Label htmlFor="cw-task-description">Описание</Label><Textarea id="cw-task-description" value={description} onChange={e => setDescription(e.target.value)} rows={3} /></div>

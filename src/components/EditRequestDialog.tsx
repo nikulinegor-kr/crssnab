@@ -926,8 +926,8 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     } catch (error: any) {
       setServerSaveState('error');
       toast({
-        title: "Ошибка",
-        description: "Проверьте данные заявки и повторите сохранение. Если ошибка повторится, сообщите номер заявки администратору.",
+        title: "Не удалось сохранить заявку",
+        description: "Повторите сохранение. Если ошибка повторится, сообщите номер заявки администратору.",
         variant: "destructive",
       });
     } finally {
@@ -948,8 +948,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       if (error) throw error;
 
       toast({
-        title: "Успешно",
-        description: "Заявка удалена",
+        title: "Заявка удалена",
       });
 
       queryClient.invalidateQueries({ queryKey: ["requests"] });
@@ -959,8 +958,8 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
       onOpenChange(false);
     } catch (error: any) {
       toast({
-        title: "Ошибка",
-        description: error.message || "Не удалось удалить заявку",
+        title: "Не удалось удалить заявку",
+        description: "Повторите действие.",
         variant: "destructive",
       });
     } finally {
@@ -975,7 +974,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
         return (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" />
-            Черновик...
+            Сохраняем черновик…
           </span>
         );
       }
@@ -1285,9 +1284,9 @@ export const EditRequestDialog = ({ request, open, onOpenChange }: EditRequestDi
     <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Удалить заявку?</AlertDialogTitle>
+          <AlertDialogTitle>Удалить заявку «{request?.description || "Без названия"}»?</AlertDialogTitle>
           <AlertDialogDescription>
-            Это действие нельзя отменить. Заявка «{request?.description || "Без названия"}» будет удалена навсегда.
+            Заявка будет удалена безвозвратно.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

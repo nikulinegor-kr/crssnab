@@ -59,6 +59,7 @@ interface RequestsFiltersProps {
   addYear: (year: string) => boolean;
   applyFilters: (filters: Partial<RequestFilters>) => void;
   resetFilters: () => void;
+  isSmartSearchActive?: boolean;
   onSemanticSearch?: (resultIds: string[] | null) => void;
   organizationId?: string | null;
   deliveredCount?: number;
@@ -98,6 +99,7 @@ export const RequestsFilters = ({
   addYear,
   applyFilters,
   resetFilters,
+  isSmartSearchActive = false,
   onSemanticSearch,
   organizationId,
   deliveredCount = 0,
@@ -117,7 +119,6 @@ export const RequestsFilters = ({
   const { toast } = useToast();
   const [newYear, setNewYear] = useState("");
   const [isSmartSearching, setIsSmartSearching] = useState(false);
-  const [isSmartSearchActive, setIsSmartSearchActive] = useState(false);
 
   // Fetch request objects for dropdown
   const { data: requestObjects } = useQuery({
@@ -167,23 +168,18 @@ export const RequestsFilters = ({
         body: { query: searchQuery, organizationId },
       });
       if (error) throw error;
-      if (data.error) {
-        toast({ title: "Ошибка AI", description: data.error, variant: "destructive" });
-        return;
-      }
+      if (data.error) throw new Error(data.error);
       onSemanticSearch(data.results || []);
-      setIsSmartSearchActive(true);
-      toast({ title: "Умный поиск", description: `Найдено ${data.results?.length || 0} релевантных заявок` });
+      toast({ title: "Поиск по смыслу", description: `Найдено заявок: ${data.results?.length || 0}` });
     } catch (error) {
       console.error("Semantic search error:", error);
-      toast({ title: "Ошибка", description: "Не удалось выполнить умный поиск", variant: "destructive" });
+      toast({ title: "Не удалось выполнить поиск по смыслу", description: "Повторите поиск или воспользуйтесь обычным поиском.", variant: "destructive" });
     } finally {
       setIsSmartSearching(false);
     }
   };
 
   const clearSmartSearch = () => {
-    setIsSmartSearchActive(false);
     if (onSemanticSearch) onSemanticSearch(null);
   };
 
@@ -280,7 +276,7 @@ export const RequestsFilters = ({
                     )}
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent><p>Умный поиск (по смыслу)</p></TooltipContent>
+                <TooltipContent><p>Поиск по смыслу</p></TooltipContent>
               </Tooltip>
             )}
           </div>
@@ -479,7 +475,7 @@ export const RequestsFilters = ({
             className="shrink-0 h-8 px-2 sm:px-3 gap-1.5 rounded-sm text-xs"
           >
             <X className="h-4 w-4" />
-            <span className="hidden sm:inline">Сбросить фильтры</span>
+            <span className="hidden sm:inline">Сбросить все фильтры</span>
           </Button>
         )}
       </div>
@@ -504,7 +500,7 @@ export const RequestsFilters = ({
                   size="icon"
                   onClick={chip.clear}
                   className="no-min-tap -mr-0.5 h-3.5 min-h-0 w-3.5 rounded-full p-0 text-muted-foreground hover:text-foreground"
-                  aria-label={`Снять фильтр «${chip.label}»`}
+                  aria-label={`Убрать фильтр «${chip.label}»`}
                 >
                   <X className="h-2.5 w-2.5" />
                 </Button>
@@ -518,7 +514,7 @@ export const RequestsFilters = ({
       {isSmartSearchActive && (
         <div className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 rounded-md text-sm">
           <Sparkles className="h-4 w-4 text-primary" />
-          <span>Умный поиск активен</span>
+          <span>Результаты поиска по смыслу</span>
           <Button variant="ghost" size="sm" className="h-6 px-2 ml-auto" onClick={clearSmartSearch}>
             <X className="h-3 w-3 mr-1" />
             Сбросить

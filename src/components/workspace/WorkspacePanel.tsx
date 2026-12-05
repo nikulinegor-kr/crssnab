@@ -47,7 +47,7 @@ export function WorkspaceEmpty({ children, role }: { children: ReactNode; role?:
 export function WorkspaceLoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
   return <WorkspaceEmpty>
     <p role="alert">{title}</p>
-    <Button variant="outline" size="sm" onClick={onRetry}>Повторить</Button>
+    <Button variant="outline" size="sm" onClick={onRetry}>Повторить загрузку</Button>
   </WorkspaceEmpty>;
 }
 export function WorkspaceAvatar({ name }: { name: string }) { return <span className="cw-avatar" title={name}>{name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span>; }

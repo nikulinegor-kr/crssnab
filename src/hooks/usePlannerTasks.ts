@@ -247,7 +247,7 @@ export const useCreatePlannerTask = () => {
       invalidatePlannerTaskQueries(queryClient);
       toast({ title: "Задача создана" });
     },
-    onError: (e: any) => toast({ title: "Ошибка", description: e.message, variant: "destructive" }),
+    onError: () => toast({ title: "Не удалось создать задачу", description: "Повторите сохранение.", variant: "destructive" }),
   });
 };
 
@@ -271,7 +271,7 @@ export const useUpdatePlannerTask = () => {
     onSuccess: () => {
       invalidatePlannerTaskQueries(queryClient);
     },
-    onError: (e: any) => toast({ title: "Ошибка", description: e.message, variant: "destructive" }),
+    onError: () => toast({ title: "Не удалось сохранить изменения задачи", description: "Повторите сохранение.", variant: "destructive" }),
   });
 };
 

@@ -123,7 +123,8 @@ function LogisticsFields({ request, intent, onClose }: {
             <Label htmlFor="request-transition-carrier">Транспортная компания *</Label>
             <Input id="request-transition-carrier" required value={carrier} onChange={event => setCarrier(event.target.value)} />
             <Label htmlFor="request-transition-waybill">Номер для отслеживания</Label>
-            <Input id="request-transition-waybill" value={waybill} onChange={event => setWaybill(event.target.value)} />
+            <Input id="request-transition-waybill" aria-describedby={/слтк/i.test(carrier) ? "request-transition-waybill-hint" : undefined} value={waybill} onChange={event => setWaybill(event.target.value)} />
+            {/слтк/i.test(carrier) && <p id="request-transition-waybill-hint" className="text-sm text-muted-foreground">Возьмите значение из поля «Код отслеживания».</p>}
             <RecognizeWaybillButton className="justify-self-start" disabled={saving} onRecognized={result => {
               setShipment(current => current || result.shipment_date || "");
               setArrival(current => current || result.delivery_date || "");
@@ -133,10 +134,11 @@ function LogisticsFields({ request, intent, onClose }: {
           </>}
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {inTransit && <p className="text-sm text-muted-foreground">Заполненные данные логистики сохранятся в заявке.</p>}
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={onClose}>Отмена</Button>
           <Button disabled={saving || !shipment || (inTransit && (!arrival || arrival < shipment || !carrier.trim()))} onClick={() => void save()}>
-            {saving ? "Сохраняем…" : inTransit ? "Сохранить и перевести в путь" : "Сохранить статус"}
+            {saving ? "Сохраняем…" : inTransit ? "Перевести в статус «В пути»" : "Сохранить статус"}
           </Button>
         </DialogFooter>
       </>}

@@ -52,7 +52,7 @@ const Requests = () => {
 
   // Tab state
   const [activeTab, setActiveTab] = useState<"active" | "archived" | "procurement" | "favorites">("active");
-  const { data: requests, isLoading } = useRequests(activeTab === "archived");
+  const { data: requests, isLoading, isError, refetch } = useRequests(activeTab === "archived");
   const createProcurement = useCreateProcurement();
   const { favoriteIds, toggleFavorite } = useRequestFavorites();
 
@@ -458,6 +458,7 @@ const Requests = () => {
           description: `Заявка "${requestToDelete.description}" перемещена в архив.`,
         });
       } else {
+        let archivedCount = 0;
         for (const requestId of Array.from(selectedRequestIds)) {
           const request = requests?.find((r) => r.id === requestId);
           if (!request) continue;
@@ -476,15 +477,18 @@ const Requests = () => {
             },
           });
 
-          await supabase
+          const { data, error } = await supabase
             .from("requests")
             .update({ archived: true })
-            .eq("id", requestId);
+            .eq("id", requestId)
+            .select("id");
+          if (!error) archivedCount += data.length;
         }
 
+        const missed = selectedRequestIds.size - archivedCount;
         toast({
-          title: "Заявки перемещены в архив",
-          description: `Перемещено заявок: ${selectedRequestIds.size}`,
+          title: archivedCount ? "Архивация заявок завершена" : "Не удалось переместить заявки в архив",
+          description: `Перемещено: ${archivedCount}.${missed ? ` Не удалось переместить: ${missed}.` : ""}`,
         });
 
         setSelectedRequestIds(new Set());
@@ -496,8 +500,8 @@ const Requests = () => {
     } catch (error) {
       console.error("Error archiving request:", error);
       toast({
-        title: "Ошибка",
-        description: "Не удалось переместить заявку в архив",
+        title: "Не удалось переместить заявки в архив",
+        description: "Повторите действие.",
         variant: "destructive",
       });
     }
@@ -519,6 +523,28 @@ const Requests = () => {
   ] as const;
 
   const tabs = [...mainTabs, ...analyticsTabs] as const;
+
+  const emptyRegistry = isError && !requests ? (
+    <div className="p-6 text-center" role="alert">
+      <p>Не удалось загрузить заявки</p>
+      <Button variant="outline" onClick={() => void refetch()}>Повторить загрузку</Button>
+    </div>
+  ) : !isLoading && !visibleRequests.length ? (
+    <div className="space-y-2 p-6 text-center">
+      {requests?.length || filters.searchQuery || filters.hasUrlFilters || semanticSearchIds ? (
+        <>
+          <p>По заданным условиям заявок нет</p>
+          {filters.searchQuery && <Button variant="ghost" onClick={() => { filters.setSearchQuery(""); setSemanticSearchIds(null); }}>Очистить поиск</Button>}
+          <Button variant="ghost" onClick={() => { filters.clearFilters(); setSemanticSearchIds(null); }}>Сбросить все фильтры</Button>
+        </>
+      ) : activeTab === "archived" ? <p>В архиве пока нет заявок</p> : (
+        <>
+          <p>Активных заявок пока нет</p>
+          {canCreate && <Button variant="outline" onClick={() => setIsCreateDialogOpen(true)}>Создать заявку</Button>}
+        </>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div className="requests-registry mobile-brand flex h-full min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-background p-1.5 xs:p-2 sm:p-2.5 md:p-3 gap-2">
@@ -688,6 +714,7 @@ const Requests = () => {
             addYear={filters.addYear}
             applyFilters={filters.applyFilters}
             resetFilters={filters.clearFilters}
+            isSmartSearchActive={semanticSearchIds !== null && !filters.hasUrlFilters}
             onSemanticSearch={setSemanticSearchIds}
             organizationId={currentOrgId}
             deliveredCount={requests?.filter(r => r.status === "Доставлено").length || 0}
@@ -722,7 +749,7 @@ const Requests = () => {
             <Button variant="link" className="min-h-11 px-1 text-xs" onClick={() => { filters.clearUrlFilters(); setSemanticSearchIds(null); }}>Сбросить</Button>
           </div>}
           {/* LEVEL 7: Table */}
-          {isMobile ? (
+          {emptyRegistry || (isMobile ? (
             <div className="requests-table-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
               <MobileRequestList
                 requests={visibleRequests}
@@ -759,7 +786,7 @@ const Requests = () => {
               columnVisibility={columnVisibility}
             />
           </div>
-          )}
+          ))}
         </div>
       )}
 
@@ -789,6 +816,7 @@ const Requests = () => {
             addYear={filters.addYear}
             applyFilters={filters.applyFilters}
             resetFilters={filters.clearFilters}
+            isSmartSearchActive={semanticSearchIds !== null && !filters.hasUrlFilters}
             onSemanticSearch={setSemanticSearchIds}
             organizationId={currentOrgId}
             deliveredCount={requests?.filter(r => r.status === "Доставлено").length || 0}
@@ -819,7 +847,7 @@ const Requests = () => {
 
           <div className="requests-table-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-card" onClickCapture={closePanelFromTable}>
 
-            <RequestsTable
+            {emptyRegistry || <RequestsTable
               requests={visibleRequests}
               isLoading={isLoading}
               selectedRequestIds={selectedRequestIds}
@@ -838,7 +866,7 @@ const Requests = () => {
               groupByProject={groupByProject}
               groupByPhase={groupByPhase}
               columnVisibility={columnVisibility}
-            />
+            />}
           </div>
         </div>
       )}
@@ -960,11 +988,11 @@ const Requests = () => {
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Переместить в архив</AlertDialogTitle>
+            <AlertDialogTitle>{requestToDelete ? `Переместить заявку «${requestToDelete.description}» в архив?` : "Переместить выбранные заявки в архив?"}</AlertDialogTitle>
             <AlertDialogDescription>
               {requestToDelete
-                ? `Вы действительно хотите переместить заявку "${requestToDelete.description}" в архив?`
-                : `Вы действительно хотите переместить ${selectedRequestIds.size} заявок в архив?`}
+                ? "Заявка исчезнет из активного списка и будет доступна в архиве."
+                : `Выбрано заявок: ${selectedRequestIds.size}. Заявки исчезнут из активного списка и будут доступны в архиве.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -973,7 +1001,7 @@ const Requests = () => {
               onClick={handleDeleteConfirm}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              В архив
+              Переместить в архив
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

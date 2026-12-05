@@ -100,7 +100,7 @@ export function TaskDoneToggle({ task, className, variant = "circle" }: Props) {
         )}
       >
         <Check className="h-3.5 w-3.5" strokeWidth={3} />
-        {done ? "Выполнено" : sendToReview ? "На проверку" : "Выполнить"}
+        {done ? "Выполнено" : sendToReview ? "Отправить на проверку" : "Завершить задачу"}
       </Button>
     );
   }

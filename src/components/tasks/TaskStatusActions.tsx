@@ -42,12 +42,12 @@ export function TaskStatusActions({ task, menu = false, primary = false, onUpdat
         accepted: "Задача принята",
         in_progress: "Задача в работе",
         review: "Задача отправлена на проверку",
-        done: "Задача завершена",
+        done: task.status === "review" ? "Результат принят. Задача завершена" : "Задача завершена",
         waiting: "Задача переведена в ожидание",
         rework: "Задача возвращена на доработку",
       };
       toast.success(confirmation[choice.status] ?? "Статус задачи обновлён");
-    } catch (error) { toast.error(error instanceof Error ? error.message : (error as { message?: string }).message ?? "Не удалось изменить статус"); }
+    } catch { toast.error("Не удалось изменить статус задачи", { description: "Повторите действие." }); }
     finally { setPending(false); }
   };
   const choose = (choice: TaskTransition) => {

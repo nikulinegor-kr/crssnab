@@ -439,8 +439,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
     try {
       if (!currentOrgId) {
         toast({
-          title: "Ошибка",
-          description: "Выберите организацию",
+          title: "Выберите организацию",
+          description: "Затем повторите создание заявки.",
           variant: "destructive",
         });
         setIsSubmitting(false);
@@ -450,8 +450,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
         toast({
-          title: "Ошибка",
-          description: "Пользователь не авторизован",
+          title: "Войдите в CRM",
+          description: "Затем повторите создание заявки.",
           variant: "destructive",
         });
         setIsSubmitting(false);
@@ -567,7 +567,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       }
 
       toast(attachmentsFailed ? {
-        title: "Заявка создана, часть файлов не прикрепилась",
+        title: "Заявка создана. Часть файлов не прикрепилась",
         description: "Откройте заявку и добавьте отсутствующие файлы.",
         variant: "destructive",
       } : { title: "Заявка создана" });
@@ -688,8 +688,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       }
     } catch (error: any) {
       toast({
-        title: "Ошибка",
-        description: error.message || "Не удалось создать заявку",
+        title: "Не удалось создать заявку",
+        description: "Повторите сохранение. Если ошибка повторится, обратитесь к администратору.",
         variant: "destructive",
       });
     } finally {

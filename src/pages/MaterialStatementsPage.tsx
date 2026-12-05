@@ -61,11 +61,13 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const [objectId, setObjectId] = useState("");
   const [showArchive, setShowArchive] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [archiveObject, setArchiveObject] = useState<Project | null>(null);
   const [removeObject, setRemoveObject] = useState<Project | null>(null);
   const [view, setView] = useState<"rows" | "files">("rows");
   const [group, setGroup] = useState<keyof typeof groups>("material");
   const [search, setSearch] = useState("");
   const [fileFilter, setFileFilter] = useState("");
+  const [recognitionFailures, setRecognitionFailures] = useState<Set<string>>(new Set());
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [rememberObject, setRememberObject] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -186,11 +188,25 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       quantity: Number.isFinite(row.quantity) ? row.quantity : null,
       item_type: row.item_type && Object.prototype.hasOwnProperty.call(groups, row.item_type) ? row.item_type : "material",
     }));
-    if (!entries.length) throw new Error("В файле не найдены позиции");
+    if (!entries.length) throw new Error("В файле не найдено позиций");
     const { error } = await supabase.rpc("save_material_statement_rows" as any, {
       p_statement: statement.id, p_organization: org, p_rows: entries,
     });
     if (error) throw error;
+  }
+
+  async function recognizeSavedFile(file: Statement, original?: File) {
+    try {
+      await recognize(file, original);
+      setRecognitionFailures(previous => {
+        const next = new Set(previous);
+        next.delete(file.id);
+        return next;
+      });
+    } catch {
+      setRecognitionFailures(previous => new Set(previous).add(file.id));
+      toast({ title: "Файл сохранён. Не удалось распознать позиции", description: "Распознайте файл повторно.", variant: "destructive" });
+    }
   }
 
   function upload(list: FileList | File[]) {
@@ -201,11 +217,11 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       for (const file of files) {
         const extension = file.name.split(".").pop()?.toLowerCase() || "";
         if (!mimeByExtension[extension] && !["xlsx", "xls"].includes(extension)) {
-          reportError(new Error(`Неподдерживаемый формат: ${file.name}`));
+          reportError(new Error(`Выберите PDF, Excel или изображение ведомости. Файл «${file.name}» не поддерживается.`));
           continue;
         }
         if (file.size > 20 * 1024 * 1024) {
-          reportError(new Error(`Файл больше 20 МБ: ${file.name}`));
+          reportError(new Error(`Файл «${file.name}» больше 20 МБ. Уменьшите размер и загрузите его снова.`));
           continue;
         }
         const path = `${org}/${project.year}/${project.id}/${crypto.randomUUID()}.${extension}`;
@@ -219,8 +235,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
           }).select("id,file_name,file_url,is_recognized").single();
           if (error) { await supabase.storage.from(bucket).remove([path]); throw error; }
           await refresh();
-          await recognize(data as unknown as Statement, file);
-        } catch (error) { reportError(error); }
+          await recognizeSavedFile(data as unknown as Statement, file);
+        } catch { toast({ title: "Не удалось загрузить файл", description: `Загрузите файл «${file.name}» повторно.`, variant: "destructive" }); }
         finally { await refresh(); }
       }
     });
@@ -261,7 +277,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       try {
         localStorage.setItem(objectLinkKey, draft.object);
       } catch {
-        toast({ title: "Не удалось запомнить объект", description: "В браузере недоступно локальное хранилище." });
+        toast({ title: "Выбор объекта не сохранён для следующих заявок" });
       }
     }
     setPurchase(false);
@@ -290,6 +306,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
     client.setQueryData<Project[]>(["material-workspace-projects", org], current =>
       current?.map(item => item.id === data.id ? { ...item, archived_at: data.archived_at } : item));
     if (project?.id === target.id) selectObject("");
+    setArchiveObject(null);
     await client.invalidateQueries({ queryKey: ["material-workspace-projects", org] });
     toast({ title: data.archived_at ? "Объект в архиве" : "Объект восстановлен" });
   });
@@ -353,9 +370,9 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                       <Button variant="ghost" size="icon" className="size-8 shrink-0" disabled={!!busy} aria-label={`Действия с объектом «${item.name}»`}><MoreHorizontal className="size-4" /></Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => void setProjectArchived(item)}>
+                      <DropdownMenuItem onSelect={() => { if (item.archived_at) void setProjectArchived(item); else setArchiveObject(item); }}>
                         {item.archived_at ? <ArchiveRestore className="mr-2 size-4" /> : <Archive className="mr-2 size-4" />}
-                        {item.archived_at ? "Восстановить" : "В архив"}
+                        {item.archived_at ? "Восстановить" : "Переместить в архив"}
                       </DropdownMenuItem>
                       <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setRemoveObject(item)}><Trash2 className="mr-2 size-4" />Удалить объект</DropdownMenuItem>
                     </DropdownMenuContent>
@@ -403,9 +420,9 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 const count = rows.filter(row => row.statement_id === file.id).length;
                 return <div key={file.id} className="flex flex-wrap items-center gap-3 p-4">
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{positions.isLoading ? "Загружаем позиции…" : count ? `Распознано позиций: ${count}` : file.is_recognized ? "В файле не найдены позиции" : "Ведомость ещё не распознана"}</p></div>
+                  <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{positions.isLoading ? "Загружаем позиции…" : count ? `Распознано позиций: ${count}` : recognitionFailures.has(file.id) ? "Не удалось распознать позиции" : file.is_recognized ? "В файле не найдено позиций" : "Ведомость ещё не распознана"}</p></div>
                   {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
-                    : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognize(file); await refresh(); })}>Распознать</Button>}
+                    : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognizeSavedFile(file); await refresh(); })}>{recognitionFailures.has(file.id) ? "Распознать повторно" : "Распознать"}</Button>}
                   <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void downloadStoredFile(file.file_url, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
                 </div>;
               })}
@@ -447,7 +464,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 </table>
               </div>}
               {!!chosen.length && <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 p-3">
-                <span className="mr-auto text-sm font-medium">В списке ТМЦ · {chosen.length}{hiddenChosenCount > 0 && ` · скрыто фильтрами: ${hiddenChosenCount}`}</span>
+                <span className="mr-auto text-sm font-medium">Выбрано позиций: {chosen.length}{hiddenChosenCount > 0 && `. Скрыто фильтрами: ${hiddenChosenCount}`}</span>
                 <Button variant="ghost" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(value => !value)}>{selectedOnly ? "Вернуться к фильтрам" : "Показать выбранные"}</Button>
                 <Button variant="ghost" onClick={() => { setSelected(new Set()); setSelectedOnly(false); }}>Снять выбор</Button>
                 <Button variant="outline" disabled={!!busy} onClick={() => exportSelection(chosen)}><Download className="mr-2 size-4" />Скачать Excel</Button>
@@ -459,12 +476,26 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       )}
         </div>
       </div>
+      <AlertDialog open={!!archiveObject} onOpenChange={open => { if (!open && !busy) setArchiveObject(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Переместить объект «{archiveObject?.name}» в архив?</AlertDialogTitle>
+            <AlertDialogDescription>Объект исчезнет из активного списка. Его файлы и позиции останутся доступны в архиве.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={!!busy}>Отмена</AlertDialogCancel>
+            <Button disabled={!!busy || !archiveObject} onClick={() => { if (archiveObject) void setProjectArchived(archiveObject); }}>
+              {busy ? "Перемещаем…" : "Переместить в архив"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={!!removeObject} onOpenChange={open => { if (!open && !busy) setRemoveObject(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Удалить объект «{removeObject?.name}»?</AlertDialogTitle>
             <AlertDialogDescription>
-              Объект и его папки исчезнут из дерева. Файлы и позиции сохранятся в системе, но потеряют привязку к объекту. Созданные заявки сохранятся.
+              Объект исчезнет из дерева. Его файлы и позиции потеряют привязку к объекту. Созданные заявки сохранятся.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -520,7 +551,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 {chosen.map(row => <li key={row.id}>{row.name} · {row.quantity ?? "—"} {row.unit}</li>)}
               </ul>
             </details>
-            {requestObjects.isError && <p role="alert">Не удалось загрузить объекты CRM.</p>}
+            {requestObjects.isError && <p role="alert">Не удалось загрузить объекты заявок. <Button type="button" variant="link" onClick={() => void requestObjects.refetch()}>Повторить загрузку</Button></p>}
             {(["title", "applicant", "executor", "reason"] as const).map((field, index) => <label key={field} className="grid gap-1 text-sm">
               {["Название заявки", "Заявитель", "Исполнитель", "Обоснование"][index]}
               <Input required maxLength={field === "title" ? 500 : field === "reason" ? 2000 : 200} value={draft[field]} onChange={e => setDraft({ ...draft, [field]: e.target.value })} />
@@ -530,8 +561,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                 {["Планово", "Приоритетно", "Аварийно"].map(value => <option key={value}>{value}</option>)}
               </select>
             </label>
-            {chosen.some(row => !(Number(row.quantity) > 0)) && <p role="alert" className="text-sm text-destructive">У части позиций отсутствует положительное количество. Снимите их выделение.</p>}
-            <Button type="submit" disabled={!!busy || !chosen.length || chosen.some(row => !(Number(row.quantity) > 0))}>Создать заявку</Button>
+            {chosen.some(row => !(Number(row.quantity) > 0)) && <p role="alert" className="text-sm text-destructive">Укажите количество больше нуля для каждой выбранной позиции или снимите выбор с этих позиций.</p>}
+            <Button type="submit" disabled={!!busy || !chosen.length || chosen.some(row => !(Number(row.quantity) > 0))}>Создать заявку на закупку</Button>
           </form>
         </DialogContent>
       </Dialog>

@@ -69,8 +69,8 @@ export function getAvailableTransitions(task: TransitionTask, userId: string | n
   const canExecute = isOrgAdmin || task.created_by === userId || task.assignee_id === userId || task.co_assignee_ids?.includes(userId);
   const actions: TaskTransition[] = [];
   if (canExecute) {
-    if (task.status === "backlog" || task.status === "todo") actions.push({ status: "accepted", label: "Принять" });
-    if (task.status === "accepted") actions.push({ status: "in_progress", label: "Начать" });
+    if (task.status === "backlog" || task.status === "todo") actions.push({ status: "accepted", label: "Принять задачу" });
+    if (task.status === "accepted") actions.push({ status: "in_progress", label: "Начать работу" });
     if (task.status === "in_progress" || task.status === "rework") {
       actions.push(isDelegatedTask(task) || task.requires_acceptance
         ? { status: "review", label: "Отправить на проверку" }

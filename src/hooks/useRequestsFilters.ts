@@ -486,15 +486,18 @@ export const useRequestsFilters = (
     }, { replace: true });
   }, [setSearchParams]);
   const clearFilters = useCallback(() => {
-    if (hasUrlFilters) { clearUrlFilters(); return; }
+    if (hasUrlFilters) {
+      appliedUrlKey.current = "";
+      clearUrlFilters();
+    }
     setOpenOnly(false);
     setSearchQuery("");
     setStatusFilter([]);
     setPriorityFilter("all");
-    setYearFilter(CURRENT_YEAR);
+    setYearFilter("all");
     setApplicantFilter("all");
     setExecutorFilter("all");
-    setHideDelivered(true);
+    setHideDelivered(false);
     setSpecialDateFilter(null);
     setObjectFilter("all");
     setTransportCompanyFilter("all");

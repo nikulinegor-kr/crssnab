@@ -432,7 +432,7 @@ export function GlobalSearch() {
         <div className="absolute top-full mt-1 left-0 right-0 z-50 bg-popover border border-border rounded-lg shadow-lg overflow-hidden">
           {results.length === 0 && (
             <div role="status" className="p-4 text-center text-sm text-muted-foreground">
-              Ничего не найдено
+              Совпадений нет. Проверьте запрос или попробуйте поиск по названию, номеру счёта или ИНН.
             </div>
           )}
           {groups.length > 0 && <div aria-label="Типы результатов" role="group" className="flex flex-wrap gap-1 border-b p-2">

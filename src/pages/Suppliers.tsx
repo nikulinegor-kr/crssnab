@@ -224,18 +224,13 @@ export default function Suppliers() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["suppliers"] });
-      toast({
-        title: editingSupplier ? "Поставщик обновлен" : "Поставщик создан",
-        description: editingSupplier 
-          ? "Данные поставщика успешно обновлены"
-          : "Новый поставщик успешно добавлен",
-      });
+      toast({ title: editingSupplier ? "Изменения сохранены" : "Поставщик добавлен" });
       handleCloseDialog();
     },
-    onError: (error) => {
+    onError: () => {
       toast({
-        title: "Ошибка",
-        description: `Не удалось ${editingSupplier ? "обновить" : "создать"} поставщика: ${error.message}`,
+        title: editingSupplier ? "Не удалось сохранить изменения" : "Не удалось добавить поставщика",
+        description: "Повторите сохранение.",
         variant: "destructive",
       });
     },
@@ -254,8 +249,7 @@ export default function Suppliers() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["suppliers"] });
       toast({
-        title: "Поставщик удален",
-        description: "Поставщик успешно удален из системы",
+        title: "Поставщик удалён",
       });
     },
   });
@@ -1036,7 +1030,7 @@ export default function Suppliers() {
                 </div><div className="cw-form-field"><Label htmlFor="supplier-notes">Заметки</Label><Textarea id="supplier-notes" value={formData.notes} onChange={e=>setFormData(previous=>({...previous,notes:e.target.value}))}/></div>
               </div></details>
               </div>
-              <div className="cw-modal-footer"><Button type="button" variant="outline" onClick={handleCloseDialog}>Отмена</Button><Button type="submit" disabled={mutation.isPending}>{mutation.isPending?'Сохраняем…':editingSupplier?'Сохранить':'Добавить поставщика'}</Button></div>
+              <div className="cw-modal-footer"><Button type="button" variant="outline" onClick={handleCloseDialog}>Отмена</Button><Button type="submit" disabled={mutation.isPending}>{mutation.isPending?'Сохраняем…':editingSupplier?'Сохранить изменения':'Добавить поставщика'}</Button></div>
             </form>
           </DialogContent>
         </Dialog>

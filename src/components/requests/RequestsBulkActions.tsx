@@ -63,6 +63,7 @@ export const RequestsBulkActions = ({
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
   const [hardDeleteOpen, setHardDeleteOpen] = useState(false);
   const [pendingExecutor, setPendingExecutor] = useState<string | null>(null);
+  const [pendingStatus, setPendingStatus] = useState<string | null>(null);
   const [confirmDelivery, setConfirmDelivery] = useState(false);
   const eligibleDeliveryCount = requests?.filter(request =>
     selectedRequestIds.has(request.id) && request.status === "В пути"
@@ -91,14 +92,14 @@ export const RequestsBulkActions = ({
     setIsDeleting(true);
     try {
       const ids = Array.from(selectedRequestIds);
-      const { error } = await supabase.rpc("hard_delete_requests", { _ids: ids });
+      const { data: removed, error } = await supabase.rpc("hard_delete_requests", { _ids: ids });
       if (error) throw error;
-      toast({ title: "Заявки удалены", description: `Удалено навсегда: ${ids.length}` });
+      toast({ title: removed ? "Заявки удалены" : "Заявки не удалены", description: `Удалено: ${removed}. Осталось: ${ids.length - removed}.` });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       setSelectedRequestIds(new Set());
       setHardDeleteOpen(false);
     } catch (e: any) {
-      toast({ title: "Ошибка удаления", description: e.message, variant: "destructive" });
+      toast({ title: "Не удалось удалить заявки", description: "Повторите действие.", variant: "destructive" });
     } finally {
       setIsDeleting(false);
     }
@@ -185,7 +186,7 @@ export const RequestsBulkActions = ({
     }
   };
 
-  const handleBulkStatusUpdate = async (newStatus: string) => {
+  const handleBulkStatusUpdate = async (newStatus: string, confirmed = false) => {
     if (selectedRequestIds.size === 0) return;
     const ids = Array.from(selectedRequestIds);
     if (newStatus === "Доставлено" || requiresLogistics(newStatus)) {
@@ -193,21 +194,25 @@ export const RequestsBulkActions = ({
       else toast({ title: "Откройте заявки по одной", description: "Для этого статуса нужно заполнить логистику или приёмку в каждой заявке." });
       return;
     }
+    if (ids.length > 1 && !confirmed) {
+      setPendingStatus(newStatus);
+      return;
+    }
     setIsSending(true);
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("requests")
         .update({ status: newStatus })
-        .in("id", ids);
+        .in("id", ids).select("id");
       if (error) throw error;
       toast({
-        title: "Статус обновлён",
-        description: `Обновлено заявок: ${ids.length}`,
+        title: data.length ? "Статус обновлён" : "Статус заявок не изменился",
+        description: `Обновлено: ${data.length}.${data.length < ids.length ? ` Не удалось обновить: ${ids.length - data.length}.` : ""}`,
       });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       setSelectedRequestIds(new Set());
     } catch (err: any) {
-      toast({ title: "Ошибка", description: err.message, variant: "destructive" });
+      toast({ title: "Не удалось изменить статус заявок", description: "Повторите действие.", variant: "destructive" });
     } finally {
       setIsSending(false);
     }
@@ -236,16 +241,22 @@ export const RequestsBulkActions = ({
     if (selectedRequestIds.size === 0) return;
     setIsSending(true);
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("requests")
         .update({ executor })
-        .in("id", Array.from(selectedRequestIds));
+        .in("id", Array.from(selectedRequestIds))
+        .select("id");
       if (error) throw error;
-      toast({ title: "Исполнитель назначен", description: `Обновлено заявок: ${selectedRequestIds.size}` });
+      const updated = data.length;
+      const missed = selectedRequestIds.size - updated;
+      toast({
+        title: updated ? "Исполнитель назначен" : "Не удалось назначить исполнителя",
+        description: `Обновлено: ${updated}.${missed ? ` Не удалось обновить: ${missed}.` : ""}`,
+      });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       setSelectedRequestIds(new Set());
     } catch (err: any) {
-      toast({ title: "Ошибка", description: err.message, variant: "destructive" });
+      toast({ title: "Не удалось назначить исполнителя", description: "Повторите действие.", variant: "destructive" });
     } finally {
       setIsSending(false);
     }
@@ -287,7 +298,7 @@ export const RequestsBulkActions = ({
         .filter(Boolean) as Request[];
       
       const eligibleRequests = selectedRequests.filter(r => r.status === "В пути");
-      const skippedCount = selectedRequests.length - eligibleRequests.length;
+      const skippedCount = selectedRequestIds.size - eligibleRequests.length;
       
       if (eligibleRequests.length === 0) {
         toast({
@@ -299,16 +310,18 @@ export const RequestsBulkActions = ({
         return;
       }
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("requests")
         .update({ status: "Доставлено в ТК" })
-        .in("id", eligibleRequests.map(r => r.id));
+        .in("id", eligibleRequests.map(r => r.id))
+        .eq("status", "В пути")
+        .select("id");
 
       if (error) throw error;
 
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.access_token) {
-        for (const req of eligibleRequests) {
+        for (const req of data) {
           try {
             await supabase.functions.invoke('notify-telegram', {
               body: { requestId: req.id, mode: 'send' },
@@ -320,17 +333,17 @@ export const RequestsBulkActions = ({
         }
       }
 
-      if (skippedCount > 0) {
-        toast({ title: "Статус обновлён", description: `Обновлено: ${eligibleRequests.length}, пропущено: ${skippedCount}` });
-      } else {
-        toast({ title: "Статус обновлён", description: `Обновлено заявок: ${eligibleRequests.length}` });
-      }
+      const missed = eligibleRequests.length - data.length;
+      toast({
+        title: data.length ? "Статус обновлён" : "Статус заявок не изменился",
+        description: `Обновлено: ${data.length}.${skippedCount ? ` Пропущено: ${skippedCount}.` : ""}${missed ? ` Не удалось обновить: ${missed}.` : ""}`,
+      });
 
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       queryClient.invalidateQueries({ queryKey: ["request-stats"] });
       setSelectedRequestIds(new Set());
     } catch (error: any) {
-      toast({ title: "Ошибка обновления", description: error.message, variant: "destructive" });
+      toast({ title: "Не удалось изменить статус заявок", description: "Повторите действие.", variant: "destructive" });
     } finally {
       setIsSending(false);
     }
@@ -765,16 +778,28 @@ export const RequestsBulkActions = ({
       <AlertDialog open={pendingExecutor !== null} onOpenChange={open => { if (!open) setPendingExecutor(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Назначить исполнителя?</AlertDialogTitle>
+            <AlertDialogTitle>Назначить исполнителя выбранным заявкам?</AlertDialogTitle>
             <AlertDialogDescription>
-              Исполнитель: {pendingExecutor}. Заявок: {selectedRequestIds.size}. Текущие назначения в этих заявках будут заменены.
+              Исполнитель — {pendingExecutor}. Выбрано заявок: {selectedRequestIds.size}. Текущие назначения будут заменены.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
             <AlertDialogAction disabled={isSending || !pendingExecutor} onClick={() => {
               if (pendingExecutor) void handleBulkExecutorUpdate(pendingExecutor);
-            }}>Назначить</AlertDialogAction>
+            }}>Назначить исполнителя</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={pendingStatus !== null} onOpenChange={open => { if (!open) setPendingStatus(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Изменить статус выбранных заявок?</AlertDialogTitle>
+            <AlertDialogDescription>Новый статус — «{pendingStatus}». Выбрано заявок: {selectedRequestIds.size}.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction disabled={isSending || !pendingStatus} onClick={() => { if (pendingStatus) void handleBulkStatusUpdate(pendingStatus, true); }}>Изменить статус</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -783,7 +808,9 @@ export const RequestsBulkActions = ({
           <AlertDialogHeader>
             <AlertDialogTitle>Перевести заявки в статус «Доставлено в ТК»?</AlertDialogTitle>
             <AlertDialogDescription>
-              Будет обновлено: {eligibleDeliveryCount}. Будет пропущено: {selectedRequestIds.size - eligibleDeliveryCount}. Переход доступен для заявок со статусом «В пути».
+              Статус изменится у заявок со статусом «В пути». К обновлению: {eligibleDeliveryCount}.
+              {selectedRequestIds.size > eligibleDeliveryCount && ` Будет пропущено: ${selectedRequestIds.size - eligibleDeliveryCount}.`}
+              {eligibleDeliveryCount > 0 && " При действующем входе CRM запросит отправку уведомлений в Telegram."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -798,10 +825,10 @@ export const RequestsBulkActions = ({
       <AlertDialog open={hardDeleteOpen} onOpenChange={setHardDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Удалить заявки навсегда?</AlertDialogTitle>
+            <AlertDialogTitle>Удалить выбранные заявки навсегда?</AlertDialogTitle>
             <AlertDialogDescription>
-              Будет безвозвратно удалено заявок: <strong>{selectedRequestIds.size}</strong>.
-              Это действие нельзя отменить — данные исчезнут полностью, без архива, вместе со складскими ТМЦ, QR-кодами и документами приёмки по этим заявкам.
+              Будет удалено заявок: <strong>{selectedRequestIds.size}</strong>.
+              Вместе с ними будут удалены связанные складские ТМЦ, QR-коды и документы приёмки. Отменить удаление нельзя.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
