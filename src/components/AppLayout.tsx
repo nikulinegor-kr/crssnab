@@ -69,8 +69,8 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
               <span className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />
               <span className="hidden min-w-0 max-w-[220px] items-center gap-2 text-sm font-semibold text-foreground sm:inline-flex">
                 {logoUrl && failedLogoUrl !== logoUrl && (
-                  <img src={logoUrl} alt="" width={24} height={24}
-                    className="size-6 shrink-0 object-contain" onError={() => setFailedLogoUrl(logoUrl)} />
+                  <img src={logoUrl} alt="" width={48} height={40}
+                    className="h-10 w-12 shrink-0 object-contain" onError={() => setFailedLogoUrl(logoUrl)} />
                 )}
                 <span className="truncate">{orgName}</span>
               </span>
