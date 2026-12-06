@@ -57,28 +57,28 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
         
         <div className="flex-1 grid min-w-0 min-h-0 h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
 
-          <header className="mobile-app-header h-14 flex items-center justify-between border-b border-border/40 glassmorphism px-4 sticky top-0 z-10">
-            <div className="flex items-center gap-3">
-              <SidebarTrigger className="md:hidden hover:bg-background/10 hover:text-foreground transition-colors rounded-md" />
-              <span className="inline-flex shrink-0 items-center gap-2" aria-label="CRSS CRM">
-                <img src={crssMark} alt="" className="h-8 w-8" />
-                <span className="text-[17px] font-bold leading-none tracking-[0.01em] text-foreground">
-                  CRSS<span className="ml-1 text-[10px] font-semibold tracking-[0.04em] text-muted-foreground">CRM</span>
+          <header className="mobile-app-header h-14 flex items-center justify-between gap-2 border-b border-border/40 glassmorphism px-2 sm:px-4 sticky top-0 z-10">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+              <SidebarTrigger className="shrink-0 md:hidden hover:bg-background/10 hover:text-foreground transition-colors rounded-md" />
+              <span className="inline-flex shrink-0 items-center gap-1 sm:gap-2" aria-label="CRSS CRM">
+                <img src={crssMark} alt="" className="size-6 sm:size-8" />
+                <span className="text-sm sm:text-[17px] font-bold leading-none tracking-[0.01em] text-foreground">
+                  CRSS<span className="ml-1 hidden min-[400px]:inline text-[10px] font-semibold tracking-[0.04em] text-muted-foreground">CRM</span>
                 </span>
               </span>
-              <span className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />
-              <span className="hidden min-w-0 max-w-[220px] items-center gap-2 text-sm font-semibold text-foreground sm:inline-flex">
+              <span className="h-5 w-px shrink-0 bg-border" aria-hidden="true" />
+              <span className="inline-flex min-w-0 max-w-[220px] items-center gap-1.5 text-xs font-semibold text-foreground sm:gap-2 sm:text-sm">
                 {logoUrl && failedLogoUrl !== logoUrl && (
                   <img src={logoUrl} alt="" width={48} height={40}
-                    className="h-10 w-12 shrink-0 object-contain" onError={() => setFailedLogoUrl(logoUrl)} />
+                    className="h-8 w-9 shrink-0 object-contain sm:h-10 sm:w-12" onError={() => setFailedLogoUrl(logoUrl)} />
                 )}
-                <span className="truncate">{orgName}</span>
+                <span className="break-words leading-tight sm:truncate">{orgName}</span>
               </span>
             </div>
             <div className="flex-1 flex justify-center px-2 max-md:hidden">
               <GlobalSearch />
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <NotificationBell />
             </div>
           </header>
