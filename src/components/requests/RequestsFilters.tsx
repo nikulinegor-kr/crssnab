@@ -483,7 +483,7 @@ export const RequestsFilters = ({
       {/* Smart search indicator */}
         {(chips.length > 0 || contractor || resultCount !== undefined) && (
           <div
-            className="flex min-w-0 flex-wrap items-center gap-1"
+            className="flex min-w-0 flex-wrap items-center gap-1 border-t border-border pt-1.5"
             aria-label="Активные фильтры"
           >
             {resultCount !== undefined && <span role="status" className="text-xs text-muted-foreground">Заявок: {resultCount}</span>}
@@ -509,7 +509,7 @@ export const RequestsFilters = ({
           </div>
         )}
 
-      {viewControls && <div className="flex flex-wrap items-center gap-2">{viewControls}</div>}
+      {viewControls && <div className="flex flex-wrap items-center gap-2 border-t border-border pt-1.5">{viewControls}</div>}
 
       {isSmartSearchActive && (
         <div className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 rounded-md text-sm">

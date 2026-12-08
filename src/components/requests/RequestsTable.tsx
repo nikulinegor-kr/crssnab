@@ -564,7 +564,7 @@ export const RequestsTable = ({
         <div className="flex min-h-0 flex-1 flex-col border-0 bg-card" ref={tableWrapRef}>
         <div ref={tableScrollRef} role="region" aria-label="Прокрутка таблицы заявок" tabIndex={0} className="requests-table-scroll min-h-0 min-w-0 w-full max-w-full flex-1 overflow-auto overscroll-contain">
 
-        <Table aria-label="Заявки" className="border-collapse" style={{ tableLayout: 'fixed', width: tableLayout.tableWidth, minWidth: tableLayout.baseWidth }}>
+        <Table aria-label="Заявки" className="requests-grid border-collapse" style={{ tableLayout: 'fixed', width: tableLayout.tableWidth, minWidth: tableLayout.baseWidth }}>
           <colgroup>
             <col style={{ width: visibility.select === false ? 8 : 32 }} />
             {visibility.request_date && <col style={{ width: displayWidths.request_date }} />}
@@ -874,7 +874,7 @@ export const RequestsTable = ({
                         ? "bg-warning/[0.09] hover:bg-[hsl(var(--row-hover))]"
                         : isChildRow
                           ? "bg-primary/[0.03] hover:bg-[hsl(var(--row-hover))]"
-                          : "hover:bg-[hsl(var(--row-hover))]"
+                          : "requests-grid-plain-row hover:bg-[hsl(var(--row-hover))]"
                   )}
                   data-card-open={activeRequestId === request.id || undefined}
                   data-state={selectedRequestIds.has(request.id) ? "selected" : undefined}

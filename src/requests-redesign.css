@@ -1641,3 +1641,15 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 }
 
 .requests-registry tr[data-card-open] .request-title-button { text-decoration: underline; text-underline-offset: .2em; }
+
+.requests-registry .requests-grid :is(th, td):not(:last-child) {
+  border-inline-end: 1px solid hsl(var(--border));
+}
+
+.requests-registry .requests-grid tbody td {
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.requests-registry .requests-grid tbody tr.requests-grid-plain-row:nth-child(even):not(:hover) {
+  background-color: hsl(var(--row-hover) / .55);
+}
