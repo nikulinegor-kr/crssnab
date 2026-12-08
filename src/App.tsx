@@ -76,8 +76,6 @@ const TeamPerformancePage = lazyWithRetry(() => import("./pages/TeamPerformanceP
 const ErrorLogsPage = lazyWithRetry(() => import("./pages/ErrorLogsPage"));
 const AnalyticsExecutorsPage = lazyWithRetry(() => import("./pages/analytics/AnalyticsExecutorsPage"));
 const AnalyticsExecutorDetailPage = lazyWithRetry(() => import("./pages/analytics/AnalyticsExecutorDetailPage"));
-const AnalyticsRequestsPage = lazyWithRetry(() => import("./pages/analytics/AnalyticsRequestsPage"));
-const AnalyticsFinancePage = lazyWithRetry(() => import("./pages/analytics/AnalyticsFinancePage"));
 const RequestsRegistryPage = lazyWithRetry(() => import("./pages/finance/RequestsRegistryPage"));
 const AnalyticsObjectsPage = lazyWithRetry(() => import("./pages/analytics/AnalyticsObjectsPage"));
 const AnalyticsLogisticsPage = lazyWithRetry(() => import("./pages/analytics/AnalyticsLogisticsPage"));
@@ -362,26 +360,8 @@ const App = () => {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/analytics/requests"
-              element={
-                <ProtectedRoute>
-                  <AppLayout>
-                    <AnalyticsRequestsPage />
-                  </AppLayout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/analytics/finance"
-              element={
-                <ProtectedRoute>
-                  <AppLayout>
-                    <AnalyticsFinancePage />
-                  </AppLayout>
-                </ProtectedRoute>
-              }
-            />
+            <Route path="/analytics/requests" element={<ProtectedRoute><LegacyRouteRedirect /></ProtectedRoute>} />
+            <Route path="/analytics/finance" element={<ProtectedRoute><LegacyRouteRedirect /></ProtectedRoute>} />
             <Route
               path="/finance/registry"
               element={

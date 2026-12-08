@@ -8,7 +8,7 @@ const sections = [
   { title: "Задачи", url: "/tasks", icon: ListChecks }, { title: "Документы", url: "/documents", icon: Files },
   { title: "Закупки", url: "/requests", icon: ShoppingCart }, { title: "Склад", url: "/warehouse", icon: Warehouse }, { title: "Кабинет", url: "/me", icon: UserRound },
   { title: "Объекты", url: "/objects", icon: Building2 }, { title: "Техника", url: "/equipment", icon: Truck },
-  { title: "Отчёты", url: "/analytics/requests", icon: ChartNoAxesCombined }, { title: "Персонал", url: "/team", icon: Users },
+  { title: "Отчёты", url: "/agent-report", icon: ChartNoAxesCombined }, { title: "Персонал", url: "/team", icon: Users },
 ];
 export function ExecSectionsGrid() {
   const { hasRouteAccess, loading } = useUserPermissions();

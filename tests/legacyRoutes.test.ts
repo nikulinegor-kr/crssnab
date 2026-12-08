@@ -8,10 +8,15 @@ describe("legacy route redirects", () => {
     expect(resolveLegacyRoute("/dashboard", "", allowAll)).toBe("/requests");
     expect(resolveLegacyRoute("/agent-act-report", "", allowAll)).toBe("/agent-report?tab=act");
     expect(resolveLegacyRoute("/analytics/day-prep", "", allowAll)).toBe("/tasks");
-    expect(resolveLegacyRoute("/analytics/ai", "", allowAll)).toBe("/analytics/requests");
-    expect(resolveLegacyRoute("/ai-analytics", "", allowAll)).toBe("/analytics/requests");
+    expect(resolveLegacyRoute("/analytics/ai", "", allowAll)).toBe("/agent-report");
+    expect(resolveLegacyRoute("/ai-analytics", "", allowAll)).toBe("/agent-report");
     expect(resolveLegacyRoute("/board", "", allowAll)).toBe("/requests");
     expect(resolveLegacyRoute("/planner/calendar", "", allowAll)).toBe("/tasks");
+  });
+
+  test("redirects bookmarks to the removed analytics pages", () => {
+    expect(resolveLegacyRoute("/analytics/requests", "", allowAll)).toBe("/requests");
+    expect(resolveLegacyRoute("/analytics/finance", "", allowAll)).toBe("/finance/registry");
   });
 
   test("keeps a task dialog link from the old planner", () => {

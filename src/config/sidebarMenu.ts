@@ -90,8 +90,6 @@ export const menuGroups: MenuGroup[] = [
       { id: "agent-report", title: "Отчёт агента", url: "/agent-report", icon: FileBarChart },
       { id: "percent-calculator", title: "Калькулятор %", url: "/percent-calculator", icon: Percent },
       { id: "analytics-executors", title: "Исполнители", url: "/analytics/executors", icon: Users },
-      { id: "analytics-requests", title: "Заявки — аналитика", url: "/analytics/requests", icon: FileText },
-      { id: "analytics-finance", title: "Финансы", url: "/analytics/finance", icon: Wallet },
       { id: "analytics-objects", title: "Объекты", url: "/analytics/objects", icon: Building2 },
       { id: "analytics-logistics", title: "Логистика", url: "/analytics/logistics", icon: Truck },
       { id: "team-performance", title: "Производительность", url: "/team-performance", icon: Users },
