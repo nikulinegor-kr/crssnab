@@ -1,3 +1,4 @@
+import crssMark from "@/assets/crss-mark.svg";
 import {
   LogOut,
   ChevronRight,
@@ -286,9 +287,10 @@ export function AppSidebar() {
         <div
           className={cn(
             "flex min-h-8 items-center gap-2",
-            collapsed && !isMobile && "justify-center",
+            collapsed && !isMobile && "flex-col justify-center",
           )}
         >
+          <img src={crssMark} alt="CRSS CRM" width={24} height={24} className="size-6 shrink-0" />
           <SidebarTrigger className="h-8 w-8 shrink-0 rounded-md text-foreground hover:text-foreground hover:bg-background/10 transition-colors" />
         </div>
         {showText && <div className="mt-3"><OrganizationSwitcher /></div>}

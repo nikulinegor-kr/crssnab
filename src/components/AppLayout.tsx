@@ -1,4 +1,3 @@
-import crssMark from "@/assets/crss-mark.svg";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ReactNode, useEffect, useState } from "react";
@@ -61,7 +60,6 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
               <SidebarTrigger className="shrink-0 md:hidden hover:bg-background/10 hover:text-foreground transition-colors rounded-md" />
               <span className="inline-flex shrink-0 items-center gap-1 sm:gap-2" aria-label="CRSS CRM">
-                <img src={crssMark} alt="" className="size-6 sm:size-8" />
                 <span className="text-sm sm:text-[17px] font-bold leading-none tracking-[0.01em] text-foreground">
                   CRSS<span className="ml-1 hidden min-[400px]:inline text-[10px] font-semibold tracking-[0.04em] text-muted-foreground">CRM</span>
                 </span>
