@@ -6,6 +6,7 @@ export type LegacyRouteRule = {
 
 /** Старые экраны не открываются: адрес ведёт в ближайший рабочий раздел. */
 export const LEGACY_ROUTE_RULES: LegacyRouteRule[] = [
+  { prefix: "/analytics/executors", destinations: ["/requests"] },
   { prefix: "/analytics/finance", destinations: ["/finance/registry", "/requests"] },
   { prefix: "/analytics/requests", destinations: ["/requests"] },
   { prefix: "/agent-act-report", destinations: ["/agent-report?tab=act", "/requests"] },

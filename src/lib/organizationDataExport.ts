@@ -43,7 +43,7 @@ function csvCell(value: string | number | boolean) {
 }
 const pageSize = 500;
 
-export async function exportOrganizationData(orgId: string, format: ExportFormat, progress: (message: string) => void) {
+async function requireExportAccess(orgId: string) {
   const { data: { user }, error: userError } = await supabase.auth.getUser();
   if (userError || !user) throw new Error("Войдите в CRM, чтобы выгрузить данные");
   const { data: allowed, error: permissionError } = await supabase.rpc("user_is_org_admin", {
@@ -51,7 +51,10 @@ export async function exportOrganizationData(orgId: string, format: ExportFormat
   });
   if (permissionError) throw permissionError;
   if (!allowed) throw new Error("Выгрузка доступна владельцу или администратору организации");
+}
 
+export async function exportOrganizationData(orgId: string, format: ExportFormat, progress: (message: string) => void) {
+  await requireExportAccess(orgId);
   const { data: organization, error: organizationError } = await supabase.from("organizations")
     .select("id,name,logo_url").eq("id", orgId).single();
   if (organizationError) throw organizationError;
@@ -191,4 +194,36 @@ export async function exportOrganizationData(orgId: string, format: ExportFormat
   progress("Собираем архив");
   downloadBlob(await zip.generateAsync({ type: "blob" }), `${name}.zip`);
   return { unavailable: manifest.filter(entry => !entry.file).length };
+}
+
+export async function exportOrganizationSuppliers(orgId: string) {
+  await requireExportAccess(orgId);
+  const rows = [];
+  let cursor: string | undefined;
+  while (true) {
+    let query = supabase.from("suppliers")
+      .select("id,name,city,nomenclature,inn,kpp,ogrn,contact_person,phone,email,category,status,reliability,address,bank_name,bank_account,bik,notes")
+      .eq("organization_id", orgId).order("id").limit(pageSize);
+    if (cursor !== undefined) query = query.gt("id", cursor);
+    const { data, error } = await query;
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < pageSize) break;
+    cursor = data[data.length - 1].id;
+  }
+  if (!rows.length) return 0;
+
+  const { utils, writeFile } = await import("xlsx");
+  const sheet = utils.json_to_sheet(rows.map(row => ({
+    Название: row.name, Город: row.city, Номенклатура: row.nomenclature,
+    ИНН: row.inn, КПП: row.kpp, ОГРН: row.ogrn, "Контактное лицо": row.contact_person,
+    Телефон: row.phone, Email: row.email, Категория: row.category, Статус: row.status,
+    Благонадёжность: row.reliability, Адрес: row.address, Банк: row.bank_name,
+    "Расчётный счёт": row.bank_account, БИК: row.bik, Примечания: row.notes,
+  })));
+  sheet["!cols"] = [38, 18, 30, 14, 12, 16, 22, 18, 24, 16, 14, 18, 40, 26, 24, 12, 30].map(wch => ({ wch }));
+  const book = utils.book_new();
+  utils.book_append_sheet(book, sheet, "Поставщики");
+  writeFile(book, "Поставщики.xlsx", { compression: true });
+  return rows.length;
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { exportFormats, exportOrganizationData, type ExportFormat } from "@/lib/organizationDataExport";
+import { exportFormats, exportOrganizationData, exportOrganizationSuppliers, type ExportFormat } from "@/lib/organizationDataExport";
 
 export function OrganizationDataExport({ organizationId }: { organizationId: string }) {
   const { toast } = useToast();
@@ -26,6 +26,20 @@ export function OrganizationDataExport({ organizationId }: { organizationId: str
     }
   }
 
+  async function downloadSuppliers() {
+    if (progress) return;
+    setProgress("Готовим список поставщиков");
+    try {
+      const count = await exportOrganizationSuppliers(organizationId);
+      toast({ title: count ? "Выгрузка поставщиков готова" : "В справочнике пока нет поставщиков",
+        description: count ? `Выгружено поставщиков: ${count}.` : undefined });
+    } catch (error) {
+      toast({ title: "Не удалось выгрузить поставщиков", description: (error as { message?: string })?.message, variant: "destructive" });
+    } finally {
+      setProgress("");
+    }
+  }
+
   return (
     <div className="max-w-2xl space-y-4 rounded-xl border bg-card p-4 sm:p-5">
       <div>
@@ -42,6 +56,13 @@ export function OrganizationDataExport({ organizationId }: { organizationId: str
         </label>
         <Button type="button" disabled={Boolean(progress)} onClick={() => void download()}>
           <Download className="mr-2 size-4" />Скачать архив
+        </Button>
+      </div>
+      <div className="space-y-2 border-t pt-4">
+        <h3 className="font-semibold">Справочник поставщиков</h3>
+        <p className="text-sm text-muted-foreground">Контакты и реквизиты поставщиков текущей организации отдельным файлом Excel.</p>
+        <Button type="button" variant="outline" disabled={Boolean(progress)} onClick={() => void downloadSuppliers()}>
+          <Download className="mr-2 size-4" />Скачать поставщиков в Excel
         </Button>
       </div>
       {progress && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{progress}</p>}

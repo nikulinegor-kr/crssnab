@@ -16,6 +16,8 @@ describe("legacy route redirects", () => {
 
   test("redirects bookmarks to the removed analytics pages", () => {
     expect(resolveLegacyRoute("/analytics/requests", "", allowAll)).toBe("/requests");
+    expect(resolveLegacyRoute("/analytics/executors", "", allowAll)).toBe("/requests");
+    expect(resolveLegacyRoute("/analytics/executors/example", "", allowAll)).toBe("/requests");
     expect(resolveLegacyRoute("/analytics/finance", "", allowAll)).toBe("/finance/registry");
   });
 
