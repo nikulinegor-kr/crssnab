@@ -1,3 +1,4 @@
+import { accountingStatusError } from "@/lib/accountingStatusError";
 import { interceptRequestStatus } from "@/lib/requestDeliveryReceipt";
 import { useOrgStatuses } from "@/hooks/useOrgStatuses";
 import { useState } from "react";
@@ -79,7 +80,7 @@ export const QuickBadgeSelect = ({
       patchCache(previous);
       toast({
         title: "Не удалось сохранить",
-        description: `${label} остался прежним`,
+        description: accountingStatusError(e) ?? `${label} остался прежним`,
         variant: "destructive",
       });
     } finally {

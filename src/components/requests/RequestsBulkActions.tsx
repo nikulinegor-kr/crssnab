@@ -1,3 +1,4 @@
+import { accountingStatusError } from "@/lib/accountingStatusError";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Send, Trash2, Truck, ArchiveRestore, ShoppingCart, CheckCircle, Flag, UserPlus, X, ChevronDown, MapPin, ArrowRightLeft, CreditCard, AlertTriangle, FolderOpen } from "lucide-react";
@@ -212,7 +213,7 @@ export const RequestsBulkActions = ({
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       setSelectedRequestIds(new Set());
     } catch (err: any) {
-      toast({ title: "Не удалось изменить статус заявок", description: "Повторите действие.", variant: "destructive" });
+      toast({ title: "Не удалось изменить статус заявок", description: accountingStatusError(err) ?? "Повторите действие.", variant: "destructive" });
     } finally {
       setIsSending(false);
     }

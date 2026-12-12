@@ -3,7 +3,7 @@ import { reportError } from "@/lib/errorReporter";
 import { interceptRequestStatus, openRequestLogistics, requiresLogistics, type RequestWorkflowPatch } from "@/lib/requestDeliveryReceipt";
 import { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
 import { useForm, type SubmitErrorHandler } from "react-hook-form";
-import { focusRequestError, revealRequestErrors, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
+import { focusRequestError, revealRequestErrors, validateAccountingInvoice, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useQuery } from "@tanstack/react-query";
@@ -312,8 +312,9 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
   const requireJustification = Boolean(request?.applicant_justification?.trim());
   const workflowSchema = useMemo(() => requestSchema.superRefine((values, context) => {
     const requireAvailability = values.status?.trim() !== "Новая заявка";
+    validateAccountingInvoice(values, context, request?.status);
     validateRequiredZrsFields(values, context, hasInvoiceFile, requireAvailability, requireJustification);
-  }), [hasInvoiceFile, requireJustification]);
+  }), [hasInvoiceFile, requireJustification, request?.status]);
   const form = useForm<RequestFormData>({
     resolver: zodResolver(workflowSchema),
     defaultValues: {

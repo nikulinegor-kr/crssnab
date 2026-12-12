@@ -1,3 +1,4 @@
+import { accountingStatusError } from "@/lib/accountingStatusError";
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -55,7 +56,7 @@ export const useRequestQuickUpdate = () => {
       } catch (e) {
         console.error("quick update:", e);
         patchCache(requestId, field, previous);
-        toast({ title: "Не удалось сохранить", description: "Значение осталось прежним", variant: "destructive" });
+        toast({ title: "Не удалось сохранить", description: accountingStatusError(e) ?? "Значение осталось прежним", variant: "destructive" });
       } finally {
         setSaving(false);
       }

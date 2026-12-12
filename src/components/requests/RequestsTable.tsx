@@ -1,3 +1,4 @@
+import { accountingStatusError } from "@/lib/accountingStatusError";
 import { RequestAttentionReason } from "./RequestAttentionReason";
 import { WorkspaceTableDensity, useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
 import { interceptRequestStatus, requiresLogistics } from "@/lib/requestDeliveryReceipt";
@@ -219,7 +220,7 @@ export const RequestsTable = ({
       });
     } catch (e) {
       console.error("Bulk update:", e);
-      toast({ title: "Не удалось сохранить", description: "Изменения не применены", variant: "destructive" });
+      toast({ title: "Не удалось сохранить", description: accountingStatusError(e) ?? "Изменения не применены", variant: "destructive" });
     } finally {
       setBulkSaving(false);
     }

@@ -21,6 +21,16 @@ type RequestValidationValues = RequestZrsValues & {
   delivery_date?: string;
 };
 
+export function validateAccountingInvoice(values: RequestValidationValues, ctx: RefinementCtx, previousStatus?: string) {
+  const accountingStatus = "счет в бухгалтерии";
+  const normalize = (status?: string) => status?.trim().toLowerCase().replace(/ё/g, "е");
+  if (normalize(values.status) !== accountingStatus || normalize(previousStatus) === accountingStatus) return;
+
+  if (!values.contractor?.trim()) ctx.addIssue({ code: "custom", path: ["contractor"], message: "Укажите поставщика" });
+  if (!values.invoice_number?.trim()) ctx.addIssue({ code: "custom", path: ["invoice_number"], message: "Укажите номер счёта" });
+  if (!(Number(values.amount) > 0)) ctx.addIssue({ code: "custom", path: ["amount"], message: "Укажите сумму счёта больше нуля" });
+}
+
 export function hasAddedInvoice(values: RequestValidationValues, hasFile: boolean) {
   return hasFile || Boolean(values.invoice_number?.trim() || values.invoice_number_2?.trim() || values.invoice_number_3?.trim())
     || (values.amount ?? 0) > 0 || (values.amount_2 ?? 0) > 0 || (values.amount_3 ?? 0) > 0;
