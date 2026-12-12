@@ -1,3 +1,4 @@
+import { reportError } from "@/lib/errorReporter";
 import { interceptRequestStatus, openRequestLogistics, requiresLogistics, type RequestWorkflowPatch } from "@/lib/requestDeliveryReceipt";
 import { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
 import { useForm, type SubmitErrorHandler } from "react-hook-form";
@@ -720,10 +721,35 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
 
   const onSubmit = async (data: RequestFormData) => {
     if (!request) return;
+    if (!requestItemsData && requestItems.length > 0) {
+      toast({
+        title: "Не удалось сверить позиции заявки",
+        description: "Дождитесь загрузки позиций и повторите сохранение.",
+        variant: "destructive",
+      });
+      return;
+    }
     
     setIsSubmitting(true);
     setServerSaveState('saving');
     
+    const normalizeItem = (item: RequestItem) => ({
+      article: item.article || null,
+      name: item.name,
+      quantity: item.quantity || 1,
+      unit: item.unit || "шт",
+      price: item.price ?? 0,
+    });
+    const items = requestItems.filter(item => item.name.trim()).map(normalizeItem);
+    const savedItems = requestItemsData?.map(item => normalizeItem({
+      ...item,
+      article: item.article || "",
+      price: Number(item.price) > 0 ? Number(item.price) : null,
+    }));
+    const itemsChanged = savedItems !== undefined &&
+      JSON.stringify(items) !== JSON.stringify(savedItems);
+
+    let step = "upload-photo";
     try {
       const sanitizeFilename = (filename: string): string => {
         const extension = filename.split('.').pop() || '';
@@ -752,6 +778,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         newPhotoUrls.push(photoData.publicUrl);
       }
 
+      step = "upload-document";
       // Upload new documents
       const newDocumentUrls: string[] = [];
       for (const documentFile of documentFiles) {
@@ -813,6 +840,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         document_urls: finalDocumentUrls,
       };
 
+      step = "update-request";
       const { error } = await supabase
         .from("requests")
         .update(requestData)
@@ -827,24 +855,19 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
       }
 
       // Save request items: delete old, insert new
-      if (request.organization_id) {
+      if (request.organization_id && itemsChanged) {
+        step = "save-items";
         const { error: deleteItemsError } = await supabase
           .from("request_items")
           .delete()
           .eq("request_id", request.id);
         if (deleteItemsError) throw deleteItemsError;
 
-        const itemsToInsert = requestItems
-          .filter(item => item.name.trim())
-          .map(item => ({
-            request_id: request.id,
-            organization_id: request.organization_id!,
-            article: item.article || null,
-            name: item.name,
-            quantity: item.quantity || 1,
-            unit: item.unit || "шт",
-            price: item.price ?? 0,
-          }));
+        const itemsToInsert = items.map(item => ({
+          ...item,
+          request_id: request.id,
+          organization_id: request.organization_id!,
+        }));
 
         if (itemsToInsert.length > 0) {
           const { error: insertItemsError } = await supabase.from("request_items").insert(itemsToInsert);
@@ -878,6 +901,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         queryClient.invalidateQueries({ queryKey: ["request-items", request.id] });
       }
 
+      step = "after-save";
       toast({
         title: "Изменения сохранены",
       });
@@ -905,11 +929,20 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
       setPhotoFiles([]);
       setDocumentFiles([]);
       onOpenChange(false);
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const serverError = error as { code?: string; statusCode?: string } | null;
+      reportError({
+        message: `Request edit failed: ${step} (${serverError?.code ?? serverError?.statusCode ?? "unknown"})`,
+        context: { request_id: request.id, step },
+      });
       setServerSaveState('error');
       toast({
         title: "Не удалось сохранить заявку",
-        description: "Повторите сохранение. Если ошибка повторится, сообщите номер заявки администратору.",
+        description: step === "upload-document"
+          ? "Не удалось загрузить файл счёта или документа. Проверьте подключение и повторите сохранение."
+          : step === "save-items"
+            ? "Данные заявки записаны, но сохранить позиции не удалось. Сообщите номер заявки администратору."
+            : "Повторите сохранение. Если ошибка повторится, сообщите номер заявки администратору.",
         variant: "destructive",
       });
     } finally {
