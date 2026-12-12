@@ -591,11 +591,12 @@ export const FinanceSection = ({
                         </FormControl>
                         <SelectContent>
                           <SelectItem value="0">0%</SelectItem>
+                          <SelectItem value="30">30%</SelectItem>
                           <SelectItem value="50">50%</SelectItem>
                           <SelectItem value="100">100%</SelectItem>
                         </SelectContent>
                       </Select>
-                      <NumberPresets label="Предоплата по счёту" values={[50, 100]} value={field.value} suffix="%" disabled={disabled} onChange={field.onChange} />
+                      <NumberPresets label="Предоплата по счёту" values={[30, 50, 100]} value={field.value} suffix="%" disabled={disabled} onChange={field.onChange} />
                     </div>
                     <FormMessage />
                   </FormItem>

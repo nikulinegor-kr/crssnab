@@ -1,3 +1,4 @@
+import { addDays, format, isValid, parseISO } from "date-fns";
 import { NumberPresets } from "./NumberPresets";
 import { useEffect, useState } from "react";
 import { UseFormReturn } from "react-hook-form";
@@ -44,6 +45,21 @@ export const LogisticsSection = ({
     ? "dedicated" : "carrier";
   const mode = selectedMode ?? savedMode;
 
+  const setDeliveryFromTerms = (shipmentDate: string, days: number | null | undefined) => {
+    if (!shipmentDate || typeof days !== "number" || !Number.isSafeInteger(days) || days < 0) return;
+    const deliveryDate = addDays(parseISO(shipmentDate), days);
+    if (!isValid(deliveryDate)) return;
+    form.setValue("delivery_date", format(deliveryDate, "yyyy-MM-dd"), {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+
+  const updateDeliveryTerm = (days: number | null, onChange: (value: number | null) => void) => {
+    onChange(days);
+    setDeliveryFromTerms(form.getValues("shipment_date"), days);
+  };
+
   return (
     <FormSectionCard
       title="Логистика"
@@ -81,10 +97,10 @@ export const LogisticsSection = ({
                     disabled={disabled}
                     {...field}
                     value={field.value ?? ""}
-                    onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : null)}
+                    onChange={(e) => updateDeliveryTerm(e.target.value === "" ? null : e.target.valueAsNumber, field.onChange)}
                   />
                 </FormControl>
-                <NumberPresets label="Срок доставки, дней" values={[3, 5, 7, 10, 15, 20]} value={field.value} disabled={disabled} onChange={field.onChange} />
+                <NumberPresets label="Срок доставки, дней" values={[3, 5, 7, 10, 15, 20, 30, 50, 60]} value={field.value} disabled={disabled} onChange={days => updateDeliveryTerm(days, field.onChange)} />
               </div>
               <FormMessage />
             </FormItem>
@@ -106,6 +122,10 @@ export const LogisticsSection = ({
                   title="Когда отправят товар"
                   disabled={disabled}
                   {...field}
+                  onChange={event => {
+                    field.onChange(event);
+                    setDeliveryFromTerms(event.target.value, form.getValues("estimated_delivery_days"));
+                  }}
                 />
               </FormControl>
               <FormMessage />
@@ -150,6 +170,7 @@ export const LogisticsSection = ({
                 if (d.waybill_number) form.setValue("waybill_number", d.waybill_number, opts);
                 if (d.shipment_date) form.setValue("shipment_date", d.shipment_date, opts);
                 if (d.delivery_date) form.setValue("delivery_date", d.delivery_date, opts);
+                else if (d.shipment_date) setDeliveryFromTerms(d.shipment_date, form.getValues("estimated_delivery_days"));
               }}
             />
           </div>
