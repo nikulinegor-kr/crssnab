@@ -1,3 +1,4 @@
+import { NumberPresets } from "./NumberPresets";
 import { useEffect, useState } from "react";
 import { UseFormReturn } from "react-hook-form";
 import {
@@ -62,26 +63,29 @@ export const LogisticsSection = ({
         </Tabs>
       </div>
 
-      <div className="sm:max-w-64">
+      <div>
         <FormField
           control={form.control}
           name="estimated_delivery_days"
           render={({ field }) => (
             <FormItem>
               <FormLabel className="text-xs">Срок доставки, дней{invoiceRequired && " *"}</FormLabel>
-              <FormControl>
-                <Input
-                  type="number"
-                  min="0"
-                  inputMode="numeric"
-                  step="1"
-                  className="h-9 min-w-0 text-sm"
-                  disabled={disabled}
-                  {...field}
-                  value={field.value ?? ""}
-                  onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : null)}
-                />
-              </FormControl>
+              <div className="flex flex-wrap items-center gap-2">
+                <FormControl>
+                  <Input
+                    type="number"
+                    min="0"
+                    inputMode="numeric"
+                    step="1"
+                    className="h-9 w-24 text-sm"
+                    disabled={disabled}
+                    {...field}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value ? parseInt(e.target.value) : null)}
+                  />
+                </FormControl>
+                <NumberPresets label="Срок доставки, дней" values={[3, 5, 7, 10, 15, 20]} value={field.value} disabled={disabled} onChange={field.onChange} />
+              </div>
               <FormMessage />
             </FormItem>
           )}

@@ -915,16 +915,21 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
       setDocumentFiles([]);
       onOpenChange(false);
     } catch (error: unknown) {
-      const serverError = error as { code?: string; statusCode?: string } | null;
+      const serverError = error as { code?: string; statusCode?: string; error?: string; message?: string } | null;
+      const isUploadError = step === "upload-document" || step === "upload-photo";
+      const code = serverError?.code ?? serverError?.statusCode ?? serverError?.error;
+      const uploadMessage = isUploadError && serverError?.message
+        ? serverError.message.replace(/[\r\n]+/g, " ").slice(0, 180)
+        : undefined;
       reportError({
-        message: `Request edit failed: ${step} (${serverError?.code ?? serverError?.statusCode ?? "unknown"})`,
-        context: { request_id: request.id, step },
+        message: `Request edit failed: ${step} (${code ?? "unknown"})`,
+        context: { request_id: request.id, step, ...(uploadMessage ? { storage_error: uploadMessage } : {}) },
       });
       setServerSaveState('error');
       toast({
         title: "Не удалось сохранить заявку",
-        description: step === "upload-document"
-          ? "Не удалось загрузить файл счёта или документа. Проверьте подключение и повторите сохранение."
+        description: isUploadError
+          ? `Не удалось загрузить вложение.${code ? ` Код: ${code}.` : ""}${uploadMessage ? ` Ответ хранилища: ${uploadMessage}` : ""}`
           : step === "save-items"
             ? "Данные заявки записаны, но сохранить позиции не удалось. Сообщите номер заявки администратору."
             : "Повторите сохранение. Если ошибка повторится, сообщите номер заявки администратору.",

@@ -1,3 +1,4 @@
+import { NumberPresets } from "./NumberPresets";
 import { requestDocumentAccept } from "@/lib/requestAttachment";
 import { useState, useRef } from "react";
 import { UseFormReturn } from "react-hook-form";
@@ -577,22 +578,25 @@ export const FinanceSection = ({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-xs">Предоплата по счёту, %{invoiceRequired && " *"}</FormLabel>
-                    <Select
-                      value={field.value != null ? String(field.value) : ""}
-                      onValueChange={(v) => field.onChange(v === "" ? null : parseInt(v, 10))}
-                      disabled={disabled}
-                    >
-                      <FormControl>
-                        <SelectTrigger className="h-9">
-                          <SelectValue placeholder="—" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="0">0%</SelectItem>
-                        <SelectItem value="50">50%</SelectItem>
-                        <SelectItem value="100">100%</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Select
+                        value={field.value != null ? String(field.value) : ""}
+                        onValueChange={(v) => field.onChange(v === "" ? null : parseInt(v, 10))}
+                        disabled={disabled}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="h-9 w-auto min-w-20">
+                            <SelectValue placeholder="—" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="0">0%</SelectItem>
+                          <SelectItem value="50">50%</SelectItem>
+                          <SelectItem value="100">100%</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <NumberPresets label="Предоплата по счёту" values={[50, 100]} value={field.value} suffix="%" disabled={disabled} onChange={field.onChange} />
+                    </div>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -608,21 +612,24 @@ export const FinanceSection = ({
               return (
                 <FormItem>
                   <FormLabel className="text-xs">Оплачено, %{paymentRequired && " *"}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min="0"
-                      max="100"
-                      placeholder="0"
-                      className={cn("h-9 select-all min-w-0 text-sm", underpaid && "border-destructive")}
-                      disabled={disabled}
-                      value={field.value ?? ""}
-                      onChange={(e) => {
-                        const v = e.target.value === "" ? null : Math.min(100, Math.max(0, parseInt(e.target.value, 10)));
-                        field.onChange(isNaN(v as number) ? null : v);
-                      }}
-                    />
-                  </FormControl>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        placeholder="0"
+                        className={cn("h-9 w-20 select-all text-sm", underpaid && "border-destructive")}
+                        disabled={disabled}
+                        value={field.value ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value === "" ? null : Math.min(100, Math.max(0, parseInt(e.target.value, 10)));
+                          field.onChange(isNaN(v as number) ? null : v);
+                        }}
+                      />
+                    </FormControl>
+                    <NumberPresets label="Оплачено" values={[50, 100]} value={field.value} suffix="%" disabled={disabled} onChange={field.onChange} />
+                  </div>
                   <FormMessage />
                 </FormItem>
               );
