@@ -344,6 +344,13 @@
       "when": 1796460079755,
       "tag": "0048_repair_fractional_request_item_quantity",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797052047957,
+      "tag": "0049_require_accounting_invoice_details",
+      "breakpoints": true
     }
   ]
 }
