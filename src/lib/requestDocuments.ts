@@ -46,7 +46,7 @@ export async function deleteRequestFile(request: RequestDocumentRecord, url: str
 
 export function requestFileName(url: string): string {
   try {
-    return decodeURIComponent(url.split("/").pop() || "Файл").replace(/^\d+-/, "");
+    return decodeURIComponent(url.split("/").pop() || "Файл").replace(/^(?:\d+|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})-/i, "");
   } catch {
     return "Файл";
   }

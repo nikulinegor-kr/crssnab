@@ -1,3 +1,4 @@
+import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { Link } from "react-router-dom";
 import { interceptRequestStatus, openRequestDeliveryReceipt, openRequestLogistics } from "@/lib/requestDeliveryReceipt";
 import { hasShipmentArrived, useRequestShipments } from "@/hooks/useRequestShipments";
@@ -120,7 +121,6 @@ const money = (v: number) =>
 
 const dt = (v?: string | null) => (v ? format(new Date(v), "dd.MM.yy") : null);
 
-const sanitizeName = (name: string) => name.replace(/[^\w.\-]+/g, "_") || `file_${Date.now()}`;
 
 export const RequestSidePanel = ({
   request: requestedRequest,
@@ -432,7 +432,7 @@ export const RequestSidePanel = ({
         const kind = forcedKind ?? detectKind(file);
         const bucket = kind === "photo" ? "request-photos" : "request-documents";
         const column = kind === "photo" ? "photo_urls" : "document_urls";
-        const path = `${request.request_number}/${Date.now()}-${sanitizeName(file.name)}`;
+        const path = requestAttachmentPath(request.id, file.name);
         const tick = setInterval(
           () => setUploads((u) => u.map((t) => (t.id === id && t.progress < 90 ? { ...t, progress: t.progress + 10 } : t))),
           200
@@ -859,7 +859,7 @@ export const RequestSidePanel = ({
       <input
         ref={invoiceAttachRef}
         type="file"
-        accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+        accept={requestDocumentAccept}
         multiple
         className="hidden"
         onChange={(e) => {

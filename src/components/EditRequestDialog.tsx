@@ -1,3 +1,4 @@
+import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { reportError } from "@/lib/errorReporter";
 import { interceptRequestStatus, openRequestLogistics, requiresLogistics, type RequestWorkflowPatch } from "@/lib/requestDeliveryReceipt";
 import { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
@@ -751,25 +752,10 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
 
     let step = "upload-photo";
     try {
-      const sanitizeFilename = (filename: string): string => {
-        const extension = filename.split('.').pop() || '';
-        const sanitized = filename
-          .replace(/[^\x00-\x7F]/g, '')
-          .replace(/[^a-zA-Z0-9.-]/g, '_')
-          .replace(/_{2,}/g, '_')
-          .replace(/^_+|_+$/g, '');
-        
-        if (!sanitized || sanitized === `.${extension}`) {
-          return `file_${Date.now()}.${extension}`;
-        }
-        return sanitized;
-      };
-
       // Upload new photos
       const newPhotoUrls: string[] = [];
       for (const photoFile of photoFiles) {
-        const sanitizedPhotoName = sanitizeFilename(photoFile.name);
-        const photoPath = `${request.request_number}/${Date.now()}-${sanitizedPhotoName}`;
+        const photoPath = requestAttachmentPath(request.id, photoFile.name);
         const { error: photoError } = await supabase.storage
           .from("request-photos")
           .upload(photoPath, photoFile);
@@ -782,8 +768,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
       // Upload new documents
       const newDocumentUrls: string[] = [];
       for (const documentFile of documentFiles) {
-        const sanitizedDocName = sanitizeFilename(documentFile.name);
-        const documentPath = `${request.request_number}/${Date.now()}-${sanitizedDocName}`;
+        const documentPath = requestAttachmentPath(request.id, documentFile.name);
         const { error: documentError } = await supabase.storage
           .from("request-documents")
           .upload(documentPath, documentFile);
@@ -1226,7 +1211,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
                 confirmExistingRemoval
               />
               <MultiFileDropZone
-                accept=".pdf,.doc,.docx,.xls,.xlsx"
+                accept={requestDocumentAccept}
                 files={documentFiles}
                 onFilesChange={setDocumentFiles}
                 existingUrls={existingDocumentUrls}

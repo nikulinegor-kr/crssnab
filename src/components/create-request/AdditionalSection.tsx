@@ -1,3 +1,5 @@
+import { isRequestImage, requestImageAccept } from "@/lib/requestAttachment";
+import { invoiceImageToPdf } from "@/lib/invoiceImagePdf";
 import { UseFormReturn } from "react-hook-form";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -59,12 +61,12 @@ export const AdditionalSection = ({
   const [selectedInvoice, setSelectedInvoice] = useState("");
   const isZrs = (name: string) => /[-_. ]zrs\.pdf$/i.test(name);
   const localSources = documentFiles
-    .filter(file => (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) && !isZrs(file.name))
+    .filter(file => (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || isRequestImage(file)) && !isZrs(file.name))
     .map(file => ({ key: `local:${file.name}:${file.lastModified}`, name: file.name, file, url: "" }));
   const storedFiles = [...new Set(existingDocumentUrls ?? [])].map(url => ({
     key: url, name: requestFileName(url.split(/[?#]/, 1)[0]), file: null as File | null, url,
   }));
-  const storedSources = storedFiles.filter(source => /\.pdf$/i.test(source.name) && !isZrs(source.name));
+  const storedSources = storedFiles.filter(source => (/\.pdf$/i.test(source.name) || isRequestImage(source)) && !isZrs(source.name));
   const allSources = [...localSources, ...storedSources];
   const preparedNames = new Set(allSources.filter(source => /\.prepared\.pdf$/i.test(source.name)).map(source => source.name.replace(/\.prepared\.pdf$/i, ".pdf")));
   const sources = allSources.filter(source => !preparedNames.has(source.name));
@@ -110,10 +112,11 @@ export const AdditionalSection = ({
     }
     setIsPreparing(true);
     try {
-      let prepared = originalFile;
+      const sourcePdf = isRequestImage(originalFile) ? await invoiceImageToPdf(originalFile) : originalFile;
+      let prepared = sourcePdf;
       let bytes = new Uint8Array(await prepared.arrayBuffer());
       if (!await readPreparedInvoice(bytes)) {
-        const result = await recognizeInvoiceFile(originalFile, "all");
+        const result = await recognizeInvoiceFile(sourcePdf, "all");
         if (!result.preparedFile) throw new Error(result.preparationMessage || "Не удалось подготовить счёт для ЗРС");
         prepared = result.preparedFile;
         bytes = new Uint8Array(await prepared.arrayBuffer());
@@ -147,7 +150,7 @@ export const AdditionalSection = ({
       if (hasZrs) {
         toast({ title: "ЗРС уже прикреплена к счёту" });
       } else if (hasAttachments) {
-        toast({ title: "Для вставки ЗРС нужен счёт в PDF", description: "Прикрепите PDF в разделе «Счета».", variant: "destructive" });
+        toast({ title: "Для вставки ЗРС нужен PDF или изображение счёта", description: "Прикрепите PDF или изображение в разделе «Счета».", variant: "destructive" });
       } else {
         pdfInputRef.current?.click();
       }
@@ -161,7 +164,7 @@ export const AdditionalSection = ({
         setIsPreparing(true);
         const response = await fetch(await resolveSignedUrl(source.url));
         if (!response.ok) throw new Error("Не удалось загрузить прикреплённый счёт");
-        const file = new File([await response.blob()], source.name, { type: "application/pdf" });
+        const file = new File([await response.blob()], source.name);
         setIsPreparing(false);
         await insertIntoFile(file);
       }
@@ -239,7 +242,7 @@ export const AdditionalSection = ({
               <input
                 ref={pdfInputRef}
                 type="file"
-                accept=".pdf"
+                accept={`.pdf,${requestImageAccept}`}
                 className="hidden"
                 onChange={handlePdfFileSelected}
               />
@@ -297,7 +300,7 @@ export const AdditionalSection = ({
               {sources.map(source => <option key={source.key} value={source.key}>{source.name}</option>)}
             </select>
           </label>}
-          <p className="text-xs text-muted-foreground">{hasZrs && !sources.length ? "Счёт с ЗРС уже прикреплён." : sources.length ? "ЗРС добавляется в прикреплённый PDF после всех позиций и итогов." : "Прикрепите PDF в разделе «Счета»."}</p>
+          <p className="text-xs text-muted-foreground">{hasZrs && !sources.length ? "Счёт с ЗРС уже прикреплён." : sources.length ? "Готовый счёт с ЗРС сохраняется в PDF." : "Прикрепите PDF или изображение в разделе «Счета»."}</p>
           {!disabled && !hasZrs && zrsIssues.length > 0 && <ul aria-label="Что нужно для ЗРС" className="space-y-1 text-sm text-muted-foreground">
             {zrsIssues.map(issue => {
               const field = String(issue.path[0]);

@@ -1,3 +1,4 @@
+import { requestDocumentAccept } from "@/lib/requestAttachment";
 import { useState, useRef } from "react";
 import { UseFormReturn } from "react-hook-form";
 import {
@@ -331,7 +332,7 @@ export const FinanceSection = ({
           <input
             ref={attachInputRef}
             type="file"
-            accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+            accept={requestDocumentAccept}
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];

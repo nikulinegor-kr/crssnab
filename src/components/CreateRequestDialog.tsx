@@ -1,3 +1,4 @@
+import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { revealRequestErrors, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
@@ -523,25 +524,10 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
 
       if (error) throw error;
 
-      const sanitizeFilename = (filename: string): string => {
-        const extension = filename.split('.').pop() || '';
-        const sanitized = filename
-          .replace(/[^\x00-\x7F]/g, '')
-          .replace(/[^a-zA-Z0-9.-]/g, '_')
-          .replace(/_{2,}/g, '_')
-          .replace(/^_+|_+$/g, '');
-
-        if (!sanitized || sanitized === `.${extension}`) {
-          return `file_${Date.now()}.${extension}`;
-        }
-
-        return sanitized;
-      };
-
       // Storage checks organization access against the saved request.
       const uploadAttachments = (bucket: "request-photos" | "request-documents", files: File[]) =>
-        Promise.allSettled(files.map(async (file, index) => {
-          const path = `${newRequest.request_number}/${Date.now()}${index}-${sanitizeFilename(file.name)}`;
+        Promise.allSettled(files.map(async (file) => {
+          const path = requestAttachmentPath(newRequest.id, file.name);
           const storage = supabase.storage.from(bucket);
           const { error: uploadError } = await storage.upload(path, file);
           if (uploadError) throw uploadError;
@@ -804,7 +790,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
               attachmentsBelow
             />
             <MultiFileDropZone
-              accept=".pdf,.doc,.docx,.xls,.xlsx"
+              accept={requestDocumentAccept}
               files={documentFiles}
               onFilesChange={setDocumentFiles}
               label="Документы"

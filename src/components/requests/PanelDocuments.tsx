@@ -1,3 +1,4 @@
+import { requestDocumentAccept, isRequestImage, requestImageAccept } from "@/lib/requestAttachment";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, FileText, Loader2, Trash2, Upload } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,27 +21,18 @@ import { deleteRequestFile, getRequestFileRemovalPatch, requestFileName, type Re
 
 export type DocKind = "photo" | "document";
 
-const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const DOC_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-];
 const PHOTO_LIMIT = 5 * 1024 * 1024;
 const DOC_LIMIT = 10 * 1024 * 1024;
 const MAX_FILES = 10;
 
-export const detectKind = (file: File): DocKind => (file.type.startsWith("image/") ? "photo" : "document");
+export const detectKind = (file: File): DocKind => (isRequestImage(file) ? "photo" : "document");
 
 export const validateFile = (file: File): string | null => {
   const kind = detectKind(file);
   if (kind === "photo") {
-    if (!PHOTO_TYPES.includes(file.type)) return "Формат не поддерживается. Нужен JPG, PNG или WEBP.";
     if (file.size > PHOTO_LIMIT) return "Фото больше 5 МБ. Сожмите изображение и повторите.";
   } else {
-    if (!DOC_TYPES.includes(file.type)) return "Формат не поддерживается. Нужен PDF, DOC или XLS.";
+    if (!requestDocumentAccept.split(",").includes("." + file.name.split(".").pop()?.toLowerCase())) return "Выберите PDF, изображение, текстовый документ или таблицу.";
     if (file.size > DOC_LIMIT) return "Документ больше 10 МБ. Уменьшите файл и повторите.";
   }
   return null;
@@ -163,8 +155,14 @@ export const PanelDocuments = ({
     let cancelled = false;
     const load = async () => {
       const next: Record<string, { size?: number; created_at?: string }> = {};
-      for (const bucket of ["request-photos", "request-documents"]) {
-        const { data } = await supabase.storage.from(bucket).list(requestNumber, { limit: 100 });
+      const results = await Promise.all(
+        ["request-photos", "request-documents"].flatMap(bucket =>
+          [...new Set([requestNumber, requestId])].filter(Boolean).map(folder =>
+            supabase.storage.from(bucket).list(folder, { limit: 100 }),
+          ),
+        ),
+      );
+      for (const { data } of results) {
         (data || []).forEach((f) => {
           next[f.name] = { size: (f.metadata as any)?.size, created_at: f.created_at ?? undefined };
         });
@@ -175,7 +173,7 @@ export const PanelDocuments = ({
     return () => {
       cancelled = true;
     };
-  }, [requestNumber, photoUrls.length, documentUrls.length]);
+  }, [requestId, requestNumber, photoUrls.length, documentUrls.length]);
 
   const remove = async () => {
     if (!pendingDelete) return;
@@ -266,7 +264,7 @@ export const PanelDocuments = ({
       <input
         ref={photoInput}
         type="file"
-        accept={PHOTO_TYPES.join(",")}
+        accept={requestImageAccept}
         multiple
         hidden
         onChange={(e) => {
@@ -277,7 +275,7 @@ export const PanelDocuments = ({
       <input
         ref={docInput}
         type="file"
-        accept={DOC_TYPES.join(",")}
+        accept={requestDocumentAccept}
         multiple
         hidden
         onChange={(e) => {
