@@ -1,3 +1,5 @@
+import { RequestOffersSection } from "./create-request/RequestOffersSection";
+import { isOfferStatus, offerRecords, uploadOfferFiles, type RequestOffer } from "@/lib/requestOffers";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { reportError } from "@/lib/errorReporter";
 import { interceptRequestStatus, openRequestLogistics, requiresLogistics, type RequestWorkflowPatch } from "@/lib/requestDeliveryReceipt";
@@ -168,6 +170,8 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
   const [showCloseConfirmDialog, setShowCloseConfirmDialog] = useState(false);
   const [showConflictDialog, setShowConflictDialog] = useState(false);
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [recognizingOffers, setRecognizingOffers] = useState(false);
+  const [offers, setOffers] = useState<RequestOffer[]>([]);
   const [documentFiles, setDocumentFiles] = useState<File[]>([]);
   const [requestItems, setRequestItems] = useState<RequestItem[]>([]);
   const [existingPhotoUrls, setExistingPhotoUrls] = useState<string[]>([]);
@@ -313,7 +317,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
   const workflowSchema = useMemo(() => requestSchema.superRefine((values, context) => {
     const requireAvailability = values.status?.trim() !== "Новая заявка";
     validateAccountingInvoice(values, context, request?.status);
-    validateRequiredZrsFields(values, context, hasInvoiceFile, requireAvailability, requireJustification);
+    validateRequiredZrsFields(values, context, hasInvoiceFile, requireAvailability && !isOfferStatus(values.status), requireJustification, !isOfferStatus(values.status));
   }), [hasInvoiceFile, requireJustification, request?.status]);
   const form = useForm<RequestFormData>({
     resolver: zodResolver(workflowSchema),
@@ -479,6 +483,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
       
       setExistingPhotoUrls(getRequestFileUrls(request, "photo"));
       setExistingDocumentUrls(getRequestFileUrls(request, "document"));
+      setOffers(Array.isArray(request.commercial_offers) ? request.commercial_offers as unknown as RequestOffer[] : []);
       setPhotoFiles([]);
       setDocumentFiles([]);
       setServerUpdatedAt(request.updated_at || null);
@@ -781,7 +786,9 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
       const finalPhotoUrls = [...existingPhotoUrls, ...newPhotoUrls];
       const finalDocumentUrls = [...existingDocumentUrls, ...newDocumentUrls];
 
+      const uploadedOffers = await uploadOfferFiles(request.id, offers);
       const requestData = {
+        ...(offers.length || Array.isArray(request.commercial_offers) && request.commercial_offers.length ? { commercial_offers: offerRecords(uploadedOffers) } : {}),
         request_date: data.request_date,
         description: data.description ? data.description.charAt(0).toUpperCase() + data.description.slice(1) : data.description,
         applicant_justification: data.justification_not_required ? "" : data.applicant_justification.trim(),
@@ -1162,7 +1169,10 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
               />
             </div>
           </section>
-          <FinanceSection
+          {isOfferStatus(form.watch("status")) ? (
+          <RequestOffersSection offers={offers} onChange={setOffers} onBusyChange={setRecognizingOffers} disabled={isViewer || isSubmitting} />
+        ) : (
+        <FinanceSection
             availabilityRequired={form.watch("status")?.trim() !== "Новая заявка"}
             defaultOpen
             form={form}
@@ -1179,6 +1189,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
               if (invoiceUrl) setExistingDocumentUrls((current) => current.filter((item) => item !== invoiceUrl));
             }}
           />
+        )}
           <RequestItemsSection
             items={requestItems}
             onItemsChange={setRequestItems}
@@ -1278,7 +1289,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
           {isViewer ? "Закрыть" : "Отмена"}
         </Button>
         {canEdit && (
-          <Button type="submit" form={formId} disabled={isSubmitting || isDeleting} className="gap-2">
+          <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting || isDeleting} className="gap-2">
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
             {!isMobile && <Save className="h-4 w-4" />}
             {isSubmitting ? "Сохраняем…" : "Сохранить изменения"}

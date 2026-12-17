@@ -1,3 +1,5 @@
+import { RequestOffersSection } from "./create-request/RequestOffersSection";
+import { isOfferStatus, offerRecords, uploadOfferFiles, type RequestOffer } from "@/lib/requestOffers";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
@@ -207,6 +209,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
     form.reset();
     setPhotoFiles([]);
     setDocumentFiles([]);
+    setOffers([]);
     setRequestItems([]);
     
     if (onOpenChange) {
@@ -223,6 +226,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [recognizingOffers, setRecognizingOffers] = useState(false);
+  const [offers, setOffers] = useState<RequestOffer[]>([]);
   const [documentFiles, setDocumentFiles] = useState<File[]>([]);
   const [requestItems, setRequestItems] = useState<RequestItem[]>([]);
   const { toast } = useToast();
@@ -349,7 +354,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
   const hasInvoiceFile = documentFiles.length > 0;
   const workflowSchema = requestSchema.superRefine((values, context) => {
     validateAccountingInvoice(values, context);
-    validateRequiredZrsFields(values, context, hasInvoiceFile, false);
+    validateRequiredZrsFields(values, context, hasInvoiceFile, false, true, !isOfferStatus(values.status));
   });
   const form = useForm<RequestFormData>({
     resolver: zodResolver(workflowSchema),
@@ -475,6 +480,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         data.applicant.toLowerCase().includes(profile.full_name.toLowerCase());
       
       const requestData = {
+        ...(offers.length ? { commercial_offers: offerRecords(offers) } : {}),
         request_number: requestNumber,
         request_date: data.request_date,
         description: data.description ? data.description.charAt(0).toUpperCase() + data.description.slice(1) : data.description,
@@ -553,6 +559,17 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
           document_urls: documentUrls,
         }).eq("id", newRequest.id).eq("organization_id", currentOrgId).select("id").single();
         attachmentsFailed ||= Boolean(attachmentError);
+      }
+
+      if (offers.some(offer => offer.file)) {
+        try {
+          const uploadedOffers = await uploadOfferFiles(newRequest.id, offers);
+          const { error: offerError } = await supabase.from("requests")
+            .update({ commercial_offers: offerRecords(uploadedOffers) }).eq("id", newRequest.id);
+          attachmentsFailed ||= Boolean(offerError);
+        } catch {
+          attachmentsFailed = true;
+        }
       }
 
       toast(attachmentsFailed ? {
@@ -667,6 +684,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       form.reset();
       setPhotoFiles([]);
       setDocumentFiles([]);
+      setOffers([]);
       setRequestItems([]);
       clearDraft();
       
@@ -745,6 +763,9 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
 
         {/* 4. Счёт и оплата */}
         </section>
+        {isOfferStatus(form.watch("status")) ? (
+          <RequestOffersSection offers={offers} onChange={setOffers} onBusyChange={setRecognizingOffers} disabled={isSubmitting} />
+        ) : (
         <FinanceSection
           availabilityRequired={false}
           form={form}
@@ -755,6 +776,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
           onItemsChange={setRequestItems}
           onInvoiceSelected={addDocumentFile}
         />
+        )}
 
         {/* 5. Позиции заполняются вручную или существующим OCR счёта */}
         <RequestItemsSection
@@ -831,7 +853,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       >
         Отмена
       </Button>
-      <Button type="submit" form={formId} disabled={isSubmitting}>
+      <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать заявку
       </Button>
@@ -850,7 +872,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       >
         Отмена
       </Button>
-      <Button type="submit" form={formId} disabled={isSubmitting} className="w-full">
+      <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} className="w-full">
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать
       </Button>

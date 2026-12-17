@@ -1,3 +1,4 @@
+import type { Json } from "@/integrations/supabase/types";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -34,6 +35,7 @@ export interface Request {
   document_url: string | null;
   photo_urls: string[] | null;
   document_urls: string[] | null;
+  commercial_offers?: Json;
   organization_id: string | null;
   created_at: string;
   updated_at: string;
@@ -51,7 +53,7 @@ const REQUEST_LIST_SELECT = [
   "amount", "amount_2", "amount_3", "payment_percentage", "payment_percent",
   "payment_status", "payment_date", "shipment_date", "delivery_date",
   "planned_delivery_date", "actual_arrival_date", "transport_company", "waybill_number",
-  "comments", "photo_url", "document_url", "photo_urls", "document_urls",
+  "comments", "photo_url", "document_url", "photo_urls", "document_urls", "commercial_offers",
   "organization_id", "created_at", "updated_at", "archived", "received_by",
   "equipment_id", "parent_request_id", "is_project", "product_id", "warehouse_id",
   "quantity", "unit", "operation_type", "reserve_on_warehouse",

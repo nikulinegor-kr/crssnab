@@ -36,7 +36,7 @@ export function hasAddedInvoice(values: RequestValidationValues, hasFile: boolea
     || (values.amount ?? 0) > 0 || (values.amount_2 ?? 0) > 0 || (values.amount_3 ?? 0) > 0;
 }
 
-export function validateRequiredZrsFields(values: RequestValidationValues, ctx: RefinementCtx, hasFile: boolean, requireAvailability = true, requireJustification = true) {
+export function validateRequiredZrsFields(values: RequestValidationValues, ctx: RefinementCtx, hasFile: boolean, requireAvailability = true, requireJustification = true, validateInvoice = true) {
   const required = [
     ["applicant_justification", requireJustification && !values.justification_not_required && !values.applicant_justification?.trim(), "Укажите обоснование заявки"],
     ["executor", !values.executor?.trim(), "Укажите исполнителя"],
@@ -45,7 +45,7 @@ export function validateRequiredZrsFields(values: RequestValidationValues, ctx: 
   for (const [field, missing, message] of required) {
     if (missing) ctx.addIssue({ code: "custom", path: [field], message });
   }
-  if (hasAddedInvoice(values, hasFile)) {
+  if (validateInvoice && hasAddedInvoice(values, hasFile)) {
     if (!values.contractor?.trim()) ctx.addIssue({ code: "custom", path: ["contractor"], message: "Укажите контрагента" });
     if (values.estimated_delivery_days == null) ctx.addIssue({ code: "custom", path: ["estimated_delivery_days"], message: "Укажите срок доставки в днях" });
     if (values.payment_percentage == null) ctx.addIssue({ code: "custom", path: ["payment_percentage"], message: "Укажите процент предоплаты" });
