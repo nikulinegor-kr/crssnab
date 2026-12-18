@@ -3856,7 +3856,6 @@ export type Database = {
           delivery_date: string | null
           description: string
           document_url: string | null
-          commercial_offers: Json
           document_urls: string[] | null
           equipment_id: string | null
           estimated_delivery_days: number | null
@@ -3931,7 +3930,6 @@ export type Database = {
           delivery_date?: string | null
           description: string
           document_url?: string | null
-          commercial_offers?: Json
           document_urls?: string[] | null
           equipment_id?: string | null
           estimated_delivery_days?: number | null
@@ -3995,7 +3993,6 @@ export type Database = {
           delivery_date?: string | null
           description?: string
           document_url?: string | null
-          commercial_offers?: Json
           document_urls?: string[] | null
           equipment_id?: string | null
           estimated_delivery_days?: number | null
