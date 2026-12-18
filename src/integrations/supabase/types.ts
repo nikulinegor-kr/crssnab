@@ -3850,6 +3850,7 @@ export type Database = {
           awaiting_comment_from: string | null
           client_id: string | null
           comments: string | null
+          commercial_offers: NonNullable<Json>
           contractor: string | null
           created_at: string | null
           created_by: string | null
@@ -3924,6 +3925,7 @@ export type Database = {
           awaiting_comment_from?: string | null
           client_id?: string | null
           comments?: string | null
+          commercial_offers?: NonNullable<Json>
           contractor?: string | null
           created_at?: string | null
           created_by?: string | null
@@ -3987,6 +3989,7 @@ export type Database = {
           awaiting_comment_from?: string | null
           client_id?: string | null
           comments?: string | null
+          commercial_offers?: NonNullable<Json>
           contractor?: string | null
           created_at?: string | null
           created_by?: string | null

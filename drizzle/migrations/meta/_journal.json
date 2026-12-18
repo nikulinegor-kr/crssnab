@@ -351,6 +351,13 @@
       "when": 1797052047957,
       "tag": "0049_require_accounting_invoice_details",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797557567360,
+      "tag": "0050_request_offers",
+      "breakpoints": true
     }
   ]
 }
