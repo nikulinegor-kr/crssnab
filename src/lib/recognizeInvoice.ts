@@ -11,7 +11,7 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "all") {
+export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "all", prepareForZrs = false) {
   const extension = file.name.split(".").pop()?.toLowerCase() || "";
   const isSpreadsheet = ["xlsx", "xls", "csv", "ods"].includes(extension);
   let body: Record<string, unknown>;
@@ -22,13 +22,14 @@ export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "
     const textContent = workbook.SheetNames.map((name) =>
       `# Sheet: ${name}\n${XLSX.utils.sheet_to_csv(workbook.Sheets[name])}`
     ).join("\n\n");
-    body = { textContent, fileName: file.name, mode };
+    body = { textContent, fileName: file.name, mode, prepareForZrs };
   } else {
     body = {
       file: await fileToBase64(file),
       fileName: file.name,
       fileType: file.type,
       mode,
+      prepareForZrs,
     };
   }
 
@@ -37,7 +38,7 @@ export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "
   if (data?.error) throw new Error(data.error);
   let preparedFile: File | null = null;
   let preparationMessage = "";
-  if (extension === "pdf" || file.type === "application/pdf") {
+  if (prepareForZrs && (extension === "pdf" || file.type === "application/pdf")) {
     try {
       const { prepareInvoiceInBrowser } = await import("./invoicePdfBrowser");
       const prepared = await prepareInvoiceInBrowser(file, data.preparation, Array.isArray(data.items) ? data.items : []);

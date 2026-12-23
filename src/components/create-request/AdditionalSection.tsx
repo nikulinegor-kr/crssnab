@@ -116,7 +116,7 @@ export const AdditionalSection = ({
       let prepared = sourcePdf;
       let bytes = new Uint8Array(await prepared.arrayBuffer());
       if (!await readPreparedInvoice(bytes)) {
-        const result = await recognizeInvoiceFile(sourcePdf, "all");
+        const result = await recognizeInvoiceFile(sourcePdf, "all", true);
         if (!result.preparedFile) throw new Error(result.preparationMessage || "Не удалось подготовить счёт для ЗРС");
         prepared = result.preparedFile;
         bytes = new Uint8Array(await prepared.arrayBuffer());
