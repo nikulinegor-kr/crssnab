@@ -42,6 +42,7 @@ export const InlineEditCell = ({
   const [editValue, setEditValue] = useState(norm(value));
   const [isSaving, setIsSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const paymentSavingRef = useRef(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -228,6 +229,7 @@ export const InlineEditCell = ({
   if (field === "payment_percentage" || field === "payment_percent") {
     const dbField = field === "payment_percent" ? "payment_percent" : "payment_percentage";
     const handlePaymentSave = async () => {
+      if (paymentSavingRef.current) return;
       const numValue = parseInt(String(editValue).replace("%", ""), 10);
       const finalValue = isNaN(numValue) ? 0 : Math.min(100, Math.max(0, numValue));
       
@@ -236,6 +238,7 @@ export const InlineEditCell = ({
         return;
       }
 
+      paymentSavingRef.current = true;
       setIsSaving(true);
       try {
         const updateData: Record<string, any> = { [dbField]: finalValue };
@@ -264,6 +267,7 @@ export const InlineEditCell = ({
           variant: "destructive",
         });
       } finally {
+        paymentSavingRef.current = false;
         setIsSaving(false);
       }
     };
@@ -275,6 +279,7 @@ export const InlineEditCell = ({
           type="number"
           min="0"
           max="100"
+          aria-label={field === "payment_percentage" ? "Предоплата, %" : "Факт оплаты, %"}
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={(e) => {

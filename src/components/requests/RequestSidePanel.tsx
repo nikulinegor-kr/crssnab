@@ -48,6 +48,7 @@ import { ClaudeRequestAssistant } from "./ClaudeRequestAssistant";
 import { RequestQrWorkflow } from "@/components/warehouse-qr/RequestQrWorkflow";
 import { RequestQrButton } from '@/components/warehouse-qr/RequestQrButton';
 import { RequestInlineField } from "./RequestInlineField";
+import { parseManualPaymentPercent } from "@/lib/manualPaymentPercent";
 import { RequestRoute } from "./RequestRoute";
 import { getRequestObjectLabel } from "@/lib/requestCard";
 import { getRequestFileUrls } from "@/lib/requestDocuments";
@@ -898,6 +899,22 @@ export const RequestSidePanel = ({
             </div>
             {/* Оплата — отдельной строкой под блоком сумм */}
             <div className="request-view-payment">
+              <RequestInlineField
+                label="Предоплата по счёту, %"
+                type="number"
+                value={request?.payment_percentage ?? 0}
+                display={<span className="font-numeric">{request?.payment_percentage ?? 0} %</span>}
+                readOnly={readOnly}
+                onEditingChange={(editing) => setActiveEditor(editing ? "prepayment" : null)}
+                onSave={(value) => {
+                  const percent = parseManualPaymentPercent(value);
+                  if (percent === null) {
+                    toast({ title: "Укажите целый процент от 0 до 100", variant: "destructive" });
+                    throw new Error("Invalid prepayment percentage");
+                  }
+                  return saveField("payment_percentage", percent);
+                }}
+              />
               <RequestInlineField
                 label="Факт оплаты, %"
                 type="number"

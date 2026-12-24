@@ -12,4 +12,10 @@ describe("manual payment percentage", () => {
       expect(parseManualPaymentPercent(value)).toBeNull();
     }
   });
+  test("accepts manual prepayment independently of actual payment", () => {
+    expect(parseManualPaymentPercent("35")).toBe(35);
+    expect(parseManualPaymentPercent("75")).toBe(75);
+    expect(parseManualPaymentPercent("0")).toBe(0);
+    expect(parseManualPaymentPercent("100")).toBe(100);
+  });
 });

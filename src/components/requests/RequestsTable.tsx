@@ -1133,6 +1133,7 @@ export const RequestsTable = ({
                       <InlineEditCell
                         requestId={request.id}
                         field="payment_percentage"
+                        editOnClick
                         value={request.payment_percentage ?? 0}
                         displayValue={
                           <span className="text-muted-foreground">{request.payment_percentage ?? 0}%</span>
