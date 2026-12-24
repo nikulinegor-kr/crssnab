@@ -90,13 +90,14 @@ const createQueryClient = () => new QueryClient({
     queries: {
       staleTime: 1000 * 60 * 5, // 5 minutes
       gcTime: 1000 * 60 * 30, // 30 minutes
-      retry: 3,
+      // A single retry limits load amplification while the database is degraded.
+      retry: 1,
       retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 15000),
       refetchOnWindowFocus: false,
     },
     mutations: {
-      retry: 2,
-      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 10000),
+      // Writes are unsafe to replay after a timeout: the first attempt may have committed.
+      retry: false,
     },
   },
 });
