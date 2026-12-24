@@ -579,23 +579,25 @@ export const FinanceSection = ({
                   <FormItem>
                     <FormLabel className="text-xs">Предоплата по счёту, %{invoiceRequired && " *"}</FormLabel>
                     <div className="flex flex-wrap items-center gap-1">
-                      <Select
-                        value={field.value != null ? String(field.value) : ""}
-                        onValueChange={(v) => field.onChange(v === "" ? null : parseInt(v, 10))}
-                        disabled={disabled}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="h-9 w-auto min-w-20">
-                            <SelectValue placeholder="—" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="0">0%</SelectItem>
-                          <SelectItem value="30">30%</SelectItem>
-                          <SelectItem value="50">50%</SelectItem>
-                          <SelectItem value="100">100%</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <FormControl>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="1"
+                          inputMode="numeric"
+                          placeholder="—"
+                          className="h-9 w-20 select-all text-sm"
+                          disabled={disabled}
+                          value={field.value ?? ""}
+                          onBlur={field.onBlur}
+                          ref={field.ref}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            field.onChange(value === "" ? null : Math.min(100, Math.max(0, parseInt(value, 10) || 0)));
+                          }}
+                        />
+                      </FormControl>
                       <NumberPresets label="Предоплата по счёту" values={[30, 50, 100]} value={field.value} suffix="%" disabled={disabled} onChange={field.onChange} />
                     </div>
                     <FormMessage />

@@ -10,6 +10,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { parseManualPaymentPercent } from "@/lib/manualPaymentPercent";
 
 interface Props {
   requestId: string;
@@ -49,16 +52,17 @@ function resolveStatus(pct: number) {
 export const InlinePaymentStatusCell = ({ requestId, paymentPercent }: Props) => {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [manualPercent, setManualPercent] = useState(String(paymentPercent));
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const currentStatus = resolveStatus(paymentPercent);
 
-  const handleSelect = async (option: (typeof STATUS_OPTIONS)[number]) => {
+  const handleSelect = async (option: (typeof STATUS_OPTIONS)[number], customPercent?: number) => {
     setSaving(true);
     try {
-      let newPercent = option.targetPercent;
-      if (option.value === "partial") {
+      let newPercent = customPercent ?? option.targetPercent;
+      if (customPercent === undefined && option.value === "partial") {
         if (paymentPercent > 1 && paymentPercent < 100) {
           newPercent = paymentPercent;
         } else {
@@ -109,7 +113,10 @@ export const InlinePaymentStatusCell = ({ requestId, paymentPercent }: Props) =>
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => {
+      if (next) setManualPercent(String(paymentPercent));
+      setOpen(next);
+    }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -170,6 +177,34 @@ export const InlinePaymentStatusCell = ({ requestId, paymentPercent }: Props) =>
             </button>
           ))}
         </div>
+        <form
+          className="mt-3 border-t pt-3 space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const percent = parseManualPaymentPercent(manualPercent);
+            if (percent === null || saving) return;
+            const option = percent === 0 ? STATUS_OPTIONS[0] : percent === 100 ? STATUS_OPTIONS[2] : STATUS_OPTIONS[1];
+            void handleSelect(option, percent);
+          }}
+        >
+          <label className="block text-xs">
+            Свой процент оплаты
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              inputMode="numeric"
+              className="mt-1 h-9"
+              value={manualPercent}
+              onChange={(event) => setManualPercent(event.target.value)}
+              disabled={saving}
+            />
+          </label>
+          <Button type="submit" className="w-full" size="sm" disabled={saving || parseManualPaymentPercent(manualPercent) === null}>
+            {saving ? "Сохранение…" : "Сохранить процент"}
+          </Button>
+        </form>
       </PopoverContent>
     </Popover>
   );
