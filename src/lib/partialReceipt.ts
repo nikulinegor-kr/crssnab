@@ -23,6 +23,11 @@ export function fallbackExpected(lines: ReceivedLine[]): number | null {
 
 export function remaining(expected: number | '', done: number) { return Math.max(0, n(expected) - done); }
 
+/** Fill the current receipt with all remaining goods as accepted. */
+export function acceptAllRemaining(lines: DraftLine[]): DraftLine[] {
+  return lines.map(line => ({ ...line, accepted: remaining(line.expected, line.done), defect: '' }));
+}
+
 export function lineErrors(l: DraftLine): string[] {
   const e: string[] = [];
   if (l.id === null && n(l.expected) <= 0) e.push('Подтвердите ожидаемое количество');

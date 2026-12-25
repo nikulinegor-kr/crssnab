@@ -15,7 +15,7 @@ import { TaskLookupSelect } from '@/components/tasks/TaskLookupSelect';
 import { loadReceiptLabels, warehouseRows } from '@/lib/simpleWarehouse';
 import { LabelExporter } from './LabelExporter';
 import { RECEIPT_UNITS } from '@/lib/receiptDraft';
-import { canReceiveStatus, canSubmit, fallbackExpected, hasDiscrepancy, lineErrors, payload, receivedByItem, remaining, type DraftLine } from '@/lib/partialReceipt';
+import { acceptAllRemaining, canReceiveStatus, canSubmit, fallbackExpected, hasDiscrepancy, lineErrors, payload, receivedByItem, remaining, type DraftLine } from '@/lib/partialReceipt';
 
 type RequestInfo = { id: string; status: string; organization_id: string | null; request_number: string; description?: string | null; shipment_date?: string | null; actual_arrival_date?: string | null };
 type Legacy = { document_id: string; warehouse_id: string; receiver_name: string; received_at: string };
@@ -157,6 +157,9 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
           <Label>Склад</Label><TaskLookupSelect label="Выберите склад" value={warehouse} onChange={setWarehouse} options={activeWarehouses.map(w => ({ id: w.id, name: whLabel(w) }))} />
           <Label>Кто принял</Label><TaskLookupSelect label="Сотрудник" value={receiver} onChange={setReceiver} options={(details?.members ?? []).map(m => ({ id: m.user_id, name: m.name }))} />
           <p className="text-sm text-muted-foreground">Дата: {format(new Date(), 'dd.MM.yyyy')}</p>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy || uploading || !lines.some(l => remaining(l.expected, l.done) > 0)} onClick={() => { setLines(acceptAllRemaining); setConfirmed(false); }}>
+            <PackageCheck className="mr-2 h-4 w-4" />Принять всё
+          </Button>
           {lines.map((l, i) => { const left = remaining(l.expected, l.done); const errs = (Number(l.accepted) || Number(l.defect)) ? lineErrors(l) : []; return <div key={l.id ?? 'request'} className="border-b pb-3 space-y-2">
             <p className="font-medium break-words">{l.name || 'Укажите название заявки'}</p>
             {l.id === null && fbExpected == null ? <div className="flex items-center gap-2"><Label htmlFor="fb-exp" className="text-xs">Ожидается всего *</Label><Input id="fb-exp" inputMode="decimal" className="w-28 min-h-11 font-numeric" value={l.expected} onChange={e => update(i, { expected: num(e.target.value) })} /></div>

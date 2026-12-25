@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test';
-import { canSubmit, fallbackExpected, hasDiscrepancy, lineErrors, payload, receivedByItem, remaining, type DraftLine } from '../src/lib/partialReceipt';
+import { acceptAllRemaining, canSubmit, fallbackExpected, hasDiscrepancy, lineErrors, payload, receivedByItem, remaining, type DraftLine } from '../src/lib/partialReceipt';
 
 const line = (p: Partial<DraftLine>): DraftLine => ({ id: 'i1', name: 'Фильтр', expected: 10, done: 0, accepted: '', defect: '', note: '', unit: 'шт', photos: [], ...p });
+
+test('accept all fills only remaining quantities without defects', () => {
+  const result = acceptAllRemaining([line({ done: 8, defect: 1 }), line({ id: 'i2', expected: 3 }), line({ id: 'i3', done: 10 })]);
+  expect(result.map(l => l.accepted)).toEqual([2, 3, 0]);
+  expect(result.every(l => !l.defect)).toBe(true);
+  expect(canSubmit(result, false)).toBe(true);
+});
 
 test('8 of 10 is a discrepancy that must be confirmed; then 2 more completes', () => {
   const first = [line({ accepted: 8 })];
