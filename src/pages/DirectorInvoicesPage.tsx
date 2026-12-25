@@ -53,7 +53,7 @@ async function readInvoiceZrs(pdf: PDFDocumentProxy): Promise<Array<[string, str
   const heading = /ЗРС\s*[·.]\s*Сводка заявки/i.exec(text);
   if (!heading) return [];
   const section = text.slice(heading.index + heading[0].length);
-  const labels = /(?:^|\n)\s*(Дата заявки|Объект|Заявка|Заявитель|Обоснование заявителя|Приоритет|Наличие|Срок доставки|Оплата|Исполнил):\s*/g;
+  const labels = /(?:^|\n)\s*(Дата заявки|Объект|Заявка|Комментарий|Заявитель|Обоснование заявителя|Приоритет|Наличие|Срок доставки|Оплата|Исполнил):\s*/g;
   const matches = [...section.matchAll(labels)];
   return matches.map((match, index) => [
     match[1], section.slice(match.index! + match[0].length, matches[index + 1]?.index).trim(),
@@ -300,7 +300,7 @@ export default function DirectorInvoicesPage() {
                 </div>
                 <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 xl:grid-cols-3">
                   {(invoiceZrs.data?.length ? invoiceZrs.data : buildRequestZrsFields(current, current.request_objects?.name)).map(([label, value]) => (
-                    <div key={label} className={label === "Заявка" || label === "Обоснование заявителя" ? "col-span-full min-w-0" : "min-w-0"}>
+                    <div key={label} className={label === "Заявка" || label === "Комментарий" || label === "Обоснование заявителя" ? "col-span-full min-w-0" : "min-w-0"}>
                       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
                       <dd className="mt-1 whitespace-pre-wrap break-words text-sm font-medium">{value === "-" ? "—" : value}</dd>
                     </div>

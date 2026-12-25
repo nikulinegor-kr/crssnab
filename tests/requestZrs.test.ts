@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { buildRequestZrsLines } from "../src/lib/requestZrs";
+import { buildRequestZrsFields, buildRequestZrsLines } from "../src/lib/requestZrs";
 
 describe("request ZRS text", () => {
   it("includes delivery days and order duration while preserving the request fields", () => {
@@ -26,5 +26,26 @@ describe("request ZRS text", () => {
       "Оплата: 50%",
       "Исполнил: Анна Смирнова",
     ]);
+  });
+
+  it("adds a filled request comment without losing line breaks", () => {
+    const values = {
+      description: "Закупка кабеля",
+      comments: "Согласовать марку.\nДоставить на объект.",
+    };
+
+    expect(buildRequestZrsFields(values)).toContainEqual([
+      "Комментарий",
+      "Согласовать марку.\nДоставить на объект.",
+    ]);
+    expect(buildRequestZrsLines(values)).toContain(
+      "Комментарий: Согласовать марку.\nДоставить на объект.",
+    );
+  });
+
+  it("omits an empty or whitespace-only request comment", () => {
+    for (const comments of [null, "", "   \n  "]) {
+      expect(buildRequestZrsFields({ comments }).some(([label]) => label === "Комментарий")).toBe(false);
+    }
   });
 });

@@ -1,6 +1,7 @@
 export interface RequestZrsValues {
   request_date?: string | null;
   description?: string | null;
+  comments?: string | null;
   applicant_justification?: string | null;
   justification_not_required?: boolean;
   applicant?: string | null;
@@ -26,6 +27,8 @@ export function buildRequestZrsFields(values: RequestZrsValues, objectName?: str
     ["Дата заявки", requestDate],
     ["Объект", objectName || "-"],
     ["Заявка", values.description || "-"],
+    ...(values.comments?.trim()
+      ? [["Комментарий", values.comments.trim()] satisfies [string, string]] : []),
     ["Заявитель", values.applicant || "-"],
     ...(!values.justification_not_required && values.applicant_justification?.trim()
       ? [["Обоснование заявителя", values.applicant_justification.trim()] satisfies [string, string]] : []),
