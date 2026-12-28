@@ -1,3 +1,4 @@
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
 import { authorizeMaterialStatement, downloadMaterialPdf, materialErrorResponse, MaterialAccessError } from "../_shared/materialStatementAccess.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 
@@ -190,7 +191,10 @@ Deno.serve(async (req) => {
 Если не можешь определить раздел, поставь section_name: null.
 Не добавляй текст кроме JSON.`;
 
-            const aiResponse = await fetch(
+            const aiResponse = await documentAiResponse({
+              organizationId, userId, domain: "materials", prompt,
+              dataUrl: `data:application/pdf;base64,${pdfBase64}`, maxOutput: 500,
+            }, () => fetch(
               "https://ai.gateway.lovable.dev/v1/chat/completions",
               {
                 method: "POST",
@@ -217,7 +221,7 @@ Deno.serve(async (req) => {
                   max_tokens: 500,
                 }),
               }
-            );
+            ));
 
             if (aiResponse.ok) {
               const aiData = await aiResponse.json();

@@ -96,3 +96,49 @@ test("domain denial stops before reserving or contacting a provider", async () =
     .rejects.toMatchObject({ status: 403 });
   expect(calls).toEqual(["intelligence_domain_allowed"]);
 });
+
+test("document gateway rejects remote URLs and missing context ceilings before provider", async () => {
+  const { intelligenceDocument } = await import("../supabase/functions/_shared/intelligenceGateway");
+  const f = fixture();
+  const common = { ...f.input, ledger: { rpc: async () => ({ data: true, error: null }) },
+    domain: "finance" as const, inputTokenCeiling: 0, prompt: "Счёт" };
+  await expect(intelligenceDocument({ ...common, dataUrl: "https://example.com/invoice.pdf" }))
+    .rejects.toMatchObject({ status: 400 });
+  await expect(intelligenceDocument({ ...common, dataUrl: "data:application/pdf;base64,YWJj" }))
+    .rejects.toMatchObject({ status: 503 });
+  expect(f.providerCalls()).toBe(0);
+});
+
+test("document gateway reserves context and forwards validated PDF only to Lovable", async () => {
+  const { intelligenceDocument } = await import("../supabase/functions/_shared/intelligenceGateway");
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const ledger = { rpc: async (name: string, args: Record<string, unknown>) => {
+    calls.push({ name, args });
+    return { error: null, data: name === "intelligence_domain_allowed" ? true :
+      name === "reserve_intelligence_usage" ? [{ reservation_id: "r", provider: "lovable", model: "google/test", max_output_tokens: 800 }] : null };
+  } };
+  const fetcher = (async (url: any, init: any) => {
+    expect(url).toBe("https://ai.gateway.lovable.dev/v1/chat/completions");
+    const body = JSON.parse(init.body);
+    expect(body.max_tokens).toBe(500);
+    expect(body.messages[0].content[1].image_url.url).toBe("data:application/pdf;base64,YWJj");
+    return Response.json({ choices: [{ finish_reason: "length", message: { content: "[]" } }], usage: { prompt_tokens: 100, completion_tokens: 50 } });
+  }) as typeof fetch;
+  const result = await intelligenceDocument({ ledger, organizationId: "org", userId: "user", profile: "complex",
+    domain: "finance", prompt: "Счёт", dataUrl: "data:application/pdf;base64,YWJj", inputTokenCeiling: 1000000,
+    maxOutput: 500, providers: { lovable: { key: "test", models: ["google/test"] } }, fetcher });
+  expect(result.stop_reason).toBe("length");
+  expect(calls.map(c => c.name)).toEqual(["intelligence_domain_allowed", "reserve_intelligence_usage", "settle_intelligence_usage"]);
+  expect(calls[1].args.p_input).toBeGreaterThan(1000000);
+  expect(calls[2].args).toMatchObject({ p_input: 100, p_output: 50 });
+});
+
+test("document gateway fails closed for unsupported providers", async () => {
+  const { intelligenceDocument } = await import("../supabase/functions/_shared/intelligenceGateway");
+  const f = fixture();
+  const ledger = { rpc: async (name: string) => ({ error: null, data: name === "intelligence_domain_allowed" ? true :
+    name === "reserve_intelligence_usage" ? [{ reservation_id: "r", provider: "anthropic", model: "approved" }] : null }) };
+  await expect(intelligenceDocument({ ...f.input, ledger, domain: "finance", prompt: "Счёт",
+    dataUrl: "data:application/pdf;base64,YWJj", inputTokenCeiling: 1000000 })).rejects.toMatchObject({ status: 503 });
+  expect(f.providerCalls()).toBe(0);
+});

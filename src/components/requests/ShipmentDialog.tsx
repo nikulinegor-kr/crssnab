@@ -86,7 +86,7 @@ export function ShipmentDialog({ open, onOpenChange, requestId, organizationId, 
         reader.readAsDataURL(file);
       });
       const { data, error } = await supabase.functions.invoke("recognize-shipment", {
-        body: { file: dataUrl, fileType: file.type },
+        body: { file: dataUrl, fileType: file.type, organizationId },
       });
       if (error) throw error;
       if (data?.transport_company) setTransportCompany(data.transport_company);

@@ -1,3 +1,4 @@
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
 import { invoiceInput } from "../_shared/invoiceInput.ts";
@@ -111,7 +112,11 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
 
     console.log("Sending request to AI gateway, mimeType:", mimeType, "isPdf:", isPdf, "mode:", mode || "items", "all:", isAllMode);
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const response = await documentAiResponse({
+      organizationId: body.organizationId, userId, domain: "finance",
+      prompt: systemPrompt + "\n" + userPrompt + (textContent ? "\n---\n" + textContent + "\n---" : ""),
+      dataUrl: textContent ? undefined : file, maxOutput: 16000,
+    }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       signal: AbortSignal.timeout(60000),
       headers: {
@@ -124,7 +129,7 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
         temperature: 0,
         max_tokens: 24000,
       }),
-    });
+    }));
 
     if (!response.ok) {
       console.error("AI API error:", response.status);
@@ -132,6 +137,8 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
     }
 
     const result = await response.json();
+    if (result.choices?.[0]?.finish_reason === "length")
+      throw new MaterialAccessError(422, "Ответ AI обрезан. Разделите документ на части.");
     const content = result.choices?.[0]?.message?.content || "";
 
     let parsed;
@@ -140,7 +147,7 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
       parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : isFinanceMode ? {} : { items: [] };
       if (isAllMode && parsed && !Array.isArray(parsed.items)) parsed.items = [];
     } catch {
-      parsed = isFinanceMode ? {} : { items: [] };
+      throw new MaterialAccessError(422, "Не удалось разобрать ответ AI. Повторите распознавание.");
     }
 
     return new Response(JSON.stringify(parsed), {

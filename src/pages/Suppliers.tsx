@@ -327,7 +327,7 @@ export default function Suppliers() {
       });
 
       const { data, error } = await supabase.functions.invoke("extract-supplier", {
-        body: { file: base64, fileName: file.name, fileType: file.type },
+        body: { file: base64, fileName: file.name, fileType: file.type, organizationId: currentOrgId },
       });
 
       if (error) throw error;

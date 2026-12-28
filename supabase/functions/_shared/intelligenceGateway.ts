@@ -18,8 +18,23 @@ type GatewayOptions = {
   domain?: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
 };
 
-// Text/tool messages only. Binary input needs its own accounting before it can use this gateway.
+// Binary input is accepted only through the dedicated, validated document entry point.
 export async function intelligenceClaude(options: GatewayOptions) {
+  return runIntelligence(options);
+}
+
+export async function intelligenceDocument(options: Omit<GatewayOptions, "body"> & {
+  prompt: string; dataUrl: string; maxOutput?: number; inputTokenCeiling: number;
+}) {
+  const match = /^data:(application\/pdf|image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(options.dataUrl);
+  if (!match || match[2].length % 4 !== 0 || match[2].length > 28000000 ||
+      !options.domain || options.prompt.length > 60000)
+    throw new IntelligenceGatewayError(400, "Некорректный документ AI.");
+  return runIntelligence({ ...options, body: { messages: [{ role: "user", content: options.prompt }] } },
+    { url: options.dataUrl, maxOutput: options.maxOutput, inputTokenCeiling: options.inputTokenCeiling });
+}
+
+async function runIntelligence(options: GatewayOptions, document?: { url: string; maxOutput?: number; inputTokenCeiling: number }) {
   const { ledger, organizationId, userId, profile, body, apiKey, allowedModels } = options;
   if (options.domain) {
     const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: options.domain });
@@ -37,8 +52,15 @@ export async function intelligenceClaude(options: GatewayOptions) {
   if (serialized.length > 120000 || unsupported(body))
     throw new IntelligenceGatewayError(400, "Для этого содержимого требуется отдельная обработка.");
   // UTF-8 byte length plus protocol headroom is a conservative estimate for text.
-  const inputCeiling = new TextEncoder().encode(serialized).length + 4096;
-  const requestedOutput = 16000;
+  // Document models have provider-specific image/PDF tokenization. Reserve a full
+  // model context ceiling, configured conservatively by the operator.
+  const documentCeiling = document ? document.inputTokenCeiling : 0;
+  if (document && (!Number.isSafeInteger(documentCeiling) || documentCeiling < 4096 || documentCeiling > 10000000))
+    throw new IntelligenceGatewayError(503, "Лимит контекста документов AI не настроен.");
+  const inputCeiling = new TextEncoder().encode(serialized).length + 4096 + documentCeiling;
+  const requestedOutput = document?.maxOutput ?? 16000;
+  if (!Number.isSafeInteger(requestedOutput) || requestedOutput < 1 || requestedOutput > 16000)
+    throw new IntelligenceGatewayError(400, "Некорректный лимит ответа AI.");
   const { data, error } = await ledger.rpc("reserve_intelligence_usage", {
     p_org: organizationId, p_user: userId, p_profile: profile, p_input: inputCeiling, p_output: requestedOutput,
   });
@@ -56,7 +78,7 @@ export async function intelligenceClaude(options: GatewayOptions) {
   };
   const provider = options.providers?.[reservation.provider] ?? (reservation.provider === "anthropic" && !options.providers ? { key: apiKey, models: allowedModels ?? [] } : undefined);
   const outputCeiling = Math.min(requestedOutput, reservation.max_output_tokens ?? 2048);
-  if (!provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
+  if ((document && reservation.provider !== "lovable") || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
     await settle(null, null, true);
     throw new IntelligenceGatewayError(503, "Модель AI не разрешена настройками сервера.");
   }
@@ -68,10 +90,16 @@ export async function intelligenceClaude(options: GatewayOptions) {
     const endpoint = lovable ? "https://ai.gateway.lovable.dev/v1/chat/completions"
       : openai ? "https://api.openai.com/v1/chat/completions" : "https://api.anthropic.com/v1/messages";
     response = await (options.fetcher ?? fetch)(endpoint, {
-      method: "POST", signal: AbortSignal.timeout(60000),
+      method: "POST", signal: AbortSignal.timeout(document ? 120000 : 60000),
       headers: openai ? { Authorization: `Bearer ${provider.key}`, "Content-Type": "application/json" }
         : { "x-api-key": provider.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-      body: JSON.stringify(openai ? openAiPayload(body, reservation.model, outputCeiling, lovable) : { ...body, model: reservation.model, max_tokens: outputCeiling }),
+      body: JSON.stringify(document ? {
+        model: reservation.model, max_tokens: outputCeiling,
+        messages: [{ role: "user", content: [
+          { type: "text", text: String((body.messages as any[])[0].content) },
+          { type: "image_url", image_url: { url: document.url } },
+        ] }],
+      } : openai ? openAiPayload(body, reservation.model, outputCeiling, lovable) : { ...body, model: reservation.model, max_tokens: outputCeiling }),
     });
     if (!response.ok) throw new Error("provider unavailable");
     const raw = await response.json();

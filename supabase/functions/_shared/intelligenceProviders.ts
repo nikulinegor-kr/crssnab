@@ -43,5 +43,5 @@ export function openAiResult(result: any) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid tool arguments");
     content.push({ type: "tool_use", id: call.id, name: call.function.name, input });
   }
-  return { content, usage: { input_tokens: result.usage?.prompt_tokens, output_tokens: result.usage?.completion_tokens } };
+  return { content, stop_reason: result.choices?.[0]?.finish_reason, usage: { input_tokens: result.usage?.prompt_tokens, output_tokens: result.usage?.completion_tokens } };
 }

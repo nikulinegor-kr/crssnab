@@ -1,3 +1,4 @@
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
 import { authorizeMaterialStatement, downloadMaterialPdf, materialErrorResponse, MaterialAccessError } from "../_shared/materialStatementAccess.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
@@ -153,7 +154,10 @@ SPEC (спецификация — перечень материалов в сп
 - Не добавляй текст кроме JSON`;
 
       try {
-        const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const aiResponse = await documentAiResponse({
+          organizationId, userId, domain: "materials", prompt: classifyPrompt,
+          dataUrl: `data:application/pdf;base64,${pdfBase64}`, maxOutput: 500,
+        }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           signal: AbortSignal.timeout(30000),
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${lovableApiKey}` },
@@ -165,7 +169,7 @@ SPEC (спецификация — перечень материалов в сп
             ]}],
             temperature: 0.1, max_tokens: 500,
           }),
-        });
+        }));
         if (!aiResponse.ok) { console.error("[classify] AI failed:", aiResponse.status); return { type: "RC", scores: {} }; }
         const aiData = await aiResponse.json();
         let content = (aiData.choices?.[0]?.message?.content || "{}").replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
@@ -175,7 +179,8 @@ SPEC (спецификация — перечень материалов в сп
         console.log(`[classify] Document type: ${detectedType}`, result.scores);
         return { type: detectedType, scores: result.scores || {} };
       } catch (err) {
-        console.error("[classify] Error:", err);
+        if (err instanceof MaterialAccessError) throw err;
+        console.error("[classify] Error");
         return { type: "RC", scores: {} };
       }
     };
@@ -482,7 +487,10 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
     // ═══════════════════════════════════════════════
     const recognizeChunk = async (chunkBytes: Uint8Array, chunkIndex: number, totalChunks: number, docType: string): Promise<any[]> => {
       const pdfBase64 = encodeBase64(chunkBytes);
-      const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      const aiResponse = await documentAiResponse({
+        organizationId, userId, domain: "materials", prompt: prompt(docType),
+        dataUrl: `data:application/pdf;base64,${pdfBase64}`, maxOutput: 16000,
+      }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         signal: AbortSignal.timeout(120000),
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${lovableApiKey}` },
@@ -494,7 +502,7 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
           ]}],
           temperature: 0.1, max_tokens: 64000,
         }),
-      });
+      }));
 
       if (!aiResponse.ok) {
         console.error("AI API error:", aiResponse.status, { chunkIndex, totalChunks });
@@ -503,6 +511,9 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
 
       const aiData = await aiResponse.json();
       const finishReason = aiData.choices?.[0]?.finish_reason;
+      if (finishReason === "length" && (Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") === "true" ||
+          Deno.env.get("CRSS_DOCUMENT_GATEWAY_ENABLED") === "true"))
+        throw new MaterialAccessError(422, "Ответ AI обрезан. Разделите PDF на меньшие части и повторите распознавание.");
       const normalizedContent = normalizeAiJson(aiData.choices?.[0]?.message?.content || "[]");
       const parsedRows = parseRowsWithRecovery(normalizedContent);
 
