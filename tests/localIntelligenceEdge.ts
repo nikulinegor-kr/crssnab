@@ -1,3 +1,5 @@
+import { extractOfferPricing } from "../src/lib/requestOfferPricing";
+import { invoiceSourceHash } from "../supabase/functions/_shared/invoiceExtract";
 import { intelligenceClaude } from "../supabase/functions/_shared/intelligenceGateway";
 // Disposable local Supabase only. Pipe supabase status -o json to this script.
 import { selectedRequestDetails } from "../supabase/functions/_shared/intelligenceTools";
@@ -58,6 +60,36 @@ for (const row of selected) {
 assert.ok(!appendix.includes(requests[20].id));
 await assert.rejects(selectedRequestDetails(client,user_id,org,[ids[0],requests[20].id]),{status:403});
 console.log("PASS 20 selected requests, ordered sources, mixed organization denied");
+// Serve locally with the gateway enabled and empty provider secrets.
+const invoiceRequest = ids[0], invoicePath = invoiceRequest+"/sample.pdf";
+const storage = service.storage.from("request-documents");
+const pdf = new TextEncoder().encode("%PDF-1.4\n% synthetic invoice cache fixture");
+await storage.upload(invoicePath,pdf,{contentType:"application/pdf"}).then(result=>{
+  if (result.error) throw result.error;
+});
+const offerLine = {article:"A",name:"Насос",quantity:"2",unit_price:"100.25",discount:"2",price_includes_vat:false};
+const priced = extractOfferPricing({tax:{mode:"vat",rate:"20"},items:[offerLine]});
+const offerId = crypto.randomUUID();
+await client.from("requests").update({
+  document_url:storage.getPublicUrl(invoicePath).data.publicUrl,
+  commercial_offers:[{id:offerId,currency:"RUB",total:238.2,...priced}],
+}).eq("id",invoiceRequest).select("id").single().throwOnError();
+await service.from("ai_invoice_validation_cache").insert({
+  organization_id:org, request_id:invoiceRequest, source_hash:await invoiceSourceHash(pdf.buffer),
+  extraction_version:"invoice-validation-2.0.3",created_by:user_id,
+  extracted:{currency:"RUB",tax:priced.tax,source_totals:{net:"198.50",vat:"39.70",gross:"238.20"},
+    items:[{...offerLine,unit_price:"101.25",source_amount:"200.50"}]},
+}).throwOnError();
+const invoiceInput = {requestId:invoiceRequest,filePath:"request-documents/"+invoicePath,offerId,comparableConfirmed:true};
+const verification = await call(invoiceInput,200,jwt,"ai-validate-invoice");
+assert.equal(verification.cached,true);
+assert.equal(verification.offerComparison.commercial_gross,"2.40");
+assert.equal(verification.offerComparison.arithmetic_gross,"-2.40");
+await service.from("ai_intelligence_access").insert({organization_id:org,user_id,domain:"finance",allowed:false}).throwOnError();
+await call(invoiceInput,403,jwt,"ai-validate-invoice");
+await service.from("ai_intelligence_access").update({allowed:true}).eq("organization_id",org).eq("user_id",user_id).eq("domain","finance").throwOnError();
+await call({...invoiceInput,filePath:"request-documents/"+invoiceRequest+"/unattached.pdf"},403,jwt,"ai-validate-invoice");
+console.log("PASS cached invoice against offer saved through caller RLS");
 const write = {action:"knowledge",title:"Synthetic",content:"Fixture"};
 await call(write,200);
 assert.equal((await call(read,200)).knowledge.length,1);
