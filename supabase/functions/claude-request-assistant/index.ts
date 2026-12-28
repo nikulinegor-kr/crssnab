@@ -108,6 +108,12 @@ Deno.serve(async req=>{
    if(!calls.length){text=response.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");break;}
    const results=[];
    for(const call of calls){try{let data;if(call.name==="propose_task"){if(!canReadPlanner)throw new Error("Нет доступа к задачам.");const proposal=sanitizeProposal(call.input,assignable.map(m=>m.user_id));if(proposal)proposals.push(proposal);data={proposed:Boolean(proposal),created:false};}else {
+    if (ledger && ["get_shipments", "validate_logistics"].includes(call.name)) {
+     const access = await ledger.rpc("intelligence_domain_allowed", {
+      p_org: request.organization_id, p_user: userId, p_domain: "logistics",
+     });
+     if (access.error || access.data !== true) throw new Error("Нет доступа к логистическому AI.");
+    }
     data=await executeRequestTool(db,call.name,call.input,request,userId);
     if(call.name==="find_similar_requests")sources.push(...collectIntelligenceSources("search_requests",{},data));
    }results.push({type:"tool_result",tool_use_id:call.id,content:JSON.stringify(data)});}catch{results.push({type:"tool_result",tool_use_id:call.id,is_error:true,content:"Данные недоступны или инструмент запрещён"});}}

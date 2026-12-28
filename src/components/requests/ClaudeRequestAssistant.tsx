@@ -101,7 +101,7 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
  <div className="shrink-0 border-b border-border p-3"><Button variant="ghost" className="min-h-11 px-0" onClick={onBack}><ArrowLeft/>Назад к заявке</Button><h3 className="text-base font-semibold">AI-помощник</h3><div className="mt-2 flex flex-wrap gap-2"><Button variant="outline" className="min-h-11" disabled={pending} onClick={()=>void send("summary")}>Сводка</Button><Button variant="outline" className="min-h-11" disabled={pending} onClick={()=>setLetter(v=>!v)}>Письмо поставщику</Button><Button variant="outline" className="min-h-11" disabled={pending} onClick={()=>void send("next_step")}>Что дальше</Button></div>
  <div className="mt-2 flex flex-wrap gap-1">
  <Button type="button" variant="outline" size="sm" onClick={()=>setInvoiceOpen(v=>!v)}>Проверить счёт</Button>
- {["Сравни коммерческие предложения", "Проверь логистику", "Найди аналогичные закупки", "Подготовь задачу исполнителю"].map(p =>
+ {["Сравни коммерческие предложения", "Проверь логистику", "Рассчитай доставку по известным параметрам и тарифам", "Найди аналогичные закупки", "Подготовь задачу исполнителю"].map(p =>
    <Button key={p} variant="ghost" size="sm" disabled={pending} onClick={()=>void send("chat",p)}>{p}</Button>)}
  </div>
  {invoiceOpen&&<div className="mt-3 space-y-2">
