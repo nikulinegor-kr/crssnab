@@ -1,3 +1,4 @@
+import { intelligenceDeliveryOverdue } from "./intelligenceMetrics.ts";
 import { ITEM_FIELDS, SHIPMENT_FIELDS, safeOffers, safeShipments } from "./intelligenceProjection.ts";
 import { compareOffers, compareRequestOffers } from "./intelligenceComparison.ts";
 import { validateInvoice, validateMaterials, validateLogistics } from "./intelligenceValidators.ts";
@@ -127,13 +128,13 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
       // Aggregate in pages to avoid presenting a truncated count as a full total.
       const groups: Record<string, number> = {}; let count = 0, overdue = 0;
       for (let offset=0; offset<10000; offset+=1000) {
-        const rows = await read(db.from("requests").select("status,delivery_date").eq("organization_id",org)
+        const rows = await read(db.from("requests").select("status,delivery_date,planned_delivery_date,actual_arrival_date").eq("organization_id",org)
           .gte("created_at",since).order("id").range(offset,offset+999));
         for (const r of rows ?? []) { count++; groups[r.status] = (groups[r.status] ?? 0)+1;
-          if (r.delivery_date && Date.parse(r.delivery_date)<Date.now() && r.status!=="Доставлено") overdue++; }
-        if ((rows?.length ?? 0)<1000) return { since, count, overdue, by_status:groups, truncated:false };
+          if (intelligenceDeliveryOverdue(r, new Date().toISOString().slice(0,10))) overdue++; }
+        if ((rows?.length ?? 0)<1000) return { since, count, overdue, by_status:groups, date_zone:"UTC", truncated:false };
       }
-      return { since, count, overdue, by_status:groups, truncated:true };
+      return { since, count, overdue, by_status:groups, date_zone:"UTC", truncated:true };
     }
     case "validate_invoice":
     case "validate_materials":
