@@ -30,3 +30,13 @@ test("separates a second arithmetic and commercial regression", () => {
   expect(result.commercial_gross).toBe("10980.00");
   expect(result.overall_gross).toBe("17080.00");
 });
+import { compareInvoiceTotalToOffer } from "../supabase/functions/_shared/invoiceComparison";
+test("compares legacy totals only with explicit scope confirmation", () => {
+  const current = { currency: "RUB", sourceGross: "841800", calculatedGross: "834480" };
+  const agreed = { currency: "RUB", total: "822768" };
+  expect(compareInvoiceTotalToOffer(current, agreed, false).status).toBe("undetermined");
+  expect(compareInvoiceTotalToOffer(current, { ...agreed, currency: "USD" }, true).status).toBe("undetermined");
+  expect(compareInvoiceTotalToOffer(current, agreed, true)).toEqual({
+    status: "comparable", reason: null, arithmetic_gross: "7320.00", commercial_gross: "11712.00", overall_gross: "19032.00",
+  });
+});

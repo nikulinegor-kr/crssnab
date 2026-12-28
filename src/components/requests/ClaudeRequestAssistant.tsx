@@ -62,15 +62,23 @@ function parseReply(content: string): Partial<AssistantReply> {
 export function ClaudeRequestAssistant({requestId,organizationId,onBack,documentUrls=[]}: {requestId:string;organizationId:string;onBack:()=>void;documentUrls?:string[]}) {
  const qc=useQueryClient();const [question,setQuestion]=useState("");const [pending,setPending]=useState(false);const [error,setError]=useState("");const [letter,setLetter]=useState(false);const [letterType,setLetterType]=useState("quote");const [supplier,setSupplier]=useState("");
  const [invoiceOpen,setInvoiceOpen]=useState(false), [invoicePath,setInvoicePath]=useState("");
- const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean}|null>(null);
+ const [offerId,setOfferId]=useState(""), [comparable,setComparable]=useState(false);
+ const offers=useQuery({queryKey:["invoice-check-offers",organizationId,requestId],enabled:invoiceOpen,queryFn:async()=>{
+   const {data,error}=await supabase.from("requests").select("commercial_offers").eq("id",requestId).eq("organization_id",organizationId).maybeSingle();
+   if(error)throw error;
+   return (Array.isArray(data?.commercial_offers)?data.commercial_offers:[]).flatMap((o:any)=>
+     typeof o?.id==="string"&&typeof o?.supplier==="string"&&typeof o?.total==="number"&&typeof o?.currency==="string"
+       ? [{id:o.id,label:o.supplier+" · "+o.total+" "+o.currency}] : []);
+ }});
+ const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean;cached:boolean;comparison?:{status:string;reason?:string|null;arithmetic_gross?:string;commercial_gross?:string;overall_gross?:string}}|null>(null);
  const invoiceFiles=documentUrls.flatMap(url=>{const p=extractStoragePath(url);return p && ["request-documents","request-photos"].includes(p.bucket) && /\.(pdf|png|jpe?g|webp)$/i.test(p.path) ? [{path:p.bucket+"/"+p.path,name:p.path.split("/").at(-1)||"Счёт"}] : [];});
  const validateInvoice=async()=>{
   if(!invoicePath||pending)return;setPending(true);setError("");setInvoiceResult(null);
   try{
-   const {data,error}=await supabase.functions.invoke("ai-validate-invoice",{body:{requestId,filePath:invoicePath}});
+   const {data,error}=await supabase.functions.invoke("ai-validate-invoice",{body:{requestId,filePath:invoicePath,offerId:offerId||undefined,comparableConfirmed:comparable}});
    if(error||!data?.validation)throw new Error("Не удалось проверить счёт.");
    const v=data.validation;
-   setInvoiceResult({status:v.arithmetic_status,gross:v.calculated?.gross??null,warnings:v.warnings??[],errors:v.errors??[],duplicateCount:(data.duplicates?.sources?.length??0)+(data.duplicates?.identitySources?.length??0),duplicatesChecked:data.duplicates?.checked===true});
+   setInvoiceResult({status:v.arithmetic_status,gross:v.calculated?.gross??null,warnings:v.warnings??[],errors:v.errors??[],duplicateCount:(data.duplicates?.sources?.length??0)+(data.duplicates?.identitySources?.length??0),duplicatesChecked:data.duplicates?.checked===true,cached:data.cached===true,comparison:data.offerComparison??undefined});
   }catch(e){setError(e instanceof Error?e.message:"Не удалось проверить счёт.");}
   finally{setPending(false);}
  };
@@ -101,13 +109,32 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
     <SelectTrigger><SelectValue placeholder="Выберите прикреплённый счёт"/></SelectTrigger>
     <SelectContent>{invoiceFiles.map(f=><SelectItem key={f.path} value={f.path}>{f.name}</SelectItem>)}</SelectContent>
    </Select>
-   <Button type="button" disabled={!invoicePath||pending} onClick={()=>void validateInvoice()}>Проверить расчёт</Button>
+   {offers.isError&&<p role="alert">Не удалось загрузить КП.</p>}
+   {!!offers.data?.length&&<div className="space-y-2">
+     <Select value={offerId||"none"} onValueChange={v=>{setOfferId(v==="none"?"":v);setComparable(false);setInvoiceResult(null);}}>
+       <SelectTrigger><SelectValue placeholder="КП для сравнения"/></SelectTrigger>
+       <SelectContent><SelectItem value="none">Без сравнения с КП</SelectItem>
+         {offers.data.map(o=><SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}</SelectContent>
+     </Select>
+     {offerId&&<label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={comparable}
+       onChange={e=>{setComparable(e.target.checked);setInvoiceResult(null);}}/>
+       Подтверждаю одинаковый состав поставки, валюту и учёт НДС в итогах</label>}
+   </div>}
+   <Button type="button" disabled={!invoicePath||pending||(!!offerId&&!comparable)} onClick={()=>void validateInvoice()}>Проверить расчёт</Button>
    {invoiceResult&&<div className="rounded border p-2 text-sm" role="status">
     <p>{invoiceResult.status==="passed"?"Расчёт совпадает":invoiceResult.status==="failed"?"Обнаружены расхождения":"Недостаточно данных для проверки"}</p>
     {invoiceResult.gross&&invoiceResult.status!=="undetermined"&&<p>Расчётная сумма с НДС: {invoiceResult.gross}</p>}
+    {invoiceResult.comparison?.status==="comparable"&&<div>
+      <p>Арифметическая разница: {invoiceResult.comparison.arithmetic_gross}</p>
+      <p>Разница с КП после пересчёта: {invoiceResult.comparison.commercial_gross}</p>
+      <p>Общая разница: {invoiceResult.comparison.overall_gross}</p>
+      <p className="text-muted-foreground">Сравнение итогов по выбранному КП. Строки и условия проверьте вручную.</p>
+    </div>}
+    {invoiceResult.comparison?.status==="undetermined"&&<p>{invoiceResult.comparison.reason}</p>}
     {!!(invoiceResult.warnings.length+invoiceResult.errors.length)&&<p>Проверьте полноту исходных данных и НДС.</p>}
     {invoiceResult.duplicatesChecked === false && <p>Проверка совпадающих файлов недоступна.</p>}
     {!!invoiceResult.duplicateCount && <p>Найдены возможные дубли в доступных заявках: {invoiceResult.duplicateCount}. Проверьте вручную.</p>}
+    {invoiceResult.cached&&<p className="text-muted-foreground">Использован сохранённый результат распознавания этого файла.</p>}
     <p className="text-muted-foreground">Источник: {invoiceFiles.find(f=>f.path===invoicePath)?.name}. Распознавание требует проверки.</p>
    </div>}
  </div>}

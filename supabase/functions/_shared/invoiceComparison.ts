@@ -73,3 +73,22 @@ export function compareInvoiceToOffer(invoice: Data, offer: Data | null | undefi
     return unknown(error instanceof Error ? error.message : "Недостаточно данных.");
   }
 }
+
+// Legacy CRM offers store a total and a basket description, not priced lines.
+// A user must explicitly confirm comparable scope and tax treatment.
+export function compareInvoiceTotalToOffer(
+  invoice: { currency?: unknown; sourceGross?: unknown; calculatedGross?: unknown },
+  offer: { currency?: unknown; total?: unknown } | null,
+  comparableConfirmed: boolean,
+) {
+  const unknown = (reason: string) => ({ status: "undetermined" as const, reason });
+  if (!comparableConfirmed || !offer) return unknown("Сопоставимость КП не подтверждена.");
+  if (typeof invoice.currency !== "string" || !/^[A-Z]{3}$/.test(invoice.currency) ||
+      invoice.currency !== offer.currency) return unknown("Валюты отсутствуют или различаются.");
+  try {
+    const declared = dec(invoice.sourceGross), calculated = dec(invoice.calculatedGross), agreed = dec(offer.total);
+    if ([declared, calculated, agreed].some(n => n.compare(zero()) < 0)) return unknown("Суммы должны быть неотрицательными.");
+    return { status: "comparable" as const, reason: null, arithmetic_gross: declared.sub(calculated).fixed(),
+      commercial_gross: calculated.sub(agreed).fixed(), overall_gross: declared.sub(agreed).fixed() };
+  } catch { return unknown("Недостаточно данных для сравнения итогов."); }
+}
