@@ -89,6 +89,7 @@ Deno.serve(async req => {
     }
     if (input.action === "knowledge") {
       const { error } = await db.from("ai_intelligence_knowledge").insert({ organization_id: org, title: input.title, content: input.content, created_by: userId });
+      if (error?.code === "42501") throw new MaterialAccessError(403, "Нет права на добавление материалов.");
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить материал.");
       return Response.json({ success: true }, { headers });
     }
@@ -106,7 +107,7 @@ Deno.serve(async req => {
       service.rpc("intelligence_monthly_usage", { p_org: org }),
       db.from("ai_intelligence_usage").select("id,user_id,profile,model,status,charged_micro_usd,input_tokens,output_tokens,created_at")
         .eq("organization_id", org).order("created_at", { ascending: false }).limit(50),
-      service.from("ai_intelligence_knowledge").select("id,title,content,created_at").eq("organization_id", org).order("created_at", { ascending: false }).limit(100),
+      db.from("ai_intelligence_knowledge").select("id,title,content,created_at").eq("organization_id", org).order("created_at", { ascending: false }).limit(100),
       service.from("ai_intelligence_access").select("user_id,domain,allowed").eq("organization_id", org),
       db.from("user_organizations").select("user_id").eq("organization_id", org).eq("is_active", true).limit(1000),
       service.from("ai_intelligence_features").select("domain,enabled").eq("organization_id",org),
