@@ -40,3 +40,13 @@ test("compares legacy totals only with explicit scope confirmation", () => {
     status: "comparable", reason: null, arithmetic_gross: "7320.00", commercial_gross: "11712.00", overall_gross: "19032.00",
   });
 });
+
+test("structured offer uses line arithmetic and cannot fall back when its basket differs", async () => {
+  const { compareSavedOffer } = await import("../supabase/functions/_shared/invoiceComparison");
+  expect(compareSavedOffer(invoice, {...offer,total:"1"}, "834480", true).commercial_gross).toBe("11712.00");
+  const incompatible = {...offer,total:"822768",items:[line("674400","OTHER")]};
+  expect(compareSavedOffer(invoice,incompatible,"834480",true).status).toBe("undetermined");
+  expect(compareSavedOffer(invoice,{...offer,total:"822768",items:[]},"834480",true).status).toBe("undetermined");
+  expect(compareSavedOffer(invoice,offer,"834480",false).status).toBe("undetermined");
+  expect(compareSavedOffer(invoice,{currency:"RUB",total:"822768"},"834480",true).commercial_gross).toBe("11712.00");
+});

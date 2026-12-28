@@ -92,3 +92,16 @@ export function compareInvoiceTotalToOffer(
       commercial_gross: calculated.sub(agreed).fixed(), overall_gross: declared.sub(agreed).fixed() };
   } catch { return unknown("Недостаточно данных для сравнения итогов."); }
 }
+
+// Structured offers take precedence. Incompatible lines must not silently
+// downgrade to a comparison of totals, even when the user confirmed the scope.
+export function compareSavedOffer(invoice: Data, offer: Data | null, calculatedGross: unknown, confirmed: boolean) {
+  if (offer && Object.hasOwn(offer, "items")) {
+    return compareInvoiceToOffer(invoice, confirmed ? offer : null);
+  }
+  return compareInvoiceTotalToOffer({
+    currency: invoice.currency,
+    sourceGross: invoice.source_totals?.gross,
+    calculatedGross,
+  }, offer as { currency?: unknown; total?: unknown } | null, confirmed);
+}
