@@ -37,10 +37,17 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
   const [instruction, setInstruction] = useState(""); const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(""); const [failed, setFailed] = useState(false);
   const [testProfile, setTestProfile] = useState<typeof profiles[number]>("fast");
-  const [connectionResult, setConnectionResult] = useState("");
+  const [connectionResult, setConnectionResult] = useState<{ text: string; ok: boolean } | null>(null);
   const invoke = useCallback(async (body: Record<string, unknown>) => {
     const { data, error } = await supabase.functions.invoke("ai-intelligence-settings", { body: { ...body, organizationId } });
-    if (error) throw new Error("Настройки AI недоступны. Проверьте подключение и права администратора.");
+    if (error) {
+      const response = error.context;
+      if (body.action === "test_openai" && response instanceof Response) {
+        const payload = await response.json().catch(() => null);
+        if (typeof payload?.error === "string" && payload.error.length <= 200) throw new Error(payload.error);
+      }
+      throw new Error("Настройки AI недоступны. Проверьте подключение и права администратора.");
+    }
     return data;
   }, [organizationId]);
   const load = useCallback(async () => {
@@ -83,24 +90,27 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
         <p className="text-sm text-muted-foreground">Проверка использует сохранённый профиль и учитывается в бюджете AI.</p>
         <Label htmlFor="openai-test-profile" className="block">Сохранённый профиль</Label>
         <select id="openai-test-profile" className="h-10 w-full rounded-md border bg-background px-2 text-sm sm:w-auto" value={testProfile}
-          onChange={e => { setTestProfile(e.target.value as typeof testProfile); setConnectionResult(""); }}>
+          onChange={e => { setTestProfile(e.target.value as typeof testProfile); setConnectionResult(null); }}>
           {profiles.map(p => <option key={p} value={p} disabled={!savedOpenAi.some(s => s.profile === p)}>{labels[p]}</option>)}
         </select>
         <Button type="button" variant="outline" disabled={busy || !data.openai?.keyConfigured || !savedOpenAi.some(p => p.profile === testProfile)}
           onClick={async () => {
-            setBusy(true); setConnectionResult("");
+            setBusy(true); setConnectionResult(null);
             try {
               const result = await invoke({ action: "test_openai", profile: testProfile });
-              setConnectionResult(`Подключение проверено · ${result.model}. Расход учтён в журнале AI.`);
+              setConnectionResult({ ok: true, text: `Подключение проверено · ${result.model}.` });
+            } catch (error) {
+              setConnectionResult({ ok: false, text: error instanceof Error ? error.message : "Проверка подключения не выполнена." });
+            } finally {
               // Refresh usage without replacing unsaved profile or budget edits.
               try {
                 const refreshed = await invoke({ action: "read" }) as Data;
                 setData(old => old ? { ...old, usage: refreshed.usage, recent: refreshed.recent } : old);
-              } catch { /* The connection result remains valid if the journal refresh fails. */ }
-            } catch { setConnectionResult("Проверка не выполнена. Проверьте ключ, сохранённый профиль, права и бюджет."); }
-            finally { setBusy(false); }
+              } catch { /* Preserve the connection result when journal refresh fails. */ }
+              setBusy(false);
+            }
           }}>Проверить подключение</Button>
-        {connectionResult && <p role="status" className="text-sm">{connectionResult}</p>}
+        {connectionResult && <p role={connectionResult.ok ? "status" : "alert"} className={connectionResult.ok ? "text-sm" : "text-sm text-destructive"}>{connectionResult.text}</p>}
       </section>
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => {
         await invoke({ action: "configure", monthly: micros(monthly), perUser: micros(perUser),
