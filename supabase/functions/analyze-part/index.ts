@@ -1,8 +1,10 @@
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 // Analyze a part (filter element or spare part) using Lovable AI
 // STRICT CATALOG MODE: AI is not allowed to guess compatibility.
 // It must rely only on official OEM catalogs and verified cross-reference sources
 // (Donaldson, Baldwin, Fleetguard, MANN, WIX, Sakura, HIFI, Hengst, Bosch, Fram).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -24,13 +26,14 @@ interface Payload {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db: supabase, userId } = await materialUserClient(req);
     const body: Payload = await req.json();
     let { orgId, kind, article, cross_number, name, manufacturer, excludeId, image_base64, image_mime } = body;
-    if (!orgId) throw new Error("orgId required");
+    if (!["filter", "spare"].includes(kind) || (image_base64 && (typeof image_base64 !== "string" || image_base64.length > 12_000_000)))
+      throw new MaterialAccessError(400, "Некорректные параметры.");
+    await requireAiOrganization(supabase, userId, orgId, "erp.nomenclature");
     const key = Deno.env.get("LOVABLE_API_KEY");
-    const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-    const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(SUPABASE_URL, SERVICE_KEY);
 
     // Normalize article: strip spaces, dashes, dots, slashes, underscores, upper-case
     const normalizeArticle = (s?: string) => (s ?? "").toUpperCase().replace(/[\s\-_./]/g, "").trim();
@@ -430,6 +433,7 @@ ${eqLabels.map((e) => `${e.id} — ${e.brand} ${e.model}${e.plate ? ` (${e.plate
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (e: any) {
+    if (e instanceof MaterialAccessError) return materialErrorResponse(e, corsHeaders);
     console.error(e);
     return new Response(JSON.stringify({ error: e?.message ?? "error" }), {
       status: 500,

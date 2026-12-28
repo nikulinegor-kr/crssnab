@@ -81,6 +81,7 @@ export const ReceiptManager = ({
 
       const { data, error } = await supabase.functions.invoke("recognize-receipt", {
         body: {
+          organizationId,
           fileUrl: signed.signedUrl,
           fileName: file.name,
           fileType: file.type,

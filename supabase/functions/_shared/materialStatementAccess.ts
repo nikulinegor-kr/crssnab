@@ -70,6 +70,6 @@ export async function downloadMaterialPdf(db: any, path: string, maxBytes = 45 *
 
 export function materialErrorResponse(error: unknown, headers: Record<string, string>) {
   const status = error instanceof MaterialAccessError ? error.status : 500;
-  const message = error instanceof MaterialAccessError ? error.message : "Не удалось обработать ведомость.";
+  const message = error instanceof MaterialAccessError ? error.message : "Не удалось выполнить запрос.";
   return Response.json({ error: message }, { status, headers });
 }

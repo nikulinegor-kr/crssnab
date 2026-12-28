@@ -1,3 +1,5 @@
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
@@ -11,7 +13,13 @@ serve(async (req) => {
   }
 
   try {
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    await materialUserClient(req);
     const { messages } = await req.json();
+    if (!Array.isArray(messages) || !messages.length || messages.length > 30 ||
+        messages.some((m: any) => !m || !["user", "assistant"].includes(m.role) || typeof m.content !== "string" || m.content.length > 10000))
+      throw new MaterialAccessError(400, "Некорректный диалог.");
+    const safeMessages = messages.map(({ role, content }: { role: string; content: string }) => ({ role, content }));
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     
     if (!LOVABLE_API_KEY) {
@@ -43,7 +51,7 @@ serve(async (req) => {
         model: "google/gemini-2.5-flash",
         messages: [
           { role: "system", content: systemPrompt },
-          ...messages,
+          ...safeMessages,
         ],
         stream: true,
       }),
@@ -74,6 +82,7 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
     });
   } catch (e) {
+    if (e instanceof MaterialAccessError) return materialErrorResponse(e, corsHeaders);
     console.error("AI chat error:", e);
     return new Response(
       JSON.stringify({ error: e instanceof Error ? e.message : "Неизвестная ошибка" }),

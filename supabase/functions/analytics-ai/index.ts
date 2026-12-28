@@ -8,7 +8,8 @@ const corsHeaders = {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
+import { materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 const MODEL = "google/gemini-3-flash-preview";
 
@@ -50,19 +51,15 @@ Deno.serve(async (req) => {
   if (userErr || !userData.user) return bad(401, "Unauthorized");
   const userId = userData.user.id;
 
-  // Verify org membership
-  const { data: membership } = await userClient
-    .from("user_organizations")
-    .select("role")
-    .eq("user_id", userId)
-    .eq("organization_id", organization_id)
-    .maybeSingle();
-  if (!membership) return bad(403, "Not a member of this organization");
-
-  const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-
-  // Aggregate data
-  const aggregates = await buildAggregates(admin, organization_id, period_from, period_to);
+  try {
+    await requireAiOrganization(userClient, userId, organization_id, "analytics.dashboard");
+  } catch (error) {
+    return materialErrorResponse(error, corsHeaders);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(period_from) || !/^\d{4}-\d{2}-\d{2}$/.test(period_to) ||
+      !Number.isFinite(Date.parse(period_from)) || !Number.isFinite(Date.parse(period_to)) || period_from > period_to)
+    return bad(400, "Invalid period");
+  const aggregates = await buildAggregates(userClient, organization_id, period_from, period_to);
 
   const prompt = `Ты — управленческий аналитик CRM «Снабжение». Период анализа: ${period_from} … ${period_to}.
 
@@ -107,7 +104,7 @@ ${JSON.stringify(aggregates, null, 2)}
 
   const summary = content.split("\n").find((l) => l.trim().length > 20)?.slice(0, 200) ?? null;
 
-  const { data: insertResult, error: insertErr } = await admin
+  const { data: insertResult, error: insertErr } = await userClient
     .from("ai_analytics_reports")
     .insert({
       organization_id,
