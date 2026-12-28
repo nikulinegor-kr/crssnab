@@ -1,3 +1,7 @@
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
+import { invoiceInput } from "../_shared/invoiceInput.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 
 import { INVOICE_PREPARATION_RULES } from "../_shared/invoicePreparationPlan.ts";
@@ -15,7 +19,11 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { file, fileName, fileType, mode, textContent, prepareForZrs } = await req.json();
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId } = await materialUserClient(req);
+    const body = await req.json().catch(() => null);
+    await requireAiOrganization(db, userId, body?.organizationId, "crm.requests");
+    const { file, fileName, fileType, mode, textContent, prepareForZrs } = invoiceInput(body);
 
     if (!file && !textContent) {
       return new Response(JSON.stringify({ error: "No file provided" }), {
@@ -119,8 +127,8 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
 
     if (!response.ok) {
       const errText = await response.text();
-      console.error("AI API error:", response.status, errText);
-      throw new Error(`AI API error: ${response.status} ${errText}`);
+      console.error("AI API error:", response.status);
+      throw new Error(`AI API error: ${response.status}`);
     }
 
     const result = await response.json();
@@ -139,7 +147,8 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error: any) {
-    console.error("Function error:", error.message);
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
+    console.error("Invoice recognition failed");
     return new Response(JSON.stringify({ error: error.message }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },

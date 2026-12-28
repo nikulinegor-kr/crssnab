@@ -1,3 +1,4 @@
+import { compareOffers } from "./intelligenceComparison.ts";
 import { validateInvoice, validateMaterials, validateLogistics } from "./intelligenceValidators.ts";
 import { requireAiOrganization } from "./aiOrganizationAccess.ts";
 import { isUuid, MaterialAccessError } from "./materialStatementAccess.ts";
@@ -10,6 +11,12 @@ export const intelligenceTools = [
   { name: "request_details", description: "Данные, история, поставки или задачи доступной заявки", input_schema: schema({ id: text, section: { type: "string", enum: ["details","history","shipments","tasks","offers","items"] } }, ["id","section"]) },
   { name: "search_suppliers", description: "Поиск поставщиков организации", input_schema: schema({ query: text }, ["query"]) },
   { name: "search_materials", description: "Поиск позиций ведомостей материалов", input_schema: schema({ query: text }, ["query"]) },
+  { name: "search_documents", description: "Найти документы объектов по названию без открытия внешних ссылок", input_schema: schema({ query: text }, ["query"]) },
+  { name: "compare_offers", description: "Сравнить предоставленные КП. Курс и дополнительные расходы указываются явно, расходы в валюте сравнения", input_schema: schema({
+    target_currency: text, offers: { type: "array", items: { type: "object", properties: {
+      supplier: text, currency: text, amount: text, rate: text, extra_cost: text, days: { type: "number" }, incoterm: text
+    }, required: ["supplier","currency","amount"], additionalProperties: false } }
+  }, ["target_currency","offers"]) },
   { name: "search_knowledge", description: "Поиск по корпоративным инструкциям", input_schema: schema({ query: text }, ["query"]) },
   { name: "executive_summary", description: "Сводка доступных заявок за последние 30 дней", input_schema: schema({}, []) },
   { name: "validate_invoice", description: "Проверить арифметику счёта по предоставленным исходным данным", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
@@ -63,6 +70,15 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
       const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
       return read(db.from("material_statement_items").select("id,name,unit,quantity,standard,type_mark,notes,statement_id")
         .eq("organization_id",org).ilike("name",`%${q}%`).limit(30));
+    }
+    case "search_documents": {
+      await permit("project.documents");
+      const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
+      return read(db.from("object_documents").select("id,name,doc_type,object_id,created_at").eq("organization_id",org).ilike("name",`%${q}%`).limit(20));
+    }
+    case "compare_offers": {
+      await permit("crm.requests");
+      return compareOffers(input?.offers,input?.target_currency);
     }
     case "search_knowledge": {
       const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
@@ -123,3 +139,10 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
     default: throw new MaterialAccessError(400,"Неизвестный инструмент.");
   }
 }
+
+export const intelligenceToolDomains: Record<string, import("./intelligenceRouting.ts").IntelligenceDomain> = {
+  search_requests: "crm", request_details: "crm", prepare_request: "procurement",
+  search_suppliers: "procurement", compare_offers: "international", search_materials: "materials",
+  search_documents: "documents", search_knowledge: "knowledge", executive_summary: "executive",
+  validate_invoice: "finance", validate_materials: "materials", validate_logistics: "logistics",
+};

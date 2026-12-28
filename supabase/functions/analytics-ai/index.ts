@@ -1,3 +1,5 @@
+import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
+import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -28,7 +30,7 @@ function bad(status: number, message: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return bad(405, "Method not allowed");
-  if (!LOVABLE_API_KEY) return bad(500, "LOVABLE_API_KEY not configured");
+  if (!LOVABLE_API_KEY && Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") !== "true") return bad(500, "LOVABLE_API_KEY not configured");
 
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return bad(401, "Missing authorization");
@@ -77,29 +79,45 @@ Deno.serve(async (req) => {
 ${JSON.stringify(aggregates, null, 2)}
 \`\`\``;
 
-  const aiRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Lovable-API-Key": LOVABLE_API_KEY,
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      messages: [
-        { role: "system", content: "Ты — управленческий бизнес-аналитик. Отвечай чётко, в Markdown." },
-        { role: "user", content: prompt },
-      ],
-    }),
-  });
-
-  if (!aiRes.ok) {
-    const txt = await aiRes.text();
-    if (aiRes.status === 429) return bad(429, "AI rate limited: " + txt);
-    if (aiRes.status === 402) return bad(402, "AI credits exhausted: " + txt);
-    return bad(500, `AI gateway error ${aiRes.status}: ${txt}`);
+  let content: string;
+  if (Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") === "true") {
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!key) return bad(503, "Шлюз AI недоступен.");
+    try {
+      const result = await intelligenceClaude({
+        ledger: createClient(SUPABASE_URL, key), organizationId: organization_id, userId, profile: "complex", domain: "executive",
+        providers: intelligenceProviders(name => Deno.env.get(name)),
+        body: { system: "Ты — управленческий бизнес-аналитик. Отвечай чётко, в Markdown.", messages: [{ role: "user", content: prompt }] },
+      });
+      content = result.content?.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n") ?? "";
+    } catch (error) {
+      if (error instanceof IntelligenceGatewayError) return bad(error.status, error.message);
+      return bad(503, "Шлюз AI недоступен.");
+    }
+  } else {
+    const aiRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Lovable-API-Key": LOVABLE_API_KEY,
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [
+          { role: "system", content: "Ты — управленческий бизнес-аналитик. Отвечай чётко, в Markdown." },
+          { role: "user", content: prompt },
+        ],
+      }),
+    });
+    if (!aiRes.ok) {
+      const txt = await aiRes.text();
+      if (aiRes.status === 429) return bad(429, "AI rate limited: " + txt);
+      if (aiRes.status === 402) return bad(402, "AI credits exhausted: " + txt);
+      return bad(500, `AI gateway error ${aiRes.status}: ${txt}`);
+    }
+    const aiJson = await aiRes.json();
+    content = aiJson.choices?.[0]?.message?.content ?? "";
   }
-  const aiJson = await aiRes.json();
-  const content: string = aiJson.choices?.[0]?.message?.content ?? "";
   if (!content) return bad(500, "Empty AI response");
 
   const summary = content.split("\n").find((l) => l.trim().length > 20)?.slice(0, 200) ?? null;
@@ -123,7 +141,7 @@ ${JSON.stringify(aggregates, null, 2)}
   return ok({ report: insertResult });
 });
 
-async function buildAggregates(admin: ReturnType<typeof createClient>, orgId: string, from: string, to: string) {
+async function buildAggregates(admin: any, orgId: string, from: string, to: string) {
   const fromIso = new Date(from).toISOString();
   const toIso = new Date(new Date(to).getTime() + 86400000 - 1).toISOString();
 

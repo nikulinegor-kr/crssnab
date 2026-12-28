@@ -54,7 +54,7 @@ Deno.serve(async req=>{
   messages.push({role:"user",content:question});
   const domain=routeIntelligence(input.action,question);
   const gatewayEnabled=Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")==="true";
-  let ledger: ReturnType<typeof createClient> | null=null;
+  let ledger: any=null;
   let organizationGuidance="";
   if(gatewayEnabled){
    const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -75,7 +75,7 @@ Deno.serve(async req=>{
    let response:any;
    if (gatewayEnabled && ledger) {
     const providers=intelligenceProviders(name=>Deno.env.get(name));
-    response=await intelligenceClaude({ledger,organizationId:request.organization_id,userId,profile:intelligenceProfile(domain,input.action),body:payload,providers});
+    response=await intelligenceClaude({ledger,organizationId:request.organization_id,userId,profile:intelligenceProfile(domain,input.action),domain,body:payload,providers});
    } else response=await callClaude(apiKey,payload);usage.input_tokens+=response.usage?.input_tokens??0;usage.output_tokens+=response.usage?.output_tokens??0;
    messages.push({role:"assistant",content:response.content});
    const calls=response.content.filter((b:any)=>b.type==="tool_use");

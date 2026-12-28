@@ -73,3 +73,26 @@ test("OpenAI tool exchange is converted in both directions and respects configur
   expect(result.content).toEqual([{ type: "tool_use", id: "call_2", name: "search", input: { q: "test" } }]);
   expect(calls).toEqual(["reserve_intelligence_usage", "settle_intelligence_usage"]);
 });
+
+test("Lovable gateway uses its fixed endpoint and compatible token field", async () => {
+  const ledger = { rpc: async (name: string) => ({ error: null, data: name.startsWith("reserve")
+    ? [{ reservation_id: "r", provider: "lovable", model: "google/test", max_output_tokens: 2048 }] : null }) };
+  const fetcher = (async (url: any, init: any) => {
+    expect(url).toBe("https://ai.gateway.lovable.dev/v1/chat/completions");
+    const payload = JSON.parse(init.body);
+    expect(payload.max_tokens).toBe(2048); expect(payload.max_completion_tokens).toBeUndefined();
+    return Response.json({ choices: [{ message: { content: "Ответ" } }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
+  }) as typeof fetch;
+  const result = await intelligenceClaude({ ledger, organizationId: "org", userId: "user", profile: "fast",
+    providers: { lovable: { key: "test", models: ["google/test"] } }, body: { messages: [{ role: "user", content: "Привет" }] }, fetcher });
+  expect(result.content).toEqual([{ type: "text", text: "Ответ" }]);
+});
+
+test("domain denial stops before reserving or contacting a provider", async () => {
+  const calls: string[] = [];
+  const ledger = { rpc: async (name: string) => { calls.push(name); return { data: false, error: null }; } };
+  await expect(intelligenceClaude({ ledger, organizationId: "org", userId: "user", profile: "work",
+    domain: "finance", body: { messages: [] }, apiKey: "test", allowedModels: ["approved"] }))
+    .rejects.toMatchObject({ status: 403 });
+  expect(calls).toEqual(["intelligence_domain_allowed"]);
+});

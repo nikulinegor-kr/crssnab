@@ -53,6 +53,12 @@ describe.skipIf(!socket)("AI gateway on disposable PostgreSQL", () => {
     expect(sql(`SELECT charged_micro_usd FROM ai_intelligence_usage WHERE id='${id}';`)).toBe("20");
     expect(sql(`SELECT status FROM ai_intelligence_usage WHERE id='${id}';`)).toBe("completed");
   });
+  test("domain restrictions cannot be edited by authenticated users", () => {
+    expect(sql(`SET ROLE service_role; SELECT intelligence_domain_allowed('${org}','${user}','finance');`)).toBe("t");
+    sql(`INSERT INTO ai_intelligence_access(organization_id,user_id,domain,allowed) VALUES ('${org}','${user}','finance',false);`);
+    expect(sql(`SET ROLE service_role; SELECT intelligence_domain_allowed('${org}','${user}','finance');`)).toBe("f");
+    expect(() => sql("SET ROLE authenticated; UPDATE ai_intelligence_access SET allowed=true;")).toThrow();
+  });
   test("inactive members cannot reserve", () => {
     sql("UPDATE user_organizations SET is_active=false;");
     expect(() => sql(`SET ROLE service_role; SELECT * FROM reserve_intelligence_usage('${org}','${user}','work',1,1);`)).toThrow();

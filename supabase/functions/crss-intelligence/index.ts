@@ -5,7 +5,7 @@ import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { MaterialAccessError, isUuid, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { intelligenceClaude, intelligenceProfile, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { intelligenceGuidance, routeIntelligence } from "../_shared/intelligenceRouting.ts";
-import { executeIntelligenceTool, intelligenceTools, type RequestDraft } from "../_shared/intelligenceTools.ts";
+import { executeIntelligenceTool, intelligenceTools, intelligenceToolDomains, type RequestDraft } from "../_shared/intelligenceTools.ts";
 
 const headers = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info", "Content-Type":"application/json" };
 const schema = z.object({
@@ -41,7 +41,7 @@ Deno.serve(async req => {
     if(page) conversation[conversation.length-1]={role:"user",content:JSON.stringify({question:messages.at(-1)!.content,page})};
     const drafts:RequestDraft[]=[]; let answer="";
     for(let round=0;round<4;round++){
-      const result=await intelligenceClaude({ledger,organizationId,userId,profile:intelligenceProfile(domain,"chat"),
+      const result=await intelligenceClaude({ledger,organizationId,userId,profile:intelligenceProfile(domain,"chat"),domain,
         body:{system,tools:intelligenceTools,messages:conversation},providers});
       if(!Array.isArray(result.content))throw new MaterialAccessError(502,"Некорректный ответ AI.");
       const calls=result.content.filter((b:any)=>b.type==="tool_use");
@@ -50,6 +50,10 @@ Deno.serve(async req => {
       const responses=[];
       for(const call of calls.slice(0,8)){
         try{
+          const toolDomain = intelligenceToolDomains[call.name];
+          if (!toolDomain) throw new Error("Unknown tool");
+          const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: toolDomain });
+          if (access.error || access.data !== true) throw new Error("Access denied");
           const data=await executeIntelligenceTool(db,userId,organizationId,call.name,call.input,drafts);
           responses.push({type:"tool_result",tool_use_id:call.id,content:JSON.stringify(data)});
         }catch{responses.push({type:"tool_result",tool_use_id:call.id,is_error:true,content:"Данные недоступны или запрос некорректен."});}

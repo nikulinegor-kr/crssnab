@@ -3,12 +3,13 @@ export function intelligenceProviders(get: (name: string) => string | undefined)
   const models = (name: string) => (get(name) ?? "").split(",").map(s => s.trim()).filter(Boolean);
   return {
     anthropic: { key: get("ANTHROPIC_API_KEY") ?? "", models: models("CRSS_ANTHROPIC_MODELS") },
+    lovable: { key: get("LOVABLE_API_KEY") ?? "", models: models("CRSS_LOVABLE_MODELS") },
     openai: { key: get("OPENAI_API_KEY") ?? "", models: models("CRSS_OPENAI_MODELS") },
   };
 }
 
 type Message = { role: string; content: any };
-export function openAiPayload(body: Record<string, any>, model: string, maxTokens: number) {
+export function openAiPayload(body: Record<string, any>, model: string, maxTokens: number, lovable = false) {
   const messages: any[] = [];
   if (body.system) messages.push({ role: "system", content: typeof body.system === "string" ? body.system : JSON.stringify(body.system) });
   for (const message of (body.messages ?? []) as Message[]) {
@@ -27,7 +28,7 @@ export function openAiPayload(body: Record<string, any>, model: string, maxToken
     }
     if (blocks.some(b => !["text", "tool_use", "tool_result"].includes(b.type))) throw new Error("unsupported message block");
   }
-  return { model, messages, max_completion_tokens: maxTokens,
+  return { model, messages, ...(lovable ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
     ...(body.tools ? { tools: body.tools.map((t: any) => ({ type: "function", function: {
       name: t.name, description: t.description, parameters: t.input_schema,
     } })) } : {}) };

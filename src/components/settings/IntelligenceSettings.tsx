@@ -15,7 +15,7 @@ type Instruction = { domain: string; version: number; content: string };
 type Data = {
   limits: null | { monthly_budget_micro_usd: number; user_budget_micro_usd: number };
   profiles: Array<{ profile: string; provider: string; model: string; input_micro_usd_per_million: number; output_micro_usd_per_million: number; max_output_tokens: number }>;
-  instructions: Instruction[]; models: Record<string, string[]>; knowledge: Array<{id:string;title:string;content:string}>;
+  instructions: Instruction[]; users: Array<{id:string;name:string}>; access: Array<{user_id:string;domain:string;allowed:boolean}>; models: Record<string, string[]>; knowledge: Array<{id:string;title:string;content:string}>;
   usage: Array<{ profile: string; requests: number; input_tokens: number; output_tokens: number; charged_micro_usd: number }>;
   recent: Array<{ id: string; profile: string; status: string; created_at: string; charged_micro_usd: number; model: string }>;
 };
@@ -30,6 +30,7 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
   const [data, setData] = useState<Data | null>(null);
   const [monthly, setMonthly] = useState(""); const [perUser, setPerUser] = useState("");
   const [rows, setRows] = useState<Profile[]>([]); const [domain, setDomain] = useState<string>("crm");
+  const [accessUser, setAccessUser] = useState(""); const [accessDomain, setAccessDomain] = useState("crm"); const [accessAllowed, setAccessAllowed] = useState(true);
   const [knowledgeTitle, setKnowledgeTitle] = useState(""); const [knowledgeContent, setKnowledgeContent] = useState("");
   const [instruction, setInstruction] = useState(""); const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(""); const [failed, setFailed] = useState(false);
@@ -111,6 +112,23 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
         {data.instructions.filter(i => i.domain === domain).map(i => <div key={i.version} className="flex items-center justify-between gap-2 text-sm">
           <span>Версия {i.version}</span><Button variant="outline" size="sm" onClick={() => setInstruction(i.content)}>Загрузить в редактор</Button>
         </div>)}
+      </section>
+      <section className="space-y-3">
+        <h3 className="font-semibold">Доступ сотрудников</h3>
+        <p className="text-sm text-muted-foreground">Ограничения AI дополняют права разделов CRM. По умолчанию действуют права CRM.</p>
+        <Label htmlFor="access-user">Сотрудник</Label>
+        <select id="access-user" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={accessUser} onChange={e => setAccessUser(e.target.value)}>
+          <option value="">Выберите сотрудника</option>{data.users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+        <Label htmlFor="access-domain">Специализация</Label>
+        <select id="access-domain" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={accessDomain} onChange={e => setAccessDomain(e.target.value)}>
+          {domains.map(d => <option key={d} value={d}>{labels[d]}</option>)}
+        </select>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={accessAllowed} onChange={e => setAccessAllowed(e.target.checked)} />Разрешить использование</label>
+        <Button disabled={busy || !accessUser} onClick={() => void run(async () => {
+          await invoke({ action: "access", userId: accessUser, domain: accessDomain, allowed: accessAllowed }); await load();
+        })}>Сохранить доступ</Button>
+        {data.access.map(a => <p key={a.user_id + a.domain} className="text-sm">{data.users.find(u => u.id === a.user_id)?.name ?? a.user_id} · {labels[a.domain]} · {a.allowed ? "Разрешено" : "Запрещено"}</p>)}
       </section>
       <section className="space-y-3">
         <h3 className="font-semibold">База знаний</h3>

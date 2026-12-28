@@ -15,12 +15,17 @@ export class IntelligenceGatewayError extends Error {
 type Ledger = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: any }> };
 type GatewayOptions = {
   ledger: Ledger; organizationId: string; userId: string; profile: IntelligenceProfile;
-  body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
+  domain?: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
 };
 
 // Text/tool messages only. Binary input needs its own accounting before it can use this gateway.
 export async function intelligenceClaude(options: GatewayOptions) {
   const { ledger, organizationId, userId, profile, body, apiKey, allowedModels } = options;
+  if (options.domain) {
+    const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: options.domain });
+    if (access.error) throw new IntelligenceGatewayError(503, "Проверка доступа AI недоступна.");
+    if (access.data !== true) throw new IntelligenceGatewayError(403, "Нет доступа к этому профилю AI.");
+  }
   const serialized = JSON.stringify(body);
   const unsupported = (value: unknown): boolean => {
     if (!value || typeof value !== "object") return false;
@@ -57,13 +62,16 @@ export async function intelligenceClaude(options: GatewayOptions) {
   }
   let response: Response;
   try {
-    const openai = reservation.provider === "openai";
+    const lovable = reservation.provider === "lovable";
+    const openai = reservation.provider === "openai" || lovable;
     if (!openai && reservation.provider !== "anthropic") throw new Error("unsupported provider");
-    response = await (options.fetcher ?? fetch)(openai ? "https://api.openai.com/v1/chat/completions" : "https://api.anthropic.com/v1/messages", {
+    const endpoint = lovable ? "https://ai.gateway.lovable.dev/v1/chat/completions"
+      : openai ? "https://api.openai.com/v1/chat/completions" : "https://api.anthropic.com/v1/messages";
+    response = await (options.fetcher ?? fetch)(endpoint, {
       method: "POST", signal: AbortSignal.timeout(60000),
       headers: openai ? { Authorization: `Bearer ${provider.key}`, "Content-Type": "application/json" }
         : { "x-api-key": provider.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-      body: JSON.stringify(openai ? openAiPayload(body, reservation.model, outputCeiling) : { ...body, model: reservation.model, max_tokens: outputCeiling }),
+      body: JSON.stringify(openai ? openAiPayload(body, reservation.model, outputCeiling, lovable) : { ...body, model: reservation.model, max_tokens: outputCeiling }),
     });
     if (!response.ok) throw new Error("provider unavailable");
     const raw = await response.json();

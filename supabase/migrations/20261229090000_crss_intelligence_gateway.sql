@@ -8,7 +8,7 @@ CREATE TABLE public.ai_intelligence_limits (
 CREATE TABLE public.ai_intelligence_profiles (
   organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   profile text NOT NULL CHECK (profile IN ('fast','work','complex')),
-  provider text NOT NULL CHECK (provider IN ('anthropic','openai')),
+  provider text NOT NULL CHECK (provider IN ('anthropic','openai','lovable')),
   model text NOT NULL CHECK (length(model) BETWEEN 1 AND 100),
   input_micro_usd_per_million bigint NOT NULL CHECK (input_micro_usd_per_million > 0),
   output_micro_usd_per_million bigint NOT NULL CHECK (output_micro_usd_per_million > 0),
@@ -179,3 +179,25 @@ CREATE POLICY intelligence_knowledge_read ON public.ai_intelligence_knowledge FO
   USING (public.user_has_org_access(auth.uid(),organization_id));
 CREATE POLICY intelligence_knowledge_insert ON public.ai_intelligence_knowledge FOR INSERT TO authenticated
   WITH CHECK (public.user_is_org_admin(auth.uid(),organization_id) AND created_by=auth.uid());
+
+-- Optional per-user restrictions supplement existing CRM permissions.
+CREATE TABLE public.ai_intelligence_access (
+  organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL,
+  domain text NOT NULL CHECK (domain IN ('executive','procurement','finance','materials','logistics','international','documents','crm','knowledge')),
+  allowed boolean NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (organization_id,user_id,domain)
+);
+ALTER TABLE public.ai_intelligence_access ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.ai_intelligence_access FROM anon, authenticated;
+GRANT ALL ON public.ai_intelligence_access TO service_role;
+
+CREATE FUNCTION public.intelligence_domain_allowed(p_org uuid,p_user uuid,p_domain text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT public.user_has_org_access(p_user,p_org) AND coalesce(
+    (SELECT a.allowed FROM public.ai_intelligence_access a
+      WHERE a.organization_id=p_org AND a.user_id=p_user AND a.domain=p_domain), true)
+$$;
+REVOKE ALL ON FUNCTION public.intelligence_domain_allowed(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.intelligence_domain_allowed(uuid,uuid,text) TO service_role;

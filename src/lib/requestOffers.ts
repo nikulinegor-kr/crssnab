@@ -47,7 +47,7 @@ export async function recognizeRequestOffer(file: File) {
       reader.readAsDataURL(file);
     });
   }
-  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body });
+  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body: { ...body, organizationId: localStorage.getItem("currentOrganizationId") } });
   if (error || data?.error) throw new Error("Не удалось распознать КП. Заполните поля вручную.");
   const items = Array.isArray(data?.items) ? data.items : [];
   const basket = items.length > 0 && items.every(item => item.article && Number(item.quantity) > 0)
