@@ -65,6 +65,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const [collapsed, setCollapsed] = useState(false);
   const [archiveObject, setArchiveObject] = useState<Project | null>(null);
   const [removeObject, setRemoveObject] = useState<Project | null>(null);
+  const [showUnlinked, setShowUnlinked] = useState(false);
   const [reviewFile, setReviewFile] = useState<string | null>(null);
   const [view, setView] = useState<"rows" | "files">("rows");
   const [group, setGroup] = useState<keyof typeof groups>("material");
@@ -92,6 +93,13 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
     queryFn: () => readPages<Statement>(from => supabase.from("material_statements" as any)
       .select("id,file_name,file_url,is_recognized").eq("organization_id", org!).eq("object_id", project!.id)
       .order("created_at", { ascending: false }).order("id").range(from, from + 499) as any),
+  });
+  const unlinked = useQuery({
+    queryKey: ["material-workspace-unlinked", org],
+    enabled: Boolean(org && showUnlinked),
+    queryFn: () => readPages<Statement>(from => supabase.from("material_statements")
+      .select("id,file_name,file_url,is_recognized").eq("organization_id", org!).is("object_id", null)
+      .order("created_at", { ascending: false }).order("id").range(from, from + 499)),
   });
   const positions = useQuery({
     queryKey: ["material-workspace-rows", org, project?.id], enabled: !!project && !!org,
@@ -350,6 +358,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
 
   const selectObject = (id: string, nextView: typeof view = "rows") => {
     setCollapsed(false);
+    setShowUnlinked(false);
     setSelectedOnly(false);
     setObjectId(id);
     setSelected(new Set());
@@ -360,7 +369,27 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1800px] flex-col gap-4 pb-6">
-      <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
+        <Button variant="outline" disabled={!org} onClick={() => setShowUnlinked(true)}>Файлы без объекта</Button>
+      </div>
+      <Dialog open={showUnlinked} onOpenChange={setShowUnlinked}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Файлы без объекта</DialogTitle></DialogHeader>
+          {unlinked.isLoading && <p role="status">Загружаю файлы…</p>}
+          {unlinked.isError && <WorkspaceLoadError title="Не удалось загрузить файлы" onRetry={() => void unlinked.refetch()} />}
+          {unlinked.isSuccess && !unlinked.data.length && <p className="text-sm">Файлов без объекта нет.</p>}
+          <ul className="divide-y">
+            {unlinked.data?.map(file => <li key={file.id} className="flex items-center gap-2 py-2">
+              <span className="min-w-0 flex-1 break-words text-sm">{file.file_name}</span>
+              <Button variant="outline" aria-label={`Скачать ${file.file_name}`}
+                onClick={() => void saveStatementFile(supabase, file.file_url, org!, null, file.file_name).catch(reportError)}>
+                <Download className="size-4" />Скачать
+              </Button>
+            </li>)}
+          </ul>
+        </DialogContent>
+      </Dialog>
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
         <nav aria-label="Объекты ведомостей" className="min-w-0 rounded-xl border bg-card">
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2">

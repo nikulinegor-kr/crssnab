@@ -84,3 +84,15 @@ test("15 handlers expose no database writes or service role", async () => {
     expect(source).toContain('saved: false');
   }
 });
+
+test("unlinked legacy downloads require the caller organization and the legacy path shape", () => {
+  const org = "10000000-0000-4000-8000-000000000001";
+  const key = "10000000-0000-4000-8000-000000000002";
+  const base = "https://storage.example";
+  const path = org+"/2026/"+key+"/legacy.pdf";
+  const url = base+"/storage/v1/object/public/material-statements/"+path;
+  expect(materialStoragePath(url,base,org,null)).toBe(path);
+  expect(() => materialStoragePath(url,base,key,null)).toThrow();
+  expect(() => materialStoragePath(url.replace("/2026/","/wrong/"),base,org,null)).toThrow();
+  expect(() => materialStoragePath(url.replace("legacy.pdf","%2e%2e"),base,org,null)).toThrow();
+});
