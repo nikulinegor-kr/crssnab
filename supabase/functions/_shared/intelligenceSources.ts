@@ -1,9 +1,9 @@
 import { isUuid } from "./materialStatementAccess.ts";
-export type IntelligenceSource = { id: string; label: string; kind: "request" | "supplier" | "document" | "knowledge"; updatedAt?: string };
+export type IntelligenceSource = { id: string; label: string; kind: "request" | "supplier" | "document" | "knowledge" | "warehouse" | "task" | "material"; updatedAt?: string };
 export function collectIntelligenceSources(tool: string, input: any, result: any): IntelligenceSource[] {
   const kind = tool === "search_requests" || tool === "request_details" || tool === "compare_request_offers" ? "request"
     : tool === "search_suppliers" ? "supplier" : tool === "search_documents" ? "document"
-    : tool === "search_knowledge" ? "knowledge" : null;
+    : tool === "search_materials" ? "material" : tool === "search_knowledge" ? "knowledge" : tool === "search_warehouse" ? "warehouse" : tool === "search_tasks" ? "task" : null;
   if (!kind) return [];
   const rows = tool === "request_details" ? [{ id: input?.id, description: "Заявка", ...((input?.section === "details" && result) || {}) }]
     : tool === "compare_request_offers" ? [{id:result?.request_id,description:result?.description}]
@@ -20,7 +20,7 @@ export function sourceAppendix(sources: IntelligenceSource[]) {
   return "\n\n**Источники CRM**\n" + unique.map(s => {
     const label = escape(s.label);
     const date = s.updatedAt ? ` · ${escape(s.updatedAt.slice(0, 10))}` : "";
-    return s.kind === "request" ? `- [${label}](/requests/${s.id})${date}`
+    return s.kind === "material" ? `- [${label}](/material-statements)${date}` : s.kind === "warehouse" ? `- [${label}](/warehouse)${date}` : s.kind === "task" ? `- [${label}](/tasks)${date}` : s.kind === "request" ? `- [${label}](/requests/${s.id})${date}`
       : `- ${label} · ${s.kind === "supplier" ? "Поставщик" : s.kind === "document" ? "Документ" : "База знаний"}${date} · ${s.id}`;
   }).join("\n");
 }

@@ -19,3 +19,11 @@ test("supplier reader permits only exact approved HTTPS hosts", () => {
     "https://user@supplier.example", "https://supplier.example:8443", "file:///etc/passwd", "https://localhost"])
     expect(supplierUrl(url, hosts)).toBeNull();
 });
+
+test("warehouse, task and material sources link to existing sections", () => {
+  for (const [tool, route] of [["search_warehouse","/warehouse"],["search_tasks","/tasks"],["search_materials","/material-statements"]]) {
+    const sources=collectIntelligenceSources(tool,{},[{id,name:"Источник",title:"Источник"}]);
+    expect(sources).toHaveLength(1);
+    expect(sourceAppendix(sources)).toContain(route);
+  }
+});

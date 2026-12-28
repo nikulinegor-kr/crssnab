@@ -12,6 +12,8 @@ export const intelligenceTools = [
   { name: "request_details", description: "Данные, история, поставки или задачи доступной заявки", input_schema: schema({ id: text, section: { type: "string", enum: ["details","history","shipments","tasks","offers","items"] } }, ["id","section"]) },
   { name: "search_suppliers", description: "Поиск поставщиков организации", input_schema: schema({ query: text }, ["query"]) },
   { name: "search_materials", description: "Поиск позиций ведомостей материалов", input_schema: schema({ query: text }, ["query"]) },
+  { name: "search_warehouse", description: "Найти складскую номенклатуру и остатки", input_schema: schema({ query: text }, ["query"]) },
+  { name: "search_tasks", description: "Найти доступные задачи планировщика", input_schema: schema({ query: text }, ["query"]) },
   { name: "search_documents", description: "Найти документы объектов по названию без открытия внешних ссылок", input_schema: schema({ query: text }, ["query"]) },
   { name: "compare_request_offers", description: "Сравнить сохранённые КП доступной заявки по UUID, без выдуманных цен", input_schema: schema({ id:text },["id"]) },
   { name: "compare_offers", description: "Сравнить предоставленные КП. Курс и дополнительные расходы указываются явно, расходы в валюте сравнения", input_schema: schema({
@@ -72,6 +74,30 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
       const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
       return read(db.from("material_statement_items").select("id,name,unit,quantity,standard,type_mark,notes,statement_id")
         .eq("organization_id",org).ilike("name",`%${q}%`).limit(30));
+    }
+    case "search_warehouse": {
+      await permit("erp.warehouse");
+      const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
+      const products = await read(db.from("warehouse_products").select("id,name,article,unit,updated_at")
+        .eq("organization_id",org).ilike("name",`%${q}%`).limit(20));
+      if (!products?.length) return [];
+      const units = await read(db.from("warehouse_units").select("id,product_id")
+        .eq("organization_id",org).in("product_id",products.map((p:any)=>p.id)).limit(1000));
+      const balances = units?.length ? await read(db.from("warehouse_balances").select("unit_id,quantity,warehouse_id")
+        .eq("organization_id",org).in("unit_id",units.map((u:any)=>u.id)).limit(1000)) : [];
+      const productByUnit = new Map((units ?? []).map((u:any)=>[u.id,u.product_id]));
+      return products.map((p:any)=>({...p, balances:(balances ?? []).filter((b:any)=>productByUnit.get(b.unit_id)===p.id)
+        .map((b:any)=>({warehouse_id:b.warehouse_id,quantity:b.quantity})),
+        may_be_truncated:(units?.length ?? 0)>=1000 || (balances?.length ?? 0)>=1000}));
+    }
+    case "search_tasks": {
+      const access=await db.rpc("user_has_planner_access",{_user_id:user,_org_id:org});
+      if(access.error || access.data!==true) throw new Error("Нет доступа к задачам.");
+      const q=clean(input?.query); if(!q) throw new Error("Укажите запрос поиска.");
+      // Private tasks remain visible only to their creator or assignee.
+      return read(db.from("planner_tasks").select("id,title,status,priority,due_date,updated_at")
+        .eq("organization_id",org).or(`is_private.eq.false,created_by.eq.${user},assignee_id.eq.${user}`)
+        .ilike("title",`%${q}%`).limit(20));
     }
     case "search_documents": {
       await permit("project.documents");
@@ -153,6 +179,6 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
 export const intelligenceToolDomains: Record<string, import("./intelligenceRouting.ts").IntelligenceDomain> = {
   search_requests: "crm", request_details: "crm", prepare_request: "procurement",
   search_suppliers: "procurement", compare_request_offers: "procurement", compare_offers: "international", search_materials: "materials",
-  search_documents: "documents", search_knowledge: "knowledge", executive_summary: "executive",
+  search_warehouse: "materials", search_tasks: "crm", search_documents: "documents", search_knowledge: "knowledge", executive_summary: "executive",
   validate_invoice: "finance", validate_materials: "materials", validate_logistics: "logistics",
 };
