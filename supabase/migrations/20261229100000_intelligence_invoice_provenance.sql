@@ -1,3 +1,18 @@
+-- The legacy table was originally introduced by Drizzle. A Supabase-only
+-- installation may not have it yet. Match the legacy definition when absent.
+-- Reconcile the Drizzle migration journal before running either chain in production.
+CREATE TABLE IF NOT EXISTS public.request_invoice_extracts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_id uuid NOT NULL REFERENCES public.requests(id) ON DELETE CASCADE,
+  file_path text NOT NULL,
+  extracted jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid NOT NULL,
+  UNIQUE (request_id, file_path)
+);
+ALTER TABLE public.request_invoice_extracts ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.request_invoice_extracts TO authenticated;
+GRANT ALL ON public.request_invoice_extracts TO service_role;
 -- Preserve historical extraction rows. Unknown provenance forces a fresh extraction.
 ALTER TABLE public.request_invoice_extracts
   ADD COLUMN source_hash text,

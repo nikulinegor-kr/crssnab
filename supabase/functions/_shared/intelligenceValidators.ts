@@ -1,12 +1,20 @@
 import { Decimal, dec, zero } from "./decimal.ts";
+import { compareInvoiceToOffer } from "./invoiceComparison.ts";
 type RecordData = Record<string, any>;
 const optional = (v: unknown): Decimal | null => v === null || v === undefined ? null : dec(v);
 const money = (v: Decimal | null) => v?.fixed() ?? null;
+// Measurements retain up to six decimals; monetary amounts still use two.
+const measure = (v: Decimal | null) => {
+  if (!v) return null;
+  const [whole, fraction] = v.fixed(6).split(".");
+  return whole + "." + fraction.replace(/0+$/, "").padEnd(2, "0");
+};
 const list = (v: unknown): RecordData[] => {
   if(!Array.isArray(v))return [];
   if(v.length>2000 || v.some(x=>!x || typeof x!=="object" || Array.isArray(x)))throw new Error("Некорректный список строк.");
   return v;
 };
+
 const sum = (xs: Decimal[]) => xs.reduce((a,b)=>a.add(b),zero());
 
 export function validateInvoice(data: RecordData) {
@@ -45,29 +53,21 @@ export function validateInvoice(data: RecordData) {
   });
   const gross=net.add(vat);
   const diffs:Record<string,string|null>={net:source.net?money(source.net.sub(net)):null,vat:source.vat?money(source.vat.sub(vat)):null,gross:source.gross?money(source.gross.sub(gross)):null};
-  const commercial:RecordData[]=[]; let offerNet:Decimal|null=null,offerVat:Decimal|null=null,offerGross:Decimal|null=null;
-  if(data.agreed_offer) {
-    try {
-      offerNet=sum(list(data.agreed_offer.items).map(i=>dec(i.quantity).mul(dec(i.unit_price)).sub(optional(i.discount)??zero())));
-      offerVat=mode==="vat"&&rate?offerNet.mul(rate).round():zero(); offerGross=offerNet.add(offerVat);
-      const current=list(data.items), agreed=list(data.agreed_offer.items);
-      current.slice(0,agreed.length).forEach((item,i)=>{
-        try { const a=agreed[i], delta=dec(item.quantity).mul(dec(item.unit_price)).sub(optional(item.discount)??zero()).sub(dec(a.quantity).mul(dec(a.unit_price)));
-          if(item.name===a.name && delta.compare(zero())!==0)commercial.push({type:"commercial_difference",name:item.name,difference_net:money(delta)});
-        } catch { /* incomplete lines are not compared */ }
-      });
-    } catch { commercial.push({type:"undetermined",description:"agreed offer has incomplete line data"}); }
-  }
-  const commercialNet=sum(commercial.filter(x=>x.difference_net!=null).map(x=>dec(x.difference_net)));
-  const commercialGross=mode==="vat"&&rate?commercialNet.mul(dec(1).add(rate)).round():null;
-  const arithmeticGross=diffs.gross!==null?dec(diffs.gross):null;
+  const comparison = data.agreed_offer ? compareInvoiceToOffer(data, data.agreed_offer) : null;
+  // Never infer a commercial difference from unmatched or incomparable rows.
+  const commercial:RecordData[] = [];
+  const commercialNet = comparison?.commercial_net != null ? dec(comparison.commercial_net) : null;
+  const commercialGross = comparison?.commercial_gross != null ? dec(comparison.commercial_gross) : null;
+  const offerNet = comparison?.offer_net != null ? dec(comparison.offer_net) : null;
+  const offerVat = comparison?.offer_vat != null ? dec(comparison.offer_vat) : null;
+  const offerGross = comparison?.offer_gross != null ? dec(comparison.offer_gross) : null;
   const failed=badLines||Object.values(diffs).some(v=>v!==null&&v!=="0.00");
   return {source:data,lines,calculated:{net:money(net),vat:money(vat),gross:money(gross)},
     source_totals:{net:money(source.net),vat:money(source.vat),gross:money(source.gross)},source_differences:diffs,arithmetic_differences:diffs,
     agreed_offer:{net:money(offerNet),vat:money(offerVat),gross:money(offerGross)},commercial_differences:commercial,
     commercial_difference_net:money(commercialNet),commercial_difference_gross:money(commercialGross),
-    overall_difference_gross:arithmeticGross&&commercialGross?money(arithmeticGross.add(commercialGross)):null,
-    errors,warnings,arithmetic_status:errors.length||mode==="unknown"?"undetermined":failed?"failed":"passed"};
+    overall_difference_gross:comparison?.overall_gross ?? null,
+    errors,warnings,...(comparison ? { comparison } : {}),arithmetic_status:errors.length||mode==="unknown"?"undetermined":failed?"failed":"passed"};
 }
 
 function massKg(value: Decimal, unit: string, conversions: RecordData): Decimal | null {
@@ -79,6 +79,7 @@ function massKg(value: Decimal, unit: string, conversions: RecordData): Decimal 
 }
 export function validateMaterials(data: RecordData) {
   const errors:string[]=[],warnings:string[]=[],rows:RecordData[]=[],merged=new Map<string,{item:RecordData; quantity:Decimal; price:Decimal|null; cost:Decimal|null}>();
+  let knownCost=zero();
   const duplicate_documents:RecordData[]=[],seen=new Map<string,unknown>();
   for(const doc of list(data.documents)){
     if(doc.sha256&&seen.has(doc.sha256))duplicate_documents.push({sha256:doc.sha256,files:[seen.get(doc.sha256),doc.file]});
@@ -97,6 +98,7 @@ export function validateMaterials(data: RecordData) {
       else {row.total_mass_kg=null;warnings.push(`item ${i+1}: mass is not determined`);}
     }catch {errors.push(`item ${i+1}: invalid mass`);row.total_mass_kg=null;}
     row.cost=price?money(quantity.mul(price)):null;row.status=price?"ok":"undetermined";
+    if(price) knownCost=knownCost.add(quantity.mul(price));
     const key=JSON.stringify(["name_normalized","name","category","type","grade","gost","thickness","diameter","ral","unit"].map(k=>item[k]??null));
     if(item.merge!==false){
       const prev=merged.get(key);
@@ -106,10 +108,10 @@ export function validateMaterials(data: RecordData) {
   });
   const mergedOut=[...merged.entries()].map(([key,m])=>({key:JSON.parse(key),name:m.item.name_normalized??m.item.name,
     quantity:money(m.quantity),unit:m.item.unit,price:money(m.price),cost:money(m.cost)}));
-  const totalCost=sum(mergedOut.filter(x=>x.cost!==null).map(x=>dec(x.cost)));
+  const totalCost=knownCost.round();
   const totalMass=sum(rows.filter(x=>x.total_mass_kg!=null).map(x=>dec(x.total_mass_kg)));
   return {source:data,rows,merged:mergedOut,duplicate_documents,calculated:{total_cost:money(totalCost),total_mass_kg:money(totalMass)},
-    errors,warnings,status:errors.length||rows.some(r=>r.status==="undetermined")?"undetermined":"passed"};
+    errors,warnings,status:errors.length||duplicate_documents.length||rows.some(r=>r.status==="undetermined")?"undetermined":"passed"};
 }
 
 function day(value: unknown): number | null {
@@ -129,28 +131,28 @@ export function validateLogistics(data:RecordData){
   list(data.cargo).forEach((cargo,i)=>{
     const row:RecordData={index:i+1,source:cargo};rows.push(row);
     let n:Decimal;
-    try{n=dec(cargo.quantity??1);}catch{errors.push(`cargo ${i+1}: invalid quantity`);row.status="undetermined";return;}
+    try{n=dec(cargo.quantity);}catch{errors.push(`cargo ${i+1}: invalid quantity`);row.status="undetermined";return;}
     if(n.compare(zero())<0)errors.push(`cargo ${i+1}: negative quantity`);
     row.quantity=money(n);
     try{
       const dims=["length","width","height"].map(k=>cargo[k]==null?null:lengthM(dec(cargo[k]),cargo[`${k}_unit`]??"m"));
       if(dims.every((v):v is Decimal=>v!==null)){
-        const unit=dims.reduce((a,b)=>a.mul(b),dec(1)).round(),total=unit.mul(n).round();
-        row.unit_volume_m3=money(unit);row.total_volume_m3=money(total);volume=volume.add(total);
+        const unit=dims.reduce((a,b)=>a.mul(b),dec(1)),total=unit.mul(n);
+        row.unit_volume_m3=measure(unit);row.total_volume_m3=measure(total);volume=volume.add(total);
       }else{row.unit_volume_m3=row.total_volume_m3=null;warnings.push(`cargo ${i+1}: volume is undetermined`);}
     }catch{errors.push(`cargo ${i+1}: invalid dimensions`);}
     for(const field of ["net_mass","gross_mass"]){
       try{
         const value=cargo[field]==null?null:massKg(dec(cargo[field]),cargo[`${field}_unit`]??"kg",{});
-        const total=value?.mul(n).round()??null;row[`${field}_kg`]=money(total);
+        const total=value?.mul(n)??null;row[`${field}_kg`]=measure(total);
         if(field==="gross_mass"&&total)mass=mass.add(total);
       }catch{errors.push(`cargo ${i+1}: invalid ${field}`);}
     }
     try{
       row.volumetric_mass_kg=cargo.volumetric_coefficient!=null&&row.total_volume_m3!=null?
-        money(dec(row.total_volume_m3).mul(dec(cargo.volumetric_coefficient))):null;
+        measure(dec(row.total_volume_m3).mul(dec(cargo.volumetric_coefficient))):null;
       const gross=optional(row.gross_mass_kg),vol=optional(row.volumetric_mass_kg);
-      row.chargeable_mass_kg=gross?money(vol&&vol.compare(gross)>0?vol:gross):null;
+      row.chargeable_mass_kg=gross?measure(vol&&vol.compare(gross)>0?vol:gross):null;
       let transport:Decimal|null=null;
       if(cargo.rate!=null&&cargo.rate_basis){
         const rate=dec(cargo.rate),charge=optional(row.chargeable_mass_kg),v=optional(row.total_volume_m3);
@@ -170,6 +172,6 @@ export function validateLogistics(data:RecordData){
     }catch{errors.push(`cargo ${i+1}: invalid tariff or date`);}
     row.status=errors.length?"undetermined":"ok";
   });
-  return {source:data,rows,calculated:{total_volume_m3:money(volume),total_gross_mass_kg:money(mass),transport_cost:money(cost)},
+  return {source:data,rows,calculated:{total_volume_m3:measure(volume),total_gross_mass_kg:measure(mass),transport_cost:money(cost)},
     errors,warnings,status:errors.length||warnings.length?"undetermined":"passed"};
 }

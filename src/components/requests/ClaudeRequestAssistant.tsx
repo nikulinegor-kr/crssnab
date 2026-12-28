@@ -62,7 +62,7 @@ function parseReply(content: string): Partial<AssistantReply> {
 export function ClaudeRequestAssistant({requestId,organizationId,onBack,documentUrls=[]}: {requestId:string;organizationId:string;onBack:()=>void;documentUrls?:string[]}) {
  const qc=useQueryClient();const [question,setQuestion]=useState("");const [pending,setPending]=useState(false);const [error,setError]=useState("");const [letter,setLetter]=useState(false);const [letterType,setLetterType]=useState("quote");const [supplier,setSupplier]=useState("");
  const [invoiceOpen,setInvoiceOpen]=useState(false), [invoicePath,setInvoicePath]=useState("");
- const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[]}|null>(null);
+ const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean}|null>(null);
  const invoiceFiles=documentUrls.flatMap(url=>{const p=extractStoragePath(url);return p && ["request-documents","request-photos"].includes(p.bucket) && /\.(pdf|png|jpe?g|webp)$/i.test(p.path) ? [{path:p.bucket+"/"+p.path,name:p.path.split("/").at(-1)||"Счёт"}] : [];});
  const validateInvoice=async()=>{
   if(!invoicePath||pending)return;setPending(true);setError("");setInvoiceResult(null);
@@ -70,7 +70,7 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
    const {data,error}=await supabase.functions.invoke("ai-validate-invoice",{body:{requestId,filePath:invoicePath}});
    if(error||!data?.validation)throw new Error("Не удалось проверить счёт.");
    const v=data.validation;
-   setInvoiceResult({status:v.arithmetic_status,gross:v.calculated?.gross??null,warnings:v.warnings??[],errors:v.errors??[]});
+   setInvoiceResult({status:v.arithmetic_status,gross:v.calculated?.gross??null,warnings:v.warnings??[],errors:v.errors??[],duplicateCount:(data.duplicates?.sources?.length??0)+(data.duplicates?.identitySources?.length??0),duplicatesChecked:data.duplicates?.checked===true});
   }catch(e){setError(e instanceof Error?e.message:"Не удалось проверить счёт.");}
   finally{setPending(false);}
  };
@@ -106,6 +106,8 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
     <p>{invoiceResult.status==="passed"?"Расчёт совпадает":invoiceResult.status==="failed"?"Обнаружены расхождения":"Недостаточно данных для проверки"}</p>
     {invoiceResult.gross&&invoiceResult.status!=="undetermined"&&<p>Расчётная сумма с НДС: {invoiceResult.gross}</p>}
     {!!(invoiceResult.warnings.length+invoiceResult.errors.length)&&<p>Проверьте полноту исходных данных и НДС.</p>}
+    {invoiceResult.duplicatesChecked === false && <p>Проверка совпадающих файлов недоступна.</p>}
+    {!!invoiceResult.duplicateCount && <p>Найдены возможные дубли в доступных заявках: {invoiceResult.duplicateCount}. Проверьте вручную.</p>}
     <p className="text-muted-foreground">Источник: {invoiceFiles.find(f=>f.path===invoicePath)?.name}. Распознавание требует проверки.</p>
    </div>}
  </div>}

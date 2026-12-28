@@ -112,9 +112,9 @@
           "gross": null
         },
         "commercial_differences": [],
-        "commercial_difference_net": "0.00",
-        "commercial_difference_gross": "0.00",
-        "overall_difference_gross": "0.00",
+        "commercial_difference_net": null,
+        "commercial_difference_gross": null,
+        "overall_difference_gross": null,
         "errors": [],
         "warnings": [],
         "arithmetic_status": "passed"
@@ -203,9 +203,9 @@
           "gross": null
         },
         "commercial_differences": [],
-        "commercial_difference_net": "0.00",
-        "commercial_difference_gross": "0.00",
-        "overall_difference_gross": "0.00",
+        "commercial_difference_net": null,
+        "commercial_difference_gross": null,
+        "overall_difference_gross": null,
         "errors": [],
         "warnings": [],
         "arithmetic_status": "passed"
@@ -276,7 +276,7 @@
           "gross": null
         },
         "commercial_differences": [],
-        "commercial_difference_net": "0.00",
+        "commercial_difference_net": null,
         "commercial_difference_gross": null,
         "overall_difference_gross": null,
         "errors": [],

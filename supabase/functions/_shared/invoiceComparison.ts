@@ -1,0 +1,75 @@
+import { dec, zero, type Decimal } from "./decimal.ts";
+
+type Data = Record<string, any>;
+type Line = { key: string; quantity: Decimal; net: Decimal };
+
+function readLines(value: unknown, mode: string, rate: Decimal): Line[] {
+  if (!Array.isArray(value) || !value.length || value.length > 2000) throw new Error("Нет строк для сравнения.");
+  const keys = new Set<string>();
+  return value.map((item: Data) => {
+    if (!item || typeof item !== "object") throw new Error("Некорректная строка.");
+    const identity = typeof item.article === "string" && item.article.trim()
+      ? "article:" + item.article.trim().toUpperCase()
+      : typeof item.name === "string" && item.name.trim()
+        ? "name:" + item.name.trim().toLocaleLowerCase("ru").replace(/\s+/g, " ") : "";
+    if (!identity || keys.has(identity)) throw new Error("Неоднозначные позиции.");
+    keys.add(identity);
+    const quantity = dec(item.quantity), price = dec(item.unit_price);
+    const discount = item.discount == null ? zero() : dec(item.discount);
+    if (quantity.compare(zero()) <= 0 || price.compare(zero()) < 0 || discount.compare(zero()) < 0)
+      throw new Error("Некорректное количество, цена или скидка.");
+    if (typeof item.price_includes_vat !== "boolean" && mode === "vat")
+      throw new Error("Не указано, включает ли цена НДС.");
+    let net = quantity.mul(price).sub(discount);
+    if (net.compare(zero()) < 0) throw new Error("Скидка превышает сумму.");
+    if (item.price_includes_vat && mode === "vat") net = net.div(dec(1).add(rate));
+    return { key: identity, quantity, net: net.round() };
+  });
+}
+
+// Compare only explicitly comparable baskets. Differences are signed invoice minus offer.
+// Shipping must be represented as a line on both documents if included in the totals.
+export function compareInvoiceToOffer(invoice: Data, offer: Data | null | undefined) {
+  const unknown = (reason: string) => ({
+    status: "undetermined" as const, reason, arithmetic_gross: null, commercial_gross: null,
+    overall_gross: null, offer_gross: null, offer_net: null, offer_vat: null, commercial_net: null,
+  });
+  if (!offer) return unknown("Согласованное КП не указано.");
+  try {
+    if (!/^[A-Z]{3}$/.test(invoice.currency ?? "") || invoice.currency !== offer.currency)
+      return unknown("Валюты отсутствуют или различаются.");
+    const mode = invoice.tax?.mode;
+    if (!["vat", "vat_zero", "no_vat"].includes(mode) || mode !== offer.tax?.mode)
+      return unknown("Налоговые режимы не совпадают или неизвестны.");
+    const rate = mode === "vat" ? dec(invoice.tax?.rate).div(dec(100)) : zero();
+    if (rate.compare(zero()) < 0 || (mode === "vat" && rate.compare(dec(1)) > 0))
+      return unknown("Некорректная ставка НДС.");
+    if (mode === "vat" && rate.compare(dec(offer.tax?.rate).div(dec(100))) !== 0)
+      return unknown("Ставки НДС различаются.");
+    const current = readLines(invoice.items, mode, rate), agreed = readLines(offer.items, mode, rate);
+    const byKey = new Map(agreed.map(line => [line.key, line]));
+    if (current.length !== agreed.length || current.some(line => {
+      const match = byKey.get(line.key);
+      return !match || match.quantity.compare(line.quantity) !== 0;
+    })) return unknown("Состав или количество позиций различается.");
+    const gross = (lines: Line[]) => lines.reduce((total, line) =>
+      total.add(line.net).add(line.net.mul(rate).round()), zero());
+    const net = (lines: Line[]) => lines.reduce((total, line) => total.add(line.net), zero());
+    const currentGross = gross(current), offerGross = gross(agreed);
+    const offerNet = net(agreed);
+    if (invoice.source_totals?.gross == null) return unknown("Итог счёта не указан.");
+    const declared = dec(invoice.source_totals.gross);
+    return {
+      status: "comparable" as const, reason: null,
+      arithmetic_gross: declared.sub(currentGross).fixed(),
+      commercial_gross: currentGross.sub(offerGross).fixed(),
+      overall_gross: declared.sub(offerGross).fixed(),
+      offer_gross: offerGross.fixed(),
+      offer_net: offerNet.fixed(),
+      offer_vat: offerGross.sub(offerNet).fixed(),
+      commercial_net: net(current).sub(offerNet).fixed(),
+    };
+  } catch (error) {
+    return unknown(error instanceof Error ? error.message : "Недостаточно данных.");
+  }
+}
