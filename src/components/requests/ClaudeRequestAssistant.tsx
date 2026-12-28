@@ -70,7 +70,7 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
      typeof o?.id==="string"&&typeof o?.supplier==="string"&&typeof o?.total==="number"&&typeof o?.currency==="string"
        ? [{id:o.id,label:o.supplier+" · "+o.total+" "+o.currency}] : []);
  }});
- const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean;cached:boolean;comparison?:{status:string;reason?:string|null;arithmetic_gross?:string;commercial_gross?:string;overall_gross?:string}}|null>(null);
+ const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean;cached:boolean;bankStatus?:string;comparison?:{status:string;reason?:string|null;arithmetic_gross?:string;commercial_gross?:string;overall_gross?:string}}|null>(null);
  const invoiceFiles=documentUrls.flatMap(url=>{const p=extractStoragePath(url);return p && ["request-documents","request-photos"].includes(p.bucket) && /\.(pdf|png|jpe?g|webp)$/i.test(p.path) ? [{path:p.bucket+"/"+p.path,name:p.path.split("/").at(-1)||"Счёт"}] : [];});
  const validateInvoice=async()=>{
   if(!invoicePath||pending)return;setPending(true);setError("");setInvoiceResult(null);
@@ -78,7 +78,7 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
    const {data,error}=await supabase.functions.invoke("ai-validate-invoice",{body:{requestId,filePath:invoicePath,offerId:offerId||undefined,comparableConfirmed:comparable}});
    if(error||!data?.validation)throw new Error("Не удалось проверить счёт.");
    const v=data.validation;
-   setInvoiceResult({status:v.arithmetic_status,gross:v.calculated?.gross??null,warnings:v.warnings??[],errors:v.errors??[],duplicateCount:(data.duplicates?.sources?.length??0)+(data.duplicates?.identitySources?.length??0),duplicatesChecked:data.duplicates?.checked===true,cached:data.cached===true,comparison:data.offerComparison??undefined});
+   setInvoiceResult({status:v.arithmetic_status,gross:v.calculated?.gross??null,warnings:v.warnings??[],errors:v.errors??[],duplicateCount:(data.duplicates?.sources?.length??0)+(data.duplicates?.identitySources?.length??0),duplicatesChecked:data.duplicates?.checked===true,cached:data.cached===true,bankStatus:data.bankCheck?.status,comparison:data.offerComparison??undefined});
   }catch(e){setError(e instanceof Error?e.message:"Не удалось проверить счёт.");}
   finally{setPending(false);}
  };
@@ -134,6 +134,8 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
     {!!(invoiceResult.warnings.length+invoiceResult.errors.length)&&<p>Проверьте полноту исходных данных и НДС.</p>}
     {invoiceResult.duplicatesChecked === false && <p>Проверка совпадающих файлов недоступна.</p>}
     {!!invoiceResult.duplicateCount && <p>Найдены возможные дубли в доступных заявках: {invoiceResult.duplicateCount}. Проверьте вручную.</p>}
+    {invoiceResult.bankStatus==="review"&&<p className="text-destructive">Реквизиты отличаются от карточки поставщика. Проверьте их независимо перед оплатой.</p>}
+    {invoiceResult.bankStatus==="undetermined"&&<p className="text-muted-foreground">Сверка банковских реквизитов не выполнена или данных недостаточно.</p>}
     {invoiceResult.cached&&<p className="text-muted-foreground">Использован сохранённый результат распознавания этого файла.</p>}
     <p className="text-muted-foreground">Источник: {invoiceFiles.find(f=>f.path===invoicePath)?.name}. Распознавание требует проверки.</p>
    </div>}

@@ -23,15 +23,13 @@ Deno.serve(async req=>{
  const parsed=schema.safeParse(await req.json().catch(()=>null));if(!parsed.success)return json({error:"Проверьте заявку и текст вопроса."},400);
  try{
   const input=parsed.data;
-  const {data:request,error:requestError}=await db.from("requests").select("*").eq("id",input.request_id).maybeSingle();
+  const {data:request,error:requestError}=await db.from("requests").select("id,organization_id,description,status,priority,object_id,quantity,unit,applicant,executor,comments,applicant_justification,contractor,amount,amount_2,amount_3,invoice_number,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,shipment_date,delivery_date,transport_company,waybill_number,commercial_offers,document_url,document_urls,photo_url,photo_urls,updated_at,created_at").eq("id",input.request_id).maybeSingle();
   if(requestError||!request)return json({error:"Заявка не найдена или нет доступа."},404);
   try { await requireAiOrganization(db,userId,request.organization_id,"crm.requests"); }
   catch (e) { return json({error:e instanceof MaterialAccessError ? e.message : "Проверка прав недоступна."},e instanceof MaterialAccessError ? e.status : 503); }
-  const aiAccess=await db.rpc("user_has_permission",{_user_id:userId,_org_id:request.organization_id,_permission_key:"ai.use"});
-  if(aiAccess.error||aiAccess.data!==true)return json({error:"Нет доступа к AI-помощнику."},403);
+  await requireAiOrganization(db,userId,request.organization_id,"ai.use");
   if(input.action==="parse_invoice") {
-   const {data:allowed,error:permissionError}=await db.rpc("can_use_trust_letters",{_user:userId,_org:request.organization_id});
-   if(permissionError||!allowed)return json({error:"Нет права на доверительные письма."},403);
+   await requireAiOrganization(db,userId,request.organization_id,"crm.trust_letters");
    if(!input.file_path)return json({error:"Выберите прикреплённый счёт."},400);
 
   }
@@ -70,7 +68,10 @@ Deno.serve(async req=>{
    const {error}=await server.from("request_invoice_extracts").upsert(row,{onConflict:"request_id,file_path"});
    if(error)throw new Error("Не удалось сохранить распознавание.");
   });const {error}=await messageServer.from("ai_messages").insert({conversation_id:conversationId,role:"assistant",content:JSON.stringify({text:"Счёт распознан",usage:result.usage,proposals:[]})});if(error)throw error;return json(result);}
-  const [{data:profile},{data:members},{data:supplier}]=await Promise.all([db.from("profiles").select("full_name,position").eq("id",userId).maybeSingle(),db.from("user_organizations").select("user_id,is_active,planner_access,role").eq("organization_id",request.organization_id).eq("is_active",true).limit(1000),input.supplier_id?db.from("suppliers").select("id,name,inn,kpp,address,email,phone,contact_person").eq("id",input.supplier_id).eq("organization_id",request.organization_id).maybeSingle():Promise.resolve({data:null})]);
+  if(input.supplier_id) await requireAiOrganization(db,userId,request.organization_id,"erp.suppliers");
+  const plannerAccess=await db.rpc("user_has_planner_access",{_user_id:userId,_org_id:request.organization_id});
+  const canReadPlanner=!plannerAccess.error && plannerAccess.data===true;
+  const [{data:profile},{data:members},{data:supplier}]=await Promise.all([db.from("profiles").select("full_name,position").eq("id",userId).maybeSingle(),canReadPlanner?db.from("user_organizations").select("user_id,is_active,planner_access,role").eq("organization_id",request.organization_id).eq("is_active",true).limit(1000):Promise.resolve({data:[]}),input.supplier_id?db.from("suppliers").select("id,name,inn,kpp,address,email,phone,contact_person").eq("id",input.supplier_id).eq("organization_id",request.organization_id).maybeSingle():Promise.resolve({data:null})]);
   const assignable=(members??[]).filter(m=>m.planner_access||["owner","admin"].includes(m.role));
   const {data:names}=await db.from("profiles").select("id,full_name,position").in("id",assignable.map(m=>m.user_id));
   const context=await executeRequestTool(db,"get_request",{id:request.id},request,userId);
@@ -106,7 +107,7 @@ Deno.serve(async req=>{
    const calls=response.content.filter((b:any)=>b.type==="tool_use");
    if(!calls.length){text=response.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");break;}
    const results=[];
-   for(const call of calls){try{let data;if(call.name==="propose_task"){const proposal=sanitizeProposal(call.input,assignable.map(m=>m.user_id));if(proposal)proposals.push(proposal);data={proposed:Boolean(proposal),created:false};}else {
+   for(const call of calls){try{let data;if(call.name==="propose_task"){if(!canReadPlanner)throw new Error("Нет доступа к задачам.");const proposal=sanitizeProposal(call.input,assignable.map(m=>m.user_id));if(proposal)proposals.push(proposal);data={proposed:Boolean(proposal),created:false};}else {
     data=await executeRequestTool(db,call.name,call.input,request,userId);
     if(call.name==="find_similar_requests")sources.push(...collectIntelligenceSources("search_requests",{},data));
    }results.push({type:"tool_result",tool_use_id:call.id,content:JSON.stringify(data)});}catch{results.push({type:"tool_result",tool_use_id:call.id,is_error:true,content:"Данные недоступны или инструмент запрещён"});}}
@@ -129,5 +130,5 @@ Deno.serve(async req=>{
   const result={text,proposals:proposals.slice(0,3),usage,conversation_id:conversationId};
   const {error}=await messageServer.from("ai_messages").insert({conversation_id:conversationId,role:"assistant",content:JSON.stringify(result)});if(error)throw new Error("Ответ получен, но не удалось сохранить диалог.");
   return json(result);
- }catch(e){return json({error:e instanceof Error?e.message:"Не удалось получить ответ Claude."},e instanceof IntelligenceGatewayError?e.status:502);}
+ }catch(e){return json({error:e instanceof Error?e.message:"Не удалось получить ответ Claude."},e instanceof IntelligenceGatewayError || e instanceof MaterialAccessError?e.status:502);}
 });

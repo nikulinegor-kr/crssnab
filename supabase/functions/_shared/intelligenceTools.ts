@@ -1,3 +1,4 @@
+import { ITEM_FIELDS, SHIPMENT_FIELDS, safeOffers, safeShipments } from "./intelligenceProjection.ts";
 import { compareOffers } from "./intelligenceComparison.ts";
 import { validateInvoice, validateMaterials, validateLogistics } from "./intelligenceValidators.ts";
 import { requireAiOrganization } from "./aiOrganizationAccess.ts";
@@ -49,15 +50,15 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
       const request = await read(db.from("requests").select("id,description,status,priority,object_id,quantity,unit,amount,amount_2,amount_3,invoice_number,invoice_number_2,invoice_number_3,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,delivery_date,shipment_date,transport_company,waybill_number,equipment_id,applicant,executor,comments,commercial_offers")
         .eq("organization_id",org).eq("id",input.id).maybeSingle());
       if (!request) throw new Error("Заявка недоступна.");
-      if (input.section === "details") return request;
+      if (input.section === "details") return { ...request, commercial_offers: safeOffers(request.commercial_offers) };
       if (input.section === "history") return {
         activities: await read(db.from("request_activities").select("action,description,created_at").eq("organization_id",org).eq("request_id",request.id).order("created_at",{ascending:false}).limit(30)),
         comments: await read(db.from("request_comments").select("content,created_at,user_id").eq("request_id",request.id).order("created_at",{ascending:false}).limit(30)),
       };
-      if (input.section === "offers") return { commercial_offers: request.commercial_offers };
-      if (input.section === "items") return read(db.from("request_items").select("*").eq("request_id",request.id).limit(100));
-      if (input.section === "shipments") return read(db.from("request_shipments").select("*").eq("organization_id",org).eq("request_id",request.id).limit(30));
-      if (input.section === "tasks") return read(db.from("planner_tasks").select("id,title,status,priority,due_date,assignee_id").eq("organization_id",org).eq("request_id",request.id).limit(50));
+      if (input.section === "offers") return { commercial_offers: safeOffers(request.commercial_offers) };
+      if (input.section === "items") return read(db.from("request_items").select(ITEM_FIELDS).eq("organization_id",org).eq("request_id",request.id).limit(100));
+      if (input.section === "shipments") { await permit("erp.shipments"); return safeShipments(await read(db.from("request_shipments").select(SHIPMENT_FIELDS).eq("organization_id",org).eq("request_id",request.id).limit(30)),org); }
+      if (input.section === "tasks") { const access = await db.rpc("user_has_planner_access",{_user_id:user,_org_id:org}); if (access.error || access.data !== true) throw new Error("Нет доступа к задачам."); return read(db.from("planner_tasks").select("id,title,status,priority,due_date,assignee_id").eq("organization_id",org).eq("request_id",request.id).limit(50)); }
       throw new Error("Раздел недоступен.");
     }
     case "search_suppliers": {
