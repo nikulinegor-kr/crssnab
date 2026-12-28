@@ -20,9 +20,9 @@ const jwt = session.data.session.access_token;
 const user_id = account.data.user.id, org = crypto.randomUUID(), other = crypto.randomUUID();
 await service.from("organizations").insert([org,other].map(id => ({id,name:"Edge fixture"}))).throwOnError();
 await service.from("user_organizations").insert({user_id,organization_id:org,role:"admin"}).throwOnError();
-async function call(body: object, expected: number, token = jwt, fn = "ai-intelligence-settings") {
+async function call(body: object, expected: number, token = jwt, fn = "ai-intelligence-settings", apikey = cfg.ANON_KEY) {
   const response = await fetch(cfg.API_URL+"/functions/v1/"+fn, {
-    method:"POST", headers: { apikey:cfg.ANON_KEY, "Content-Type":"application/json",
+    method:"POST", headers: { apikey, "Content-Type":"application/json",
       ...(token ? {Authorization:"Bearer "+token} : {}) },
     body:JSON.stringify({organizationId:org,...body}),
   });
@@ -30,8 +30,12 @@ async function call(body: object, expected: number, token = jwt, fn = "ai-intell
   return response.json();
 }
 const read = {action:"read"};
-for (const fn of ["ai-intelligence-settings","recognize-materials","classify-document","extract-material-statement","crss-intelligence","ai-validate-invoice","ai-request-fill"]) {
+for (const fn of ["ai-intelligence-settings","recognize-materials","classify-document","extract-material-statement","recognize-invoice","claude-request-assistant","crss-intelligence","ai-validate-invoice","ai-request-fill"]) {
   await call({},401,"",fn);
+  await call({},401,"invalid-token",fn);
+  // Use the same credential as Authorization and apikey so the gateway's
+  // identity broker accepts it. The handler must reject a role without a user.
+  await call({},401,cfg.SERVICE_ROLE_KEY,fn,cfg.SERVICE_ROLE_KEY);
 }
 await call({...read,organizationId:other},403);
 const objectId = crypto.randomUUID(), statementId = crypto.randomUUID();
@@ -49,6 +53,7 @@ const requests = Array.from({length:21}, (_, i) => ({
   request_date:new Date().toISOString().slice(0,10),description:"Synthetic pump "+i,
 }));
 await service.from("requests").insert(requests).throwOnError();
+await call({request_id:requests[20].id,action:"summary"},404,jwt,"claude-request-assistant");
 const ids = requests.slice(0,20).reverse().map(r=>r.id);
 const selected = await selectedRequestDetails(client,user_id,org,ids);
 assert.deepEqual(selected.map(r=>r.id),ids);
@@ -143,6 +148,7 @@ assert.deepEqual(tasks.data,[{id:confirmations[0].data}]);
 console.log("PASS concurrent task confirmation creates one task");
 await service.from("user_organizations").update({is_active:false}).eq("organization_id",org).throwOnError();
 await call(read,403);
+await call({request_id:ids[0],action:"summary"},404,jwt,"claude-request-assistant");
 assert.equal((await confirm()).error?.code,"42501");
 await assert.rejects(selectedRequestDetails(client,user_id,org,ids),{status:403});
 await assert.rejects(probe(),{status:403});
