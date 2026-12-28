@@ -31,8 +31,10 @@ function Assistant({ organizationId }: { organizationId: string }) {
   const requestIds: string[] = Array.isArray(location.state?.requestIds) ? location.state.requestIds.slice(0, 20) : [];
   const send = (text: string) => {
     if (!text.trim() || isLoading) return;
-    setQuestion("");
-    void sendMessage(text.trim(), organizationId, { pageName: "", url: location.pathname, requestIds });
+    const typed = text === question;
+    if (typed) setQuestion("");
+    void sendMessage(text.trim(), organizationId, { pageName: "", url: location.pathname, requestIds })
+      .then(ok => { if (!ok) setQuestion(current => current || text); });
   };
   return <>
     <section className="mx-auto flex min-h-[65dvh] max-w-4xl flex-col gap-4 rounded-xl border bg-card p-4 sm:p-6">

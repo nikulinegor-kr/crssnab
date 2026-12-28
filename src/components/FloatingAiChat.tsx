@@ -102,12 +102,11 @@ export function FloatingAiChat() {
   const handleSendWithContext = useCallback((text: string) => {
     if (!text.trim() || !currentOrgId || isLoading) return;
     const ctx = getPageContext(location.pathname);
-    sendMessage(text.trim(), currentOrgId, ctx);
+    return sendMessage(text.trim(), currentOrgId, ctx);
   }, [currentOrgId, isLoading, sendMessage, location.pathname]);
 
   const handleSend = () => {
-    handleSendWithContext(input);
-    setInput("");
+    void handleSendWithContext(input)?.then(ok => { if (ok) setInput(value => value === input ? "" : value); });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -158,6 +157,7 @@ export function FloatingAiChat() {
               variant="ghost"
               size="icon"
               className="h-7 w-7"
+              disabled={isLoading}
               onClick={startNewConversation}
               aria-label="Новый разговор"
             >
