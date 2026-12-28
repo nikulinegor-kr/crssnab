@@ -155,6 +155,7 @@ SPEC (спецификация — перечень материалов в сп
       try {
         const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
+          signal: AbortSignal.timeout(30000),
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${lovableApiKey}` },
           body: JSON.stringify({
             model: "google/gemini-2.5-flash-lite",
@@ -165,7 +166,7 @@ SPEC (спецификация — перечень материалов в сп
             temperature: 0.1, max_tokens: 500,
           }),
         });
-        if (!aiResponse.ok) { console.error("[classify] AI failed:", await aiResponse.text()); return { type: "RC", scores: {} }; }
+        if (!aiResponse.ok) { console.error("[classify] AI failed:", aiResponse.status); return { type: "RC", scores: {} }; }
         const aiData = await aiResponse.json();
         let content = (aiData.choices?.[0]?.message?.content || "{}").replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
         const result = JSON.parse(content);
@@ -483,6 +484,7 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
       const pdfBase64 = encodeBase64(chunkBytes);
       const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
+        signal: AbortSignal.timeout(120000),
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${lovableApiKey}` },
         body: JSON.stringify({
           model: "google/gemini-2.5-flash",
@@ -495,8 +497,7 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
       });
 
       if (!aiResponse.ok) {
-        const errText = await aiResponse.text();
-        console.error("AI API error:", errText, { chunkIndex, totalChunks });
+        console.error("AI API error:", aiResponse.status, { chunkIndex, totalChunks });
         throw new Error(`AI recognition failed on part ${chunkIndex}/${totalChunks}`);
       }
 
@@ -506,12 +507,11 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
       const parsedRows = parseRowsWithRecovery(normalizedContent);
 
       if (!parsedRows) {
-        const preview = normalizedContent.substring(0, 500);
         if (!normalizedContent.includes("[")) {
-          console.warn("Chunk returned no material rows", { chunkIndex, totalChunks, finishReason, preview });
+          console.warn("Chunk returned no material rows", { chunkIndex, totalChunks, finishReason });
           return [];
         }
-        console.error("Failed to parse AI response", { chunkIndex, totalChunks, finishReason, preview });
+        console.error("Failed to parse AI response", { chunkIndex, totalChunks, finishReason });
         throw new Error(`Failed to parse AI response on part ${chunkIndex}/${totalChunks}`);
       }
 

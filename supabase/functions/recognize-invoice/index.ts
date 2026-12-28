@@ -113,6 +113,7 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
 
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
+      signal: AbortSignal.timeout(60000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
@@ -126,7 +127,6 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
     });
 
     if (!response.ok) {
-      const errText = await response.text();
       console.error("AI API error:", response.status);
       throw new Error(`AI API error: ${response.status}`);
     }

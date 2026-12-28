@@ -194,6 +194,7 @@ Deno.serve(async (req) => {
               "https://ai.gateway.lovable.dev/v1/chat/completions",
               {
                 method: "POST",
+                signal: AbortSignal.timeout(30000),
                 headers: {
                   "Content-Type": "application/json",
                   Authorization: `Bearer ${lovableApiKey}`,
@@ -240,11 +241,10 @@ Deno.serve(async (req) => {
                   method = "ai";
                 }
               } catch (parseErr) {
-                console.error("[classify-document] Failed to parse AI response:", content, parseErr);
+                console.error("[classify-document] Failed to parse AI response");
               }
             } else {
-              const errText = await aiResponse.text();
-              console.error(`[classify-document] AI request failed: ${aiResponse.status} ${errText}`);
+              console.error(`[classify-document] AI request failed: ${aiResponse.status}`);
             }
           }
         } catch (aiErr) {
