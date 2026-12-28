@@ -16,6 +16,8 @@ const schema = z.discriminatedUnion("action", [
     profiles: z.array(profile).length(3).refine(xs => new Set(xs.map(x => x.profile)).size === 3) }),
   z.object({ action: z.literal("access"), organizationId: z.string().uuid(), userId: z.string().uuid(),
     domain: z.enum(["executive","procurement","finance","materials","logistics","international","documents","crm","knowledge"]), allowed: z.boolean() }),
+  z.object({ action: z.literal("feature"), organizationId: z.string().uuid(),
+    domain: z.enum(["executive","procurement","finance","materials","logistics","international","documents","crm","knowledge"]), enabled: z.boolean() }),
   z.object({ action: z.literal("knowledge"), organizationId: z.string().uuid(), title: z.string().trim().min(1).max(200), content: z.string().trim().min(1).max(30000) }),
   z.object({ action: z.literal("instruction"), organizationId: z.string().uuid(),
     domain: z.enum(["executive","procurement","finance","materials","logistics","international","documents","crm","knowledge"]),
@@ -53,6 +55,13 @@ Deno.serve(async req => {
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить доступ.");
       return Response.json({ success: true }, { headers });
     }
+    if (input.action === "feature") {
+      const { error } = await service.from("ai_intelligence_features").upsert({
+        organization_id:org, domain:input.domain, enabled:input.enabled, updated_by:userId, updated_at:new Date().toISOString(),
+      });
+      if (error) throw new MaterialAccessError(503, "Не удалось изменить функцию AI.");
+      return Response.json({ success:true }, { headers });
+    }
     if (input.action === "knowledge") {
       const { error } = await db.from("ai_intelligence_knowledge").insert({ organization_id: org, title: input.title, content: input.content, created_by: userId });
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить материал.");
@@ -65,23 +74,24 @@ Deno.serve(async req => {
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить инструкцию.");
       return Response.json({ version: data }, { headers });
     }
-    const [limits, profiles, instructions, usage, recent, knowledge, access, members] = await Promise.all([
+    const [limits, profiles, instructions, usage, recent, knowledge, access, members, features] = await Promise.all([
       db.from("ai_intelligence_limits").select("*").eq("organization_id", org).maybeSingle(),
       db.from("ai_intelligence_profiles").select("*").eq("organization_id", org),
       db.from("ai_intelligence_instructions").select("*").eq("organization_id", org).order("version", { ascending: false }).limit(200),
       service.rpc("intelligence_monthly_usage", { p_org: org }),
       db.from("ai_intelligence_usage").select("id,user_id,profile,model,status,charged_micro_usd,input_tokens,output_tokens,created_at")
         .eq("organization_id", org).order("created_at", { ascending: false }).limit(50),
-      db.from("ai_intelligence_knowledge").select("id,title,content,created_at").eq("organization_id", org).order("created_at", { ascending: false }).limit(100),
+      service.from("ai_intelligence_knowledge").select("id,title,content,created_at").eq("organization_id", org).order("created_at", { ascending: false }).limit(100),
       service.from("ai_intelligence_access").select("user_id,domain,allowed").eq("organization_id", org),
       db.from("user_organizations").select("user_id").eq("organization_id", org).eq("is_active", true).limit(1000),
+      service.from("ai_intelligence_features").select("domain,enabled").eq("organization_id",org),
     ]);
-    if ([limits, profiles, instructions, usage, recent, knowledge, access, members].some(r => r.error)) throw new MaterialAccessError(503, "Настройки AI недоступны.");
+    if ([limits, profiles, instructions, usage, recent, knowledge, access, members, features].some(r => r.error)) throw new MaterialAccessError(503, "Настройки AI недоступны.");
     const ids = (members.data ?? []).map((m: any) => m.user_id);
     const names = ids.length ? await db.from("profiles").select("id,full_name").in("id", ids) : { data: [], error: null };
     if (names.error) throw new MaterialAccessError(503, "Список сотрудников недоступен.");
     const users = ids.map((id: string) => ({ id, name: names.data?.find((n: any) => n.id === id)?.full_name ?? id }));
-    return Response.json({ access: access.data, users, limits: limits.data, profiles: profiles.data, instructions: instructions.data,
+    return Response.json({ features: features.data, access: access.data, users, limits: limits.data, profiles: profiles.data, instructions: instructions.data,
       usage: usage.data, recent: recent.data, knowledge: knowledge.data, models }, { headers });
   } catch (error) { return materialErrorResponse(error, headers); }
 });

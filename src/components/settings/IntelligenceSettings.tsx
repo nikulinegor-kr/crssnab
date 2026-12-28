@@ -13,6 +13,7 @@ const labels: Record<string, string> = { fast: "Быстрый", work: "Рабо
 type Profile = { profile: typeof profiles[number]; provider: string; model: string; input_rate: string; output_rate: string; max_output_tokens: number };
 type Instruction = { domain: string; version: number; content: string };
 type Data = {
+  features: Array<{domain:string;enabled:boolean}>;
   limits: null | { monthly_budget_micro_usd: number; user_budget_micro_usd: number };
   profiles: Array<{ profile: string; provider: string; model: string; input_micro_usd_per_million: number; output_micro_usd_per_million: number; max_output_tokens: number }>;
   instructions: Instruction[]; users: Array<{id:string;name:string}>; access: Array<{user_id:string;domain:string;allowed:boolean}>; models: Record<string, string[]>; knowledge: Array<{id:string;title:string;content:string}>;
@@ -112,6 +113,16 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
         {data.instructions.filter(i => i.domain === domain).map(i => <div key={i.version} className="flex items-center justify-between gap-2 text-sm">
           <span>Версия {i.version}</span><Button variant="outline" size="sm" onClick={() => setInstruction(i.content)}>Загрузить в редактор</Button>
         </div>)}
+      </section>
+      <section className="space-y-3">
+        <h3 className="font-semibold">Функции организации</h3>
+        {domains.map(d=><label key={d} className="flex items-center gap-2 text-sm">
+          <input type="checkbox" disabled={busy} checked={data.features.find(f=>f.domain===d)?.enabled??true}
+            onChange={e=>{const enabled=e.target.checked; void run(async()=>{
+              await invoke({action:"feature",domain:d,enabled}); await load();
+            });}}/>
+          {labels[d]}
+        </label>)}
       </section>
       <section className="space-y-3">
         <h3 className="font-semibold">Доступ сотрудников</h3>
