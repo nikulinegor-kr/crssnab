@@ -9,7 +9,12 @@ import { useShipmentsSummary } from "@/hooks/useRequestShipments";
 import { isPartiallyDelivered, ShipmentsProgressChip } from "./RequestShipmentsTree";
 import { cn } from "@/lib/utils";
 
-interface Props {
+interface Selection {
+  selectedIds?: ReadonlySet<string>;
+  onToggle?: (id: string) => void;
+}
+
+interface Props extends Selection {
   requests: Request[];
   isLoading?: boolean;
   onOpen: (request: Request) => void;
@@ -20,10 +25,18 @@ interface Props {
 
 let savedScroll = 0;
 
-export const MobileRequestRow = ({ request, onOpen, arrivalLabel = "Приход", attentionFilter, shipmentProgress }: { request: Request; onOpen: (r: Request) => void; arrivalLabel?: string; attentionFilter?: string | null; shipmentProgress?: { total: number; delivered: number } }) => {
+export const MobileRequestRow = ({ request, selectedIds, onToggle, onOpen, arrivalLabel = "Приход", attentionFilter, shipmentProgress }: Selection & { request: Request; onOpen: (r: Request) => void; arrivalLabel?: string; attentionFilter?: string | null; shipmentProgress?: { total: number; delivered: number } }) => {
   const overdue = isArrivalOverdue(request);
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li className="flex items-start border-b border-border last:border-b-0">
+      {onToggle && (
+        <label className="-ml-3 flex size-11 shrink-0 cursor-pointer items-center justify-center">
+          <input type="checkbox" className="size-4 accent-primary"
+            aria-label={`Выбрать заявку «${request.description || "Без названия"}»`}
+            checked={selectedIds?.has(request.id) ?? false}
+            onChange={() => onToggle(request.id)} />
+        </label>
+      )}
       <button id={`request-open-${request.id}`} type="button" onClick={() => onOpen(request)} className="block w-full min-w-0 px-0 py-3 text-left [overflow-wrap:anywhere]">
         <span className="block break-words text-[15px] font-medium leading-snug text-foreground">{request.description || "—"}</span>
         <span className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]">
@@ -45,7 +58,7 @@ export const MobileRequestRow = ({ request, onOpen, arrivalLabel = "Приход
   );
 };
 
-export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true, arrivalLabel, attentionFilter }: Props) => {
+export const MobileRequestList = ({ requests, selectedIds, onToggle, isLoading, onOpen, grouped = true, arrivalLabel, attentionFilter }: Props) => {
   const ref = useRef<HTMLDivElement>(null);
   const listId = useId();
   const [activePhase, setActivePhase] = useState<string | null>();
@@ -68,7 +81,7 @@ export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true,
   return (
     <div ref={ref} onScroll={(e) => { savedScroll = e.currentTarget.scrollTop; }} className="mobile-request-list min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-card pb-[calc(6rem+env(safe-area-inset-bottom))]">
       {!grouped ? (
-        <ul className="px-4">{requests.map(request => <MobileRequestRow key={request.id} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} attentionFilter={attentionFilter} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
+        <ul className="px-4">{requests.map(request => <MobileRequestRow key={request.id} selectedIds={selectedIds} onToggle={onToggle} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} attentionFilter={attentionFilter} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
       ) : groups.map(phase => {
         const expanded = expandedPhase === phase.key;
         const limit = limits[phase.key] ?? 8;
@@ -91,7 +104,7 @@ export const MobileRequestList = ({ requests, isLoading, onOpen, grouped = true,
             </h2>
             <div id={contentId} hidden={!expanded} className="px-4">
               {expanded && <>
-                <ul>{phase.items.slice(0, limit).map(request => <MobileRequestRow key={request.id} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} attentionFilter={attentionFilter} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
+                <ul>{phase.items.slice(0, limit).map(request => <MobileRequestRow key={request.id} selectedIds={selectedIds} onToggle={onToggle} request={request} onOpen={onOpen} arrivalLabel={arrivalLabel} attentionFilter={attentionFilter} shipmentProgress={shipmentProgress?.[request.id]} />)}</ul>
                 {phase.items.length > limit && <button type="button" className="min-h-11 w-full border-t text-sm font-medium text-primary" onClick={() => setLimits(current => ({ ...current, [phase.key]: limit + 20 }))}>Показать ещё ({phase.items.length - limit})</button>}
               </>}
             </div>

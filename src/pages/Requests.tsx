@@ -1,3 +1,4 @@
+import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
 import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -51,6 +52,8 @@ const Requests = () => {
   const { currentOrgId } = useCurrentOrganization();
   const { canCreate } = useUserRole();
   const isMobile = useIsMobile();
+  const { hasPermission } = useUserPermissions();
+  const canAnalyze = hasPermission("ai.use");
 
   // Tab state
   const [activeTab, setActiveTab] = useState<"active" | "archived" | "procurement" | "favorites">("active");
@@ -72,6 +75,9 @@ const Requests = () => {
   // Selection state
   const navigate = useNavigate();
   const [selectedRequestIds, setSelectedRequestIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    setSelectedRequestIds(new Set());
+  }, [currentOrgId, activeTab]);
   const [panelRequestOrder, setPanelRequestOrder] = useState<Request[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [isDownloadingInvoices, setIsDownloadingInvoices] = useState(false);
@@ -563,7 +569,7 @@ const Requests = () => {
                   Сбросить фильтры ({requests?.length} всего)
                 </button>
               )}
-              {selectedRequestIds.size > 0 && (
+              {canAnalyze && selectedRequestIds.size > 0 && (
                 <Button type="button" variant="outline" size="sm" className="ml-2"
                   disabled={selectedRequestIds.size > 20}
                   title={selectedRequestIds.size > 20 ? "Выберите не более 20 заявок для одного анализа" : "Анализ выбранных заявок"}
@@ -740,7 +746,11 @@ const Requests = () => {
           />
 
           {/* Bulk Actions Toolbar */}
-          <RequestsBulkActions
+          {isMobile && selectedRequestIds.size > 0 ? (
+            <Button className="min-h-11 shrink-0" variant="outline" onClick={() => setSelectedRequestIds(new Set())}>
+              Снять выделение ({selectedRequestIds.size})
+            </Button>
+          ) : <RequestsBulkActions
             requests={requests}
             filteredRequests={filters.filteredRequests}
             selectedRequestIds={selectedRequestIds}
@@ -750,7 +760,7 @@ const Requests = () => {
             setIsSending={setIsSending}
             onBulkDelete={handleBulkDelete}
             isArchiveTab={false}
-          />
+          />}
 
           {filters.hasUrlFilters && <div role="status" className="flex flex-wrap items-center gap-x-1 rounded-md border border-border bg-muted px-3 text-xs text-muted-foreground">
             <span>Отфильтровано с панели руководителя: {filters.urlFilterDescription}</span><span>·</span>
@@ -763,6 +773,8 @@ const Requests = () => {
                 requests={visibleRequests}
                 attentionFilter={filters.specialDateFilter}
                 isLoading={isLoading}
+                selectedIds={selectedRequestIds}
+                onToggle={canAnalyze ? toggleRequestSelection : undefined}
                 grouped={groupByPhase}
                 onOpen={handleEditClick}
               />
