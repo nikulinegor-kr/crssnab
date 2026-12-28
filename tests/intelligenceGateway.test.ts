@@ -16,17 +16,24 @@ test("connection test caps output, checks provider and settles usage", async () 
     return { error: null, data: name === "intelligence_domain_allowed" ? true : name.startsWith("reserve")
       ? [{ reservation_id: "r", provider: "openai", model: "gpt-6-luna", max_output_tokens: 64 }] : null };
   } };
+  let reply = "OK";
   const fetcher = (async (_url: unknown, init: RequestInit) => {
     const payload = JSON.parse(String(init.body));
     expect(payload.max_completion_tokens).toBe(64);
     expect(payload.reasoning_effort).toBe("none");
-    return Response.json({ choices: [{ message: { content: "OK" } }], usage: { prompt_tokens: 10, completion_tokens: 1 } });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: reply } }], usage: { prompt_tokens: 10, completion_tokens: 1 } });
   }) as typeof fetch;
-  await intelligenceClaude({ ledger, organizationId: "org", userId: "user", profile: "fast", domain: "crm",
+  const probe = (expectedModel = "gpt-6-luna") => intelligenceClaude({ expectedModel, expectedReply: "OK", ledger, organizationId: "org", userId: "user", profile: "fast", domain: "crm",
     providers: { openai: { key: "test", models: ["gpt-6-luna"] } }, expectedProvider: "openai", maxOutput: 64,
     body: { messages: [{ role: "user", content: "OK" }] }, fetcher });
+  await probe();
   expect(calls[1].args.p_output).toBe(64);
   expect(calls[2].args).toMatchObject({ p_input: 10, p_output: 1, p_failed: false });
+  reply = "";
+  await expect(probe()).rejects.toMatchObject({ status: 502 });
+  expect(calls[5].args).toMatchObject({ p_input: 10, p_output: 1, p_failed: false });
+  await expect(probe("other")).rejects.toMatchObject({ status: 503 });
+  expect(calls).toHaveLength(9);
 });
 
 function fixture(options: { model?: string; budget?: boolean; fail?: boolean; settleFail?: boolean } = {}) {

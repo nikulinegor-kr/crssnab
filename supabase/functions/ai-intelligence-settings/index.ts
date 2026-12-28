@@ -52,7 +52,7 @@ Deno.serve(async req => {
         throw new MaterialAccessError(400, "Сначала сохраните профиль OpenAI с актуальным тарифом.");
       try {
         await intelligenceClaude({ ledger: service, organizationId: org, userId, profile: input.profile, domain: "crm",
-          providers, expectedProvider: "openai", maxOutput: 64,
+          providers, expectedProvider: "openai", expectedModel: saved.model, expectedReply: "OK", maxOutput: 64,
           body: { messages: [{ role: "user", content: "Ответь одним словом: OK" }] } });
       } catch (error) {
         if (error instanceof IntelligenceGatewayError) throw new MaterialAccessError(error.status, error.message);

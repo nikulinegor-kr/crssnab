@@ -16,7 +16,7 @@ type Ledger = { rpc: (name: string, args: Record<string, unknown>) => PromiseLik
 type GatewayOptions = {
   ledger: Ledger; organizationId: string; userId: string; profile: IntelligenceProfile;
   domain: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
-  maxOutput?: number; expectedProvider?: string;
+  maxOutput?: number; expectedProvider?: string; expectedReply?: string; expectedModel?: string;
 };
 
 // Binary input is accepted only through the dedicated, validated document entry point.
@@ -80,7 +80,8 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
   };
   const provider = options.providers?.[reservation.provider] ?? (reservation.provider === "anthropic" && !options.providers ? { key: apiKey, models: allowedModels ?? [] } : undefined);
   const outputCeiling = Math.min(requestedOutput, reservation.max_output_tokens ?? 2048);
-  if ((options.expectedProvider && reservation.provider !== options.expectedProvider) ||
+  if ((options.expectedModel && reservation.model !== options.expectedModel) ||
+      (options.expectedProvider && reservation.provider !== options.expectedProvider) ||
       (document && reservation.provider !== "lovable") || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
     await settle(null, null, true);
     throw new IntelligenceGatewayError(503, "Модель AI не разрешена настройками сервера.");
@@ -111,7 +112,12 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
     const output = result.usage?.output_tokens;
     if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0)
       throw new Error("usage unavailable");
+    // A completed provider call is billable even when the probe response is unusable.
     await settle(input, output, false);
+    if (options.expectedReply && (result.stop_reason !== "stop" || result.content?.length !== 1 ||
+        result.content[0]?.type !== "text" || String(result.content[0].text).trim() !== options.expectedReply)) {
+      throw new IntelligenceGatewayError(502, "Модель не вернула ожидаемый ответ.");
+    }
     return result;
   } catch (error) {
     if (error instanceof IntelligenceGatewayError) throw error;
