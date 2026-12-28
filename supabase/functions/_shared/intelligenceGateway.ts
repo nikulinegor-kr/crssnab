@@ -15,7 +15,7 @@ export class IntelligenceGatewayError extends Error {
 type Ledger = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: any }> };
 type GatewayOptions = {
   ledger: Ledger; organizationId: string; userId: string; profile: IntelligenceProfile;
-  domain?: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
+  domain: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
 };
 
 // Binary input is accepted only through the dedicated, validated document entry point.
@@ -36,7 +36,8 @@ export async function intelligenceDocument(options: Omit<GatewayOptions, "body">
 
 async function runIntelligence(options: GatewayOptions, document?: { url: string; maxOutput?: number; inputTokenCeiling: number }) {
   const { ledger, organizationId, userId, profile, body, apiKey, allowedModels } = options;
-  if (options.domain) {
+  if (!options.domain) throw new IntelligenceGatewayError(403, "Профиль AI не указан.");
+  {
     const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: options.domain });
     if (access.error) throw new IntelligenceGatewayError(503, "Проверка доступа AI недоступна.");
     if (access.data !== true) throw new IntelligenceGatewayError(403, "Нет доступа к этому профилю AI.");

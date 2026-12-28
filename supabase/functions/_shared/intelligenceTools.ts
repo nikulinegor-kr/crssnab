@@ -1,5 +1,5 @@
 import { ITEM_FIELDS, SHIPMENT_FIELDS, safeOffers, safeShipments } from "./intelligenceProjection.ts";
-import { compareOffers } from "./intelligenceComparison.ts";
+import { compareOffers, compareRequestOffers } from "./intelligenceComparison.ts";
 import { validateInvoice, validateMaterials, validateLogistics } from "./intelligenceValidators.ts";
 import { requireAiOrganization } from "./aiOrganizationAccess.ts";
 import { isUuid, MaterialAccessError } from "./materialStatementAccess.ts";
@@ -13,6 +13,7 @@ export const intelligenceTools = [
   { name: "search_suppliers", description: "Поиск поставщиков организации", input_schema: schema({ query: text }, ["query"]) },
   { name: "search_materials", description: "Поиск позиций ведомостей материалов", input_schema: schema({ query: text }, ["query"]) },
   { name: "search_documents", description: "Найти документы объектов по названию без открытия внешних ссылок", input_schema: schema({ query: text }, ["query"]) },
+  { name: "compare_request_offers", description: "Сравнить сохранённые КП доступной заявки по UUID, без выдуманных цен", input_schema: schema({ id:text },["id"]) },
   { name: "compare_offers", description: "Сравнить предоставленные КП. Курс и дополнительные расходы указываются явно, расходы в валюте сравнения", input_schema: schema({
     target_currency: text, offers: { type: "array", items: { type: "object", properties: {
       supplier: text, currency: text, amount: text, rate: text, extra_cost: text, days: { type: "number" }, incoterm: text
@@ -76,6 +77,14 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
       await permit("project.documents");
       const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
       return read(db.from("object_documents").select("id,name,doc_type,object_id,created_at").eq("organization_id",org).ilike("name",`%${q}%`).limit(20));
+    }
+    case "compare_request_offers": {
+      await permit("crm.requests");
+      if (!isUuid(input?.id)) throw new Error("Некорректная заявка.");
+      const request=await read(db.from("requests").select("id,description,commercial_offers")
+        .eq("organization_id",org).eq("id",input.id).maybeSingle());
+      if (!request) throw new Error("Заявка недоступна.");
+      return { request_id:request.id, description:request.description, ...compareRequestOffers(request.commercial_offers) };
     }
     case "compare_offers": {
       await permit("crm.requests");
@@ -143,7 +152,7 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
 
 export const intelligenceToolDomains: Record<string, import("./intelligenceRouting.ts").IntelligenceDomain> = {
   search_requests: "crm", request_details: "crm", prepare_request: "procurement",
-  search_suppliers: "procurement", compare_offers: "international", search_materials: "materials",
+  search_suppliers: "procurement", compare_request_offers: "procurement", compare_offers: "international", search_materials: "materials",
   search_documents: "documents", search_knowledge: "knowledge", executive_summary: "executive",
   validate_invoice: "finance", validate_materials: "materials", validate_logistics: "logistics",
 };

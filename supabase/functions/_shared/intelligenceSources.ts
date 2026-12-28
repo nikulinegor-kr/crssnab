@@ -1,11 +1,12 @@
 import { isUuid } from "./materialStatementAccess.ts";
 export type IntelligenceSource = { id: string; label: string; kind: "request" | "supplier" | "document" | "knowledge"; updatedAt?: string };
 export function collectIntelligenceSources(tool: string, input: any, result: any): IntelligenceSource[] {
-  const kind = tool === "search_requests" || tool === "request_details" ? "request"
+  const kind = tool === "search_requests" || tool === "request_details" || tool === "compare_request_offers" ? "request"
     : tool === "search_suppliers" ? "supplier" : tool === "search_documents" ? "document"
     : tool === "search_knowledge" ? "knowledge" : null;
   if (!kind) return [];
   const rows = tool === "request_details" ? [{ id: input?.id, description: "Заявка", ...((input?.section === "details" && result) || {}) }]
+    : tool === "compare_request_offers" ? [{id:result?.request_id,description:result?.description}]
     : Array.isArray(result) ? result : [];
   return rows.filter((r: any) => r && isUuid(r.id)).map((r: any) => ({
     id: r.id, kind, label: String(r.description ?? r.name ?? r.title ?? "Источник").slice(0, 160),
