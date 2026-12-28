@@ -1,0 +1,70 @@
+import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { z } from "npm:zod@3.23.8";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { isUuid, MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
+
+const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Content-Type": "application/json" };
+const integer = z.number().int().positive().max(1_000_000_000_000).refine(Number.isSafeInteger);
+const profile = z.object({
+  profile: z.enum(["fast", "work", "complex"]), provider: z.enum(["anthropic","openai"]), model: z.string().min(1).max(100),
+  input_rate: integer, output_rate: integer, max_output_tokens: z.number().int().min(2048).max(16000),
+});
+const schema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("read"), organizationId: z.string().uuid() }),
+  z.object({ action: z.literal("configure"), organizationId: z.string().uuid(), monthly: integer, perUser: integer,
+    profiles: z.array(profile).length(3).refine(xs => new Set(xs.map(x => x.profile)).size === 3) }),
+  z.object({ action: z.literal("knowledge"), organizationId: z.string().uuid(), title: z.string().trim().min(1).max(200), content: z.string().trim().min(1).max(30000) }),
+  z.object({ action: z.literal("instruction"), organizationId: z.string().uuid(),
+    domain: z.enum(["executive","procurement","finance","materials","logistics","international","documents","crm","knowledge"]),
+    content: z.string().trim().min(1).max(8000) }),
+]);
+Deno.serve(async req => {
+  if (req.method === "OPTIONS") return new Response(null, { headers });
+  try {
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId, url } = await materialUserClient(req);
+    const parsed = schema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success || !isUuid(parsed.data.organizationId)) throw new MaterialAccessError(400, "Проверьте настройки.");
+    const input = parsed.data, org = input.organizationId;
+    const admin = await db.rpc("user_is_org_admin", { _user_id: userId, _org_id: org });
+    if (admin.error) throw new MaterialAccessError(503, "Проверка прав недоступна.");
+    if (admin.data !== true) throw new MaterialAccessError(403, "Требуются права администратора.");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!serviceKey) throw new MaterialAccessError(503, "Сервис настроек недоступен.");
+    const service = createClient(url, serviceKey);
+    const providers = intelligenceProviders(name => Deno.env.get(name));
+    const models = Object.fromEntries(Object.entries(providers).filter(([,p]) => p.key && p.models.length).map(([name,p]) => [name,p.models]));
+    if (input.action === "configure") {
+      if (input.profiles.some(p => !models[p.provider]?.includes(p.model))) throw new MaterialAccessError(400, "Модель не разрешена сервером.");
+      const { error } = await service.rpc("configure_intelligence", { p_org: org, p_monthly: input.monthly,
+        p_user: input.perUser, p_profiles: input.profiles });
+      if (error) throw new MaterialAccessError(503, "Не удалось сохранить настройки.");
+      return Response.json({ success: true }, { headers });
+    }
+    if (input.action === "knowledge") {
+      const { error } = await db.from("ai_intelligence_knowledge").insert({ organization_id: org, title: input.title, content: input.content, created_by: userId });
+      if (error) throw new MaterialAccessError(503, "Не удалось сохранить материал.");
+      return Response.json({ success: true }, { headers });
+    }
+    if (input.action === "instruction") {
+      const { data, error } = await service.rpc("append_intelligence_instruction", {
+        p_org: org, p_domain: input.domain, p_content: input.content, p_user: userId,
+      });
+      if (error) throw new MaterialAccessError(503, "Не удалось сохранить инструкцию.");
+      return Response.json({ version: data }, { headers });
+    }
+    const [limits, profiles, instructions, usage, recent, knowledge] = await Promise.all([
+      db.from("ai_intelligence_limits").select("*").eq("organization_id", org).maybeSingle(),
+      db.from("ai_intelligence_profiles").select("*").eq("organization_id", org),
+      db.from("ai_intelligence_instructions").select("*").eq("organization_id", org).order("version", { ascending: false }).limit(200),
+      service.rpc("intelligence_monthly_usage", { p_org: org }),
+      db.from("ai_intelligence_usage").select("id,user_id,profile,model,status,charged_micro_usd,input_tokens,output_tokens,created_at")
+        .eq("organization_id", org).order("created_at", { ascending: false }).limit(50),
+      db.from("ai_intelligence_knowledge").select("id,title,content,created_at").eq("organization_id", org).order("created_at", { ascending: false }).limit(100),
+    ]);
+    if ([limits, profiles, instructions, usage, recent, knowledge].some(r => r.error)) throw new MaterialAccessError(503, "Настройки AI недоступны.");
+    return Response.json({ limits: limits.data, profiles: profiles.data, instructions: instructions.data,
+      usage: usage.data, recent: recent.data, knowledge: knowledge.data, models }, { headers });
+  } catch (error) { return materialErrorResponse(error, headers); }
+});

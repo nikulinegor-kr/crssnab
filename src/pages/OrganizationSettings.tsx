@@ -22,6 +22,7 @@ import { ParticipantsManagement } from "@/components/settings/ParticipantsManage
 import { ProfileSettings } from "@/components/settings/ProfileSettings";
 import { DeadlineReminderSettings } from "@/components/settings/DeadlineReminderSettings";
 import { ObjectsManagement } from "@/components/settings/ObjectsManagement";
+import { IntelligenceSettings } from "@/components/settings/IntelligenceSettings";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import ErrorLogsPage from "@/pages/ErrorLogsPage";
 import { OrganizationDataExport } from "@/components/settings/OrganizationDataExport";
@@ -169,6 +170,9 @@ const OrganizationSettings = () => {
             </SettingsSection>
             <SettingsSection title="Настройки заявок" description="Статусы, приоритеты и поля заявок" icon={FileText}>
               <RequestSettings organizationId={currentOrgId!} />
+            </SettingsSection>
+            <SettingsSection title="CRSS Intelligence" description="Модели, бюджет, инструкции и журнал AI" icon={Bot}>
+              <IntelligenceSettings key={currentOrgId!} organizationId={currentOrgId!} />
             </SettingsSection>
             <SettingsSection title="Объекты" description="Управление объектами для заявок" icon={Building2}>
               <ObjectsManagement />

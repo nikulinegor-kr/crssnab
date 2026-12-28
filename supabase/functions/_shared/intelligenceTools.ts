@@ -1,0 +1,125 @@
+import { validateInvoice, validateMaterials, validateLogistics } from "./intelligenceValidators.ts";
+import { requireAiOrganization } from "./aiOrganizationAccess.ts";
+import { isUuid, MaterialAccessError } from "./materialStatementAccess.ts";
+
+export type RequestDraft = { description: string; quantity: number; unit: string; priority?: string; object_id?: string; comments?: string; duplicates?: Array<{ id: string; description: string; status: string }> };
+const schema = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties, required, additionalProperties: false });
+const text = { type: "string" };
+export const intelligenceTools = [
+  { name: "search_requests", description: "Поиск доступных заявок организации по описанию", input_schema: schema({ query: text }, ["query"]) },
+  { name: "request_details", description: "Данные, история, поставки или задачи доступной заявки", input_schema: schema({ id: text, section: { type: "string", enum: ["details","history","shipments","tasks","offers","items"] } }, ["id","section"]) },
+  { name: "search_suppliers", description: "Поиск поставщиков организации", input_schema: schema({ query: text }, ["query"]) },
+  { name: "search_materials", description: "Поиск позиций ведомостей материалов", input_schema: schema({ query: text }, ["query"]) },
+  { name: "search_knowledge", description: "Поиск по корпоративным инструкциям", input_schema: schema({ query: text }, ["query"]) },
+  { name: "executive_summary", description: "Сводка доступных заявок за последние 30 дней", input_schema: schema({}, []) },
+  { name: "validate_invoice", description: "Проверить арифметику счёта по предоставленным исходным данным", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
+  { name: "validate_materials", description: "Проверить количество, массу и стоимость материалов по исходным данным", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
+  { name: "validate_logistics", description: "Рассчитать перевозку по указанным тарифам и параметрам груза", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
+  { name: "prepare_request", description: "Подготовить черновик заявки для проверки в форме. Не сохраняет заявку.", input_schema: schema({
+    description: text, quantity: { type: "number" }, unit: text, priority: text, object_id: text, comments: text,
+  }, ["description","quantity","unit"]) },
+];
+const clean = (v: unknown) => String(v ?? "").replace(/[^\p{L}\p{N}\s.-]/gu, " ").trim().slice(0, 100);
+export async function executeIntelligenceTool(db: any, user: string, org: string, name: string, input: any,
+  drafts: RequestDraft[]) {
+  const permit = (key: string) => requireAiOrganization(db, user, org, key);
+  const read = async (q: any) => {
+    const { data, error } = await q;
+    if (error) throw new Error("Данные недоступны.");
+    return data;
+  };
+  switch (name) {
+    case "search_requests": {
+      await permit("crm.requests");
+      const q = clean(input?.query);
+      if (!q) throw new Error("Укажите запрос поиска.");
+      return read(db.from("requests").select("id,request_number,description,status,priority,object_id,quantity,unit,delivery_date,created_at")
+        .eq("organization_id", org).ilike("description", `%${q}%`).order("created_at",{ascending:false}).limit(20));
+    }
+    case "request_details": {
+      await permit("crm.requests");
+      if (!isUuid(input?.id)) throw new Error("Некорректная заявка.");
+      const request = await read(db.from("requests").select("id,request_number,description,status,priority,object_id,quantity,unit,amount,amount_2,amount_3,invoice_number,invoice_number_2,invoice_number_3,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,delivery_date,shipment_date,transport_company,waybill_number,equipment_id,applicant,executor,comments,commercial_offers")
+        .eq("organization_id",org).eq("id",input.id).maybeSingle());
+      if (!request) throw new Error("Заявка недоступна.");
+      if (input.section === "details") return request;
+      if (input.section === "history") return {
+        activities: await read(db.from("request_activities").select("action,description,created_at").eq("organization_id",org).eq("request_id",request.id).order("created_at",{ascending:false}).limit(30)),
+        comments: await read(db.from("request_comments").select("content,created_at,user_id").eq("request_id",request.id).order("created_at",{ascending:false}).limit(30)),
+      };
+      if (input.section === "offers") return { commercial_offers: request.commercial_offers };
+      if (input.section === "items") return read(db.from("request_items").select("*").eq("request_id",request.id).limit(100));
+      if (input.section === "shipments") return read(db.from("request_shipments").select("*").eq("organization_id",org).eq("request_id",request.id).limit(30));
+      if (input.section === "tasks") return read(db.from("planner_tasks").select("id,title,status,priority,due_date,assignee_id").eq("organization_id",org).eq("request_id",request.id).limit(50));
+      throw new Error("Раздел недоступен.");
+    }
+    case "search_suppliers": {
+      await permit("erp.suppliers");
+      const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
+      return read(db.from("suppliers").select("id,name,category,nomenclature").eq("organization_id",org).ilike("name",`%${q}%`).limit(10));
+    }
+    case "search_materials": {
+      await permit("project.material_statements");
+      const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
+      return read(db.from("material_statement_items").select("id,name,unit,quantity,standard,type_mark,notes,statement_id")
+        .eq("organization_id",org).ilike("name",`%${q}%`).limit(30));
+    }
+    case "search_knowledge": {
+      const q = clean(input?.query); if (!q) throw new Error("Укажите запрос поиска.");
+      return read(db.from("ai_intelligence_knowledge").select("id,title,content,created_at").eq("organization_id",org)
+        .ilike("title",`%${q}%`).limit(10));
+    }
+    case "executive_summary": {
+      await permit("analytics.executive");
+      const since = new Date(Date.now()-30*86400000).toISOString();
+      // Aggregate in pages to avoid presenting a truncated count as a full total.
+      const groups: Record<string, number> = {}; let count = 0, overdue = 0;
+      for (let offset=0; offset<10000; offset+=1000) {
+        const rows = await read(db.from("requests").select("status,delivery_date").eq("organization_id",org)
+          .gte("created_at",since).order("id").range(offset,offset+999));
+        for (const r of rows ?? []) { count++; groups[r.status] = (groups[r.status] ?? 0)+1;
+          if (r.delivery_date && Date.parse(r.delivery_date)<Date.now() && r.status!=="Доставлено") overdue++; }
+        if ((rows?.length ?? 0)<1000) return { since, count, overdue, by_status:groups, truncated:false };
+      }
+      return { since, count, overdue, by_status:groups, truncated:true };
+    }
+    case "validate_invoice":
+    case "validate_materials":
+    case "validate_logistics": {
+      await permit(name==="validate_invoice"?"crm.requests":name==="validate_materials"?"project.material_statements":"erp.shipments");
+      const data=input?.data;
+      if(!data || typeof data!=="object" || Array.isArray(data) || JSON.stringify(data).length>60000)
+        throw new Error("Некорректные исходные данные.");
+      return name==="validate_invoice"?validateInvoice(data):name==="validate_materials"?validateMaterials(data):validateLogistics(data);
+    }
+    case "prepare_request": {
+      await permit("crm.requests");
+      const can = await db.rpc("user_can_create_requests",{_user_id:user,_org_id:org});
+      if (can.error || can.data!==true) throw new Error("Нет права создавать заявки.");
+      const description = String(input?.description ?? "").trim().slice(0,500);
+      const unit = String(input?.unit ?? "").trim().slice(0,30);
+      const quantity = Number(input?.quantity);
+      if (!description || !unit || !Number.isFinite(quantity) || quantity<1) throw new Error("Нужны описание, количество и единица.");
+      let object_id: string | undefined;
+      if (input?.object_id) {
+        if (!isUuid(input.object_id)) throw new Error("Некорректный объект.");
+        const object = await read(db.from("request_objects").select("id").eq("organization_id",org).eq("id",input.object_id).maybeSingle());
+        if (!object) throw new Error("Объект недоступен.");
+        object_id=object.id;
+      }
+      const draft: RequestDraft = { description, quantity, unit, object_id,
+        priority: ["Планово","Приоритетно","Аварийно"].includes(input?.priority) ? input.priority : undefined,
+        comments: typeof input?.comments==="string" ? input.comments.slice(0,2000) : undefined };
+      // Similar descriptions are suggestions for the user to review, never automatic matches.
+      const terms = clean(description).split(/\s+/).filter(t => t.length > 3).slice(0, 3);
+      if (terms.length) {
+        let query = db.from("requests").select("id,description,status").eq("organization_id",org);
+        for (const term of terms) query = query.ilike("description", `%${term}%`);
+        draft.duplicates = await read(query.order("created_at",{ascending:false}).limit(10));
+      }
+      if (drafts.length<3) drafts.push(draft);
+      return { prepared:true, draft, saved:false };
+    }
+    default: throw new MaterialAccessError(400,"Неизвестный инструмент.");
+  }
+}

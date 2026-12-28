@@ -1,0 +1,82 @@
+import { openAiPayload, openAiResult, type ProviderConfig } from "./intelligenceProviders.ts";
+import type { IntelligenceDomain } from "./intelligenceRouting.ts";
+
+export type IntelligenceProfile = "fast" | "work" | "complex";
+export function intelligenceProfile(domain: IntelligenceDomain, action: string): IntelligenceProfile {
+  if (action === "summary") return "fast";
+  if (domain === "finance" || domain === "international") return "complex";
+  return "work";
+}
+
+export class IntelligenceGatewayError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+type Ledger = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: any }> };
+type GatewayOptions = {
+  ledger: Ledger; organizationId: string; userId: string; profile: IntelligenceProfile;
+  body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
+};
+
+// Text/tool messages only. Binary input needs its own accounting before it can use this gateway.
+export async function intelligenceClaude(options: GatewayOptions) {
+  const { ledger, organizationId, userId, profile, body, apiKey, allowedModels } = options;
+  const serialized = JSON.stringify(body);
+  const unsupported = (value: unknown): boolean => {
+    if (!value || typeof value !== "object") return false;
+    if (Array.isArray(value)) return value.some(unsupported);
+    const obj = value as Record<string, unknown>;
+    return ["image", "image_url", "document", "audio", "video"].includes(String(obj.type)) ||
+      "cache_control" in obj || Object.values(obj).some(unsupported);
+  };
+  if (serialized.length > 120000 || unsupported(body))
+    throw new IntelligenceGatewayError(400, "Для этого содержимого требуется отдельная обработка.");
+  // UTF-8 byte length plus protocol headroom is a conservative estimate for text.
+  const inputCeiling = new TextEncoder().encode(serialized).length + 4096;
+  const requestedOutput = 16000;
+  const { data, error } = await ledger.rpc("reserve_intelligence_usage", {
+    p_org: organizationId, p_user: userId, p_profile: profile, p_input: inputCeiling, p_output: requestedOutput,
+  });
+  const reservation = Array.isArray(data) ? data[0] : null;
+  if (error || !reservation?.reservation_id) {
+    throw new IntelligenceGatewayError(error?.message?.includes("budget exceeded") ? 429 : 503,
+      error?.message?.includes("budget exceeded") ? "Лимит расходов AI исчерпан." : "Настройки AI недоступны.");
+  }
+  const settle = async (input: number | null, output: number | null, failed: boolean) => {
+    const result = await ledger.rpc("settle_intelligence_usage", {
+      p_id: reservation.reservation_id, p_input: input, p_output: output, p_failed: failed,
+    });
+    // On failure the reservation remains charged until an administrator reconciles it.
+    if (result.error) throw new IntelligenceGatewayError(503, "Не удалось учесть расход AI.");
+  };
+  const provider = options.providers?.[reservation.provider] ?? (reservation.provider === "anthropic" && !options.providers ? { key: apiKey, models: allowedModels ?? [] } : undefined);
+  const outputCeiling = Math.min(requestedOutput, reservation.max_output_tokens ?? 2048);
+  if (!provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
+    await settle(null, null, true);
+    throw new IntelligenceGatewayError(503, "Модель AI не разрешена настройками сервера.");
+  }
+  let response: Response;
+  try {
+    const openai = reservation.provider === "openai";
+    if (!openai && reservation.provider !== "anthropic") throw new Error("unsupported provider");
+    response = await (options.fetcher ?? fetch)(openai ? "https://api.openai.com/v1/chat/completions" : "https://api.anthropic.com/v1/messages", {
+      method: "POST", signal: AbortSignal.timeout(60000),
+      headers: openai ? { Authorization: `Bearer ${provider.key}`, "Content-Type": "application/json" }
+        : { "x-api-key": provider.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      body: JSON.stringify(openai ? openAiPayload(body, reservation.model, outputCeiling) : { ...body, model: reservation.model, max_tokens: outputCeiling }),
+    });
+    if (!response.ok) throw new Error("provider unavailable");
+    const raw = await response.json();
+    const result = openai ? openAiResult(raw) : raw;
+    const input = result.usage?.input_tokens;
+    const output = result.usage?.output_tokens;
+    if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0)
+      throw new Error("usage unavailable");
+    await settle(input, output, false);
+    return result;
+  } catch (error) {
+    if (error instanceof IntelligenceGatewayError) throw error;
+    await settle(null, null, true);
+    throw new IntelligenceGatewayError(502, "Провайдер AI временно недоступен.");
+  }
+}

@@ -1,0 +1,635 @@
+{
+  "invoice": [
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": 20
+        },
+        "source_totals": {
+          "net": "300.00",
+          "vat": "60.00",
+          "gross": "360.00"
+        },
+        "items": [
+          {
+            "name": "A",
+            "quantity": 2,
+            "unit_price": "100.00",
+            "source_amount": "200.00"
+          },
+          {
+            "name": "B",
+            "quantity": 1,
+            "unit_price": "100.00",
+            "source_amount": "100.00"
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "currency": "RUB",
+          "tax": {
+            "mode": "vat",
+            "rate": 20
+          },
+          "source_totals": {
+            "net": "300.00",
+            "vat": "60.00",
+            "gross": "360.00"
+          },
+          "items": [
+            {
+              "name": "A",
+              "quantity": 2,
+              "unit_price": "100.00",
+              "source_amount": "200.00"
+            },
+            {
+              "name": "B",
+              "quantity": 1,
+              "unit_price": "100.00",
+              "source_amount": "100.00"
+            }
+          ]
+        },
+        "lines": [
+          {
+            "index": 1,
+            "source": {
+              "name": "A",
+              "quantity": 2,
+              "unit_price": "100.00",
+              "source_amount": "200.00"
+            },
+            "calculated_net": "200.00",
+            "calculated_vat": "40.00",
+            "calculated_gross": "240.00",
+            "source_amount": "200.00",
+            "line_arithmetic_difference": "0.00",
+            "status": "ok"
+          },
+          {
+            "index": 2,
+            "source": {
+              "name": "B",
+              "quantity": 1,
+              "unit_price": "100.00",
+              "source_amount": "100.00"
+            },
+            "calculated_net": "100.00",
+            "calculated_vat": "20.00",
+            "calculated_gross": "120.00",
+            "source_amount": "100.00",
+            "line_arithmetic_difference": "0.00",
+            "status": "ok"
+          }
+        ],
+        "calculated": {
+          "net": "300.00",
+          "vat": "60.00",
+          "gross": "360.00"
+        },
+        "source_totals": {
+          "net": "300.00",
+          "vat": "60.00",
+          "gross": "360.00"
+        },
+        "source_differences": {
+          "net": "0.00",
+          "vat": "0.00",
+          "gross": "0.00"
+        },
+        "arithmetic_differences": {
+          "net": "0.00",
+          "vat": "0.00",
+          "gross": "0.00"
+        },
+        "agreed_offer": {
+          "net": null,
+          "vat": null,
+          "gross": null
+        },
+        "commercial_differences": [],
+        "commercial_difference_net": "0.00",
+        "commercial_difference_gross": "0.00",
+        "overall_difference_gross": "0.00",
+        "errors": [],
+        "warnings": [],
+        "arithmetic_status": "passed"
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": 20
+        },
+        "source_totals": {
+          "net": "83.33",
+          "vat": "16.67",
+          "gross": "100.00"
+        },
+        "items": [
+          {
+            "name": "A",
+            "quantity": 1,
+            "unit_price": "100.00",
+            "price_includes_vat": true
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "currency": "RUB",
+          "tax": {
+            "mode": "vat",
+            "rate": 20
+          },
+          "source_totals": {
+            "net": "83.33",
+            "vat": "16.67",
+            "gross": "100.00"
+          },
+          "items": [
+            {
+              "name": "A",
+              "quantity": 1,
+              "unit_price": "100.00",
+              "price_includes_vat": true
+            }
+          ]
+        },
+        "lines": [
+          {
+            "index": 1,
+            "source": {
+              "name": "A",
+              "quantity": 1,
+              "unit_price": "100.00",
+              "price_includes_vat": true
+            },
+            "calculated_net": "83.33",
+            "calculated_vat": "16.67",
+            "calculated_gross": "100.00",
+            "status": "ok"
+          }
+        ],
+        "calculated": {
+          "net": "83.33",
+          "vat": "16.67",
+          "gross": "100.00"
+        },
+        "source_totals": {
+          "net": "83.33",
+          "vat": "16.67",
+          "gross": "100.00"
+        },
+        "source_differences": {
+          "net": "0.00",
+          "vat": "0.00",
+          "gross": "0.00"
+        },
+        "arithmetic_differences": {
+          "net": "0.00",
+          "vat": "0.00",
+          "gross": "0.00"
+        },
+        "agreed_offer": {
+          "net": null,
+          "vat": null,
+          "gross": null
+        },
+        "commercial_differences": [],
+        "commercial_difference_net": "0.00",
+        "commercial_difference_gross": "0.00",
+        "overall_difference_gross": "0.00",
+        "errors": [],
+        "warnings": [],
+        "arithmetic_status": "passed"
+      }
+    },
+    {
+      "input": {
+        "currency": "USD",
+        "tax": {
+          "mode": "unknown"
+        },
+        "items": [
+          {
+            "quantity": "0.1",
+            "unit_price": "0.05"
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "currency": "USD",
+          "tax": {
+            "mode": "unknown"
+          },
+          "items": [
+            {
+              "quantity": "0.1",
+              "unit_price": "0.05"
+            }
+          ]
+        },
+        "lines": [
+          {
+            "index": 1,
+            "source": {
+              "quantity": "0.1",
+              "unit_price": "0.05"
+            },
+            "calculated_net": "0.01",
+            "calculated_vat": "0.00",
+            "calculated_gross": "0.01",
+            "status": "ok"
+          }
+        ],
+        "calculated": {
+          "net": "0.01",
+          "vat": "0.00",
+          "gross": "0.01"
+        },
+        "source_totals": {
+          "net": null,
+          "vat": null,
+          "gross": null
+        },
+        "source_differences": {
+          "net": null,
+          "vat": null,
+          "gross": null
+        },
+        "arithmetic_differences": {
+          "net": null,
+          "vat": null,
+          "gross": null
+        },
+        "agreed_offer": {
+          "net": null,
+          "vat": null,
+          "gross": null
+        },
+        "commercial_differences": [],
+        "commercial_difference_net": "0.00",
+        "commercial_difference_gross": null,
+        "overall_difference_gross": null,
+        "errors": [],
+        "warnings": [
+          "tax regime or VAT rate is unknown",
+          "source_totals.net is missing or invalid",
+          "source_totals.vat is missing or invalid",
+          "source_totals.gross is missing or invalid"
+        ],
+        "arithmetic_status": "undetermined"
+      }
+    }
+  ],
+  "materials": [
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Steel",
+            "quantity": "1.25",
+            "unit": "t",
+            "unit_price": "100.10",
+            "unit_mass": "1000"
+          },
+          {
+            "name": "Steel",
+            "quantity": "2.75",
+            "unit": "t",
+            "unit_price": "100.10",
+            "unit_mass": "1000"
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "items": [
+            {
+              "name": "Steel",
+              "quantity": "1.25",
+              "unit": "t",
+              "unit_price": "100.10",
+              "unit_mass": "1000"
+            },
+            {
+              "name": "Steel",
+              "quantity": "2.75",
+              "unit": "t",
+              "unit_price": "100.10",
+              "unit_mass": "1000"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "index": 1,
+            "source": {
+              "name": "Steel",
+              "quantity": "1.25",
+              "unit": "t",
+              "unit_price": "100.10",
+              "unit_mass": "1000"
+            },
+            "quantity": "1.25",
+            "unit": "t",
+            "price": "100.10",
+            "total_mass_kg": "1250.00",
+            "cost": "125.13",
+            "status": "ok"
+          },
+          {
+            "index": 2,
+            "source": {
+              "name": "Steel",
+              "quantity": "2.75",
+              "unit": "t",
+              "unit_price": "100.10",
+              "unit_mass": "1000"
+            },
+            "quantity": "2.75",
+            "unit": "t",
+            "price": "100.10",
+            "total_mass_kg": "2750.00",
+            "cost": "275.28",
+            "status": "ok"
+          }
+        ],
+        "merged": [
+          {
+            "key": [
+              null,
+              "Steel",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              "t"
+            ],
+            "name": "Steel",
+            "quantity": "4.00",
+            "unit": "t",
+            "price": "100.10",
+            "cost": "400.40"
+          }
+        ],
+        "duplicate_documents": [],
+        "calculated": {
+          "total_cost": "400.40",
+          "total_mass_kg": "4000.00"
+        },
+        "errors": [],
+        "warnings": [],
+        "status": "passed"
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Pipe",
+            "quantity": "3",
+            "unit": "pcs",
+            "total_mass": "2",
+            "mass_unit": "t"
+          }
+        ],
+        "documents": [
+          {
+            "sha256": "abc",
+            "file": "a"
+          },
+          {
+            "sha256": "abc",
+            "file": "b"
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "items": [
+            {
+              "name": "Pipe",
+              "quantity": "3",
+              "unit": "pcs",
+              "total_mass": "2",
+              "mass_unit": "t"
+            }
+          ],
+          "documents": [
+            {
+              "sha256": "abc",
+              "file": "a"
+            },
+            {
+              "sha256": "abc",
+              "file": "b"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "index": 1,
+            "source": {
+              "name": "Pipe",
+              "quantity": "3",
+              "unit": "pcs",
+              "total_mass": "2",
+              "mass_unit": "t"
+            },
+            "quantity": "3.00",
+            "unit": "pcs",
+            "price": null,
+            "total_mass_kg": "2000.00",
+            "cost": null,
+            "status": "undetermined"
+          }
+        ],
+        "merged": [
+          {
+            "key": [
+              null,
+              "Pipe",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              "pcs"
+            ],
+            "name": "Pipe",
+            "quantity": "3.00",
+            "unit": "pcs",
+            "price": null,
+            "cost": null
+          }
+        ],
+        "duplicate_documents": [
+          {
+            "sha256": "abc",
+            "files": [
+              "a",
+              "b"
+            ]
+          }
+        ],
+        "calculated": {
+          "total_cost": "0.00",
+          "total_mass_kg": "2000.00"
+        },
+        "errors": [],
+        "warnings": [],
+        "status": "undetermined"
+      }
+    }
+  ],
+  "logistics": [
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": 2,
+            "length": 120,
+            "length_unit": "cm",
+            "width": 100,
+            "width_unit": "cm",
+            "height": 1,
+            "gross_mass": 50,
+            "gross_mass_unit": "kg",
+            "volumetric_coefficient": 250,
+            "rate": 10,
+            "rate_basis": "kg",
+            "planned_arrival": "2026-01-01",
+            "actual_arrival": "2026-01-04"
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "cargo": [
+            {
+              "quantity": 2,
+              "length": 120,
+              "length_unit": "cm",
+              "width": 100,
+              "width_unit": "cm",
+              "height": 1,
+              "gross_mass": 50,
+              "gross_mass_unit": "kg",
+              "volumetric_coefficient": 250,
+              "rate": 10,
+              "rate_basis": "kg",
+              "planned_arrival": "2026-01-01",
+              "actual_arrival": "2026-01-04"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "index": 1,
+            "source": {
+              "quantity": 2,
+              "length": 120,
+              "length_unit": "cm",
+              "width": 100,
+              "width_unit": "cm",
+              "height": 1,
+              "gross_mass": 50,
+              "gross_mass_unit": "kg",
+              "volumetric_coefficient": 250,
+              "rate": 10,
+              "rate_basis": "kg",
+              "planned_arrival": "2026-01-01",
+              "actual_arrival": "2026-01-04"
+            },
+            "quantity": "2.00",
+            "unit_volume_m3": "1.20",
+            "total_volume_m3": "2.40",
+            "net_mass_kg": null,
+            "gross_mass_kg": "100.00",
+            "volumetric_mass_kg": "600.00",
+            "chargeable_mass_kg": "600.00",
+            "transport_cost": "6000.00",
+            "delay_days": 3,
+            "overdue": true,
+            "status": "ok"
+          }
+        ],
+        "calculated": {
+          "total_volume_m3": "2.40",
+          "total_gross_mass_kg": "100.00",
+          "transport_cost": "6000.00"
+        },
+        "errors": [],
+        "warnings": [],
+        "status": "passed"
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": 3,
+            "rate": "12.50",
+            "rate_basis": "place"
+          }
+        ]
+      },
+      "expected": {
+        "source": {
+          "cargo": [
+            {
+              "quantity": 3,
+              "rate": "12.50",
+              "rate_basis": "place"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "index": 1,
+            "source": {
+              "quantity": 3,
+              "rate": "12.50",
+              "rate_basis": "place"
+            },
+            "quantity": "3.00",
+            "unit_volume_m3": null,
+            "total_volume_m3": null,
+            "net_mass_kg": null,
+            "gross_mass_kg": null,
+            "volumetric_mass_kg": null,
+            "chargeable_mass_kg": null,
+            "transport_cost": "37.50",
+            "delay_days": null,
+            "overdue": false,
+            "status": "ok"
+          }
+        ],
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "37.50"
+        },
+        "errors": [],
+        "warnings": [
+          "cargo 1: volume is undetermined"
+        ],
+        "status": "undetermined"
+      }
+    }
+  ]
+}

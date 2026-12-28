@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 
+export type IntelligenceDraft = { description: string; quantity: number; unit: string; priority?: string; object_id?: string; comments?: string; duplicates?: Array<{ id: string; description: string; status: string }> };
 export type AiMessage = { role: "user" | "assistant"; content: string };
 
 export interface PageContext {
@@ -10,9 +11,10 @@ export interface PageContext {
   summary?: string;
 }
 
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/claude-chat`;
+const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/crss-intelligence`;
 
 export function useAiChat() {
+  const [drafts, setDrafts] = useState<IntelligenceDraft[]>([]);
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export function useAiChat() {
 
     const userMsg: AiMessage = { role: "user", content: text.trim() };
     const allMessages = [...messages, userMsg];
+    setDrafts([]);
     setMessages(allMessages);
     setIsLoading(true);
 
@@ -70,11 +73,13 @@ export function useAiChat() {
       convId = await ensureConversation(orgId, messages.length === 0 ? text.trim() : undefined);
 
       // Save user message
-      await supabase.from("ai_messages").insert({
+      const { error: userMessageError } = await supabase.from("ai_messages").insert({
         conversation_id: convId,
         role: "user",
         content: text.trim(),
       });
+
+      if (userMessageError) throw new Error("Не удалось сохранить вопрос.");
 
       abortRef.current = new AbortController();
 
@@ -86,7 +91,7 @@ export function useAiChat() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ messages: allMessages, pageContext }),
+        body: JSON.stringify({ organizationId: orgId, messages: allMessages.slice(-20), page: pageContext?.url }),
         signal: abortRef.current.signal,
       });
 
@@ -118,6 +123,7 @@ export function useAiChat() {
 
           try {
             const parsed = JSON.parse(jsonStr);
+            if (Array.isArray(parsed.drafts)) setDrafts(parsed.drafts);
             const delta = parsed.choices?.[0]?.delta?.content;
             if (delta) {
               assistantContent += delta;
@@ -139,11 +145,12 @@ export function useAiChat() {
 
       // Save assistant message
       if (assistantContent) {
-        await supabase.from("ai_messages").insert({
+        const { error: assistantMessageError } = await supabase.from("ai_messages").insert({
           conversation_id: convId,
           role: "assistant",
           content: assistantContent,
         });
+        if (assistantMessageError) toast({ title: "Ответ не сохранён", description: "Скопируйте ответ перед закрытием диалога.", variant: "destructive" });
       }
     } catch (e: any) {
       if (e.name === "AbortError") return;
@@ -163,6 +170,7 @@ export function useAiChat() {
 
   const startNewConversation = useCallback(() => {
     setMessages([]);
+    setDrafts([]);
     setConversationId(null);
   }, []);
 
@@ -173,6 +181,7 @@ export function useAiChat() {
 
   return {
     messages,
+    drafts,
     isLoading,
     conversationId,
     sendMessage,
