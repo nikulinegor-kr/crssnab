@@ -16,6 +16,7 @@ type Ledger = { rpc: (name: string, args: Record<string, unknown>) => PromiseLik
 type GatewayOptions = {
   ledger: Ledger; organizationId: string; userId: string; profile: IntelligenceProfile;
   domain: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
+  maxOutput?: number; expectedProvider?: string;
 };
 
 // Binary input is accepted only through the dedicated, validated document entry point.
@@ -59,7 +60,7 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
   if (document && (!Number.isSafeInteger(documentCeiling) || documentCeiling < 4096 || documentCeiling > 10000000))
     throw new IntelligenceGatewayError(503, "Лимит контекста документов AI не настроен.");
   const inputCeiling = new TextEncoder().encode(serialized).length + 4096 + documentCeiling;
-  const requestedOutput = document?.maxOutput ?? 16000;
+  const requestedOutput = document?.maxOutput ?? options.maxOutput ?? 16000;
   if (!Number.isSafeInteger(requestedOutput) || requestedOutput < 1 || requestedOutput > 16000)
     throw new IntelligenceGatewayError(400, "Некорректный лимит ответа AI.");
   const { data, error } = await ledger.rpc("reserve_intelligence_usage", {
@@ -79,7 +80,8 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
   };
   const provider = options.providers?.[reservation.provider] ?? (reservation.provider === "anthropic" && !options.providers ? { key: apiKey, models: allowedModels ?? [] } : undefined);
   const outputCeiling = Math.min(requestedOutput, reservation.max_output_tokens ?? 2048);
-  if ((document && reservation.provider !== "lovable") || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
+  if ((options.expectedProvider && reservation.provider !== options.expectedProvider) ||
+      (document && reservation.provider !== "lovable") || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
     await settle(null, null, true);
     throw new IntelligenceGatewayError(503, "Модель AI не разрешена настройками сервера.");
   }

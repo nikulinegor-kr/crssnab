@@ -1,10 +1,17 @@
 export type ProviderConfig = Record<string, { key: string; models: string[] }>;
+// Standard short-context USD rates, in micro-USD per million tokens.
+// https://developers.openai.com/api/docs/pricing
+export const openAiCatalog: Record<string, { input: number; output: number }> = {
+  "gpt-6-luna": { input: 100000, output: 500000 },
+  "gpt-6.2-sol": { input: 2000000, output: 10000000 },
+};
 export function intelligenceProviders(get: (name: string) => string | undefined): ProviderConfig {
   const models = (name: string) => (get(name) ?? "").split(",").map(s => s.trim()).filter(Boolean);
   return {
     anthropic: { key: get("ANTHROPIC_API_KEY") ?? "", models: models("CRSS_ANTHROPIC_MODELS") },
     lovable: { key: get("LOVABLE_API_KEY") ?? "", models: models("CRSS_LOVABLE_MODELS") },
-    openai: { key: get("OPENAI_API_KEY") ?? "", models: models("CRSS_OPENAI_MODELS") },
+    openai: { key: get("OPENAI_API_KEY") ?? "", models: (get("CRSS_OPENAI_MODELS") ?? Object.keys(openAiCatalog).join(","))
+      .split(",").map(s => s.trim()).filter(s => Object.prototype.hasOwnProperty.call(openAiCatalog, s)) },
   };
 }
 
@@ -29,6 +36,7 @@ export function openAiPayload(body: Record<string, any>, model: string, maxToken
     if (blocks.some(b => !["text", "tool_use", "tool_result"].includes(b.type))) throw new Error("unsupported message block");
   }
   return { model, messages,
+    ...(!lovable && model === "gpt-6-luna" ? { reasoning_effort: "none" } : {}),
     ...(body.tool_choice?.type === "tool" ? { tool_choice: { type: "function", function: { name: body.tool_choice.name } } } : {}), ...(lovable ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
     ...(body.tools ? { tools: body.tools.map((t: any) => ({ type: "function", function: {
       name: t.name, description: t.description, parameters: t.input_schema,

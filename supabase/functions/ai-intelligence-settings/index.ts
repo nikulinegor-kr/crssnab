@@ -1,4 +1,5 @@
-import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
+import { intelligenceProviders, openAiCatalog } from "../_shared/intelligenceProviders.ts";
+import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
@@ -12,6 +13,7 @@ const profile = z.object({
 });
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("read"), organizationId: z.string().uuid() }),
+  z.object({ action: z.literal("test_openai"), organizationId: z.string().uuid(), profile: z.enum(["fast", "work", "complex"]) }),
   z.object({ action: z.literal("configure"), organizationId: z.string().uuid(), monthly: integer, perUser: integer,
     profiles: z.array(profile).length(3).refine(xs => new Set(xs.map(x => x.profile)).size === 3) }),
   z.object({ action: z.literal("access"), organizationId: z.string().uuid(), userId: z.string().uuid(),
@@ -39,10 +41,33 @@ Deno.serve(async req => {
     const service = createClient(url, serviceKey);
     const providers = intelligenceProviders(name => Deno.env.get(name));
     const models = Object.fromEntries(Object.entries(providers).filter(([,p]) => p.key && p.models.length).map(([name,p]) => [name,p.models]));
+    if (input.action === "test_openai") {
+      if (!providers.openai.key) throw new MaterialAccessError(503, "Серверный ключ OpenAI не настроен.");
+      const { data: saved, error } = await service.from("ai_intelligence_profiles")
+        .select("provider,model,input_micro_usd_per_million,output_micro_usd_per_million")
+        .eq("organization_id", org).eq("profile", input.profile).maybeSingle();
+      const rate = saved && openAiCatalog[saved.model];
+      if (error || !saved || saved.provider !== "openai" || !providers.openai.models.includes(saved.model) ||
+          !rate || Number(saved.input_micro_usd_per_million) !== rate.input || Number(saved.output_micro_usd_per_million) !== rate.output)
+        throw new MaterialAccessError(400, "Сначала сохраните профиль OpenAI с актуальным тарифом.");
+      try {
+        await intelligenceClaude({ ledger: service, organizationId: org, userId, profile: input.profile, domain: "crm",
+          providers, expectedProvider: "openai", maxOutput: 64,
+          body: { messages: [{ role: "user", content: "Ответь одним словом: OK" }] } });
+      } catch (error) {
+        if (error instanceof IntelligenceGatewayError) throw new MaterialAccessError(error.status, error.message);
+        throw error;
+      }
+      return Response.json({ success: true, model: saved.model }, { headers });
+    }
     if (input.action === "configure") {
       if (input.profiles.some(p => !models[p.provider]?.includes(p.model))) throw new MaterialAccessError(400, "Модель не разрешена сервером.");
+      const configuredProfiles = input.profiles.map(p => {
+        const rate = p.provider === "openai" ? openAiCatalog[p.model] : null;
+        return rate ? { ...p, input_rate: rate.input, output_rate: rate.output } : p;
+      });
       const { error } = await service.rpc("configure_intelligence", { p_org: org, p_monthly: input.monthly,
-        p_user: input.perUser, p_profiles: input.profiles });
+        p_user: input.perUser, p_profiles: configuredProfiles });
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить настройки.");
       return Response.json({ success: true }, { headers });
     }
@@ -92,6 +117,7 @@ Deno.serve(async req => {
     if (names.error) throw new MaterialAccessError(503, "Список сотрудников недоступен.");
     const users = ids.map((id: string) => ({ id, name: names.data?.find((n: any) => n.id === id)?.full_name ?? id }));
     return Response.json({ features: features.data, access: access.data, users, limits: limits.data, profiles: profiles.data, instructions: instructions.data,
-      usage: usage.data, recent: recent.data, knowledge: knowledge.data, models }, { headers });
+      usage: usage.data, recent: recent.data, knowledge: knowledge.data, models,
+      openai: { keyConfigured: Boolean(providers.openai.key), rates: openAiCatalog } }, { headers });
   } catch (error) { return materialErrorResponse(error, headers); }
 });

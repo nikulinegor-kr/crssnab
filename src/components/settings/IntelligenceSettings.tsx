@@ -17,6 +17,7 @@ type Data = {
   limits: null | { monthly_budget_micro_usd: number; user_budget_micro_usd: number };
   profiles: Array<{ profile: string; provider: string; model: string; input_micro_usd_per_million: number; output_micro_usd_per_million: number; max_output_tokens: number }>;
   instructions: Instruction[]; users: Array<{id:string;name:string}>; access: Array<{user_id:string;domain:string;allowed:boolean}>; models: Record<string, string[]>; knowledge: Array<{id:string;title:string;content:string}>;
+  openai: { keyConfigured: boolean; rates: Record<string, { input: number; output: number }> };
   usage: Array<{ profile: string; requests: number; input_tokens: number; output_tokens: number; charged_micro_usd: number }>;
   recent: Array<{ id: string; profile: string; status: string; created_at: string; charged_micro_usd: number; model: string }>;
 };
@@ -35,6 +36,8 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
   const [knowledgeTitle, setKnowledgeTitle] = useState(""); const [knowledgeContent, setKnowledgeContent] = useState("");
   const [instruction, setInstruction] = useState(""); const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(""); const [failed, setFailed] = useState(false);
+  const [testProfile, setTestProfile] = useState<typeof profiles[number]>("fast");
+  const [connectionResult, setConnectionResult] = useState("");
   const invoke = useCallback(async (body: Record<string, unknown>) => {
     const { data, error } = await supabase.functions.invoke("ai-intelligence-settings", { body: { ...body, organizationId } });
     if (error) throw new Error("Настройки AI недоступны. Проверьте подключение и права администратора.");
@@ -43,6 +46,8 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
   const load = useCallback(async () => {
     const result = await invoke({ action: "read" }) as Data;
     setData(result);
+    const firstOpenAi = result.profiles.find(p => p.provider === "openai" && profiles.includes(p.profile as typeof profiles[number]));
+    if (firstOpenAi) setTestProfile(firstOpenAi.profile as typeof profiles[number]);
     setMonthly(result.limits ? dollars(result.limits.monthly_budget_micro_usd) : "");
     setPerUser(result.limits ? dollars(result.limits.user_budget_micro_usd) : "");
     setRows(profiles.map(profile => {
@@ -63,10 +68,40 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
     finally { setBusy(false); }
   };
   const change = (index: number, patch: Partial<Profile>) => setRows(old => old.map((r, i) => i === index ? { ...r, ...patch } : r));
+  const openAiRates = (model: string) => {
+    const rate = data?.openai?.rates[model];
+    return rate ? { input_rate: dollars(rate.input), output_rate: dollars(rate.output) } : {};
+  };
+  const savedOpenAi = data?.profiles.filter(p => p.provider === "openai") ?? [];
   const current = data?.instructions.find(i => i.domain === domain);
   return <div className="space-y-6">
     {message && <p role={failed ? "alert" : "status"} className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{message}</p>}
     {!data ? failed ? <Button variant="outline" onClick={() => { setFailed(false); setMessage(""); void load().catch(() => { setFailed(true); setMessage("Не удалось загрузить настройки AI."); }); }}>Повторить загрузку</Button> : <p className="text-sm text-muted-foreground">Загрузка настроек AI…</p> : <>
+      <section className="space-y-3 rounded-lg border p-3">
+        <h3 className="font-semibold">Подключение OpenAI</h3>
+        <p className="text-sm text-muted-foreground">Серверный ключ {data.openai?.keyConfigured ? "настроен." : "не настроен. Добавьте OPENAI_API_KEY в Secrets проекта Lovable Cloud / Supabase."} Ключ в CRM не вводится.</p>
+        <p className="text-sm text-muted-foreground">Проверка использует сохранённый профиль и учитывается в бюджете AI.</p>
+        <Label htmlFor="openai-test-profile" className="block">Сохранённый профиль</Label>
+        <select id="openai-test-profile" className="h-10 w-full rounded-md border bg-background px-2 text-sm sm:w-auto" value={testProfile}
+          onChange={e => { setTestProfile(e.target.value as typeof testProfile); setConnectionResult(""); }}>
+          {profiles.map(p => <option key={p} value={p} disabled={!savedOpenAi.some(s => s.profile === p)}>{labels[p]}</option>)}
+        </select>
+        <Button type="button" variant="outline" disabled={busy || !data.openai?.keyConfigured || !savedOpenAi.some(p => p.profile === testProfile)}
+          onClick={async () => {
+            setBusy(true); setConnectionResult("");
+            try {
+              const result = await invoke({ action: "test_openai", profile: testProfile });
+              setConnectionResult(`Подключение проверено · ${result.model}. Расход учтён в журнале AI.`);
+              // Refresh usage without replacing unsaved profile or budget edits.
+              try {
+                const refreshed = await invoke({ action: "read" }) as Data;
+                setData(old => old ? { ...old, usage: refreshed.usage, recent: refreshed.recent } : old);
+              } catch { /* The connection result remains valid if the journal refresh fails. */ }
+            } catch { setConnectionResult("Проверка не выполнена. Проверьте ключ, сохранённый профиль, права и бюджет."); }
+            finally { setBusy(false); }
+          }}>Проверить подключение</Button>
+        {connectionResult && <p role="status" className="text-sm">{connectionResult}</p>}
+      </section>
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => {
         await invoke({ action: "configure", monthly: micros(monthly), perUser: micros(perUser),
           profiles: rows.map(r => ({ ...r, input_rate: micros(r.input_rate), output_rate: micros(r.output_rate) })) });
@@ -83,16 +118,19 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
           <legend className="px-1 text-sm font-medium">{labels[r.profile]}</legend>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1"><Label htmlFor={`provider-${i}`}>Провайдер</Label>
-              <select id={`provider-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.provider} onChange={e => change(i, { provider: e.target.value, model: data.models[e.target.value]?.[0] ?? "" })}>
+              <select id={`provider-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.provider} onChange={e => {
+                const provider = e.target.value, model = data.models[provider]?.[0] ?? "";
+                change(i, { provider, model, ...(provider === "openai" ? openAiRates(model) : { input_rate: "", output_rate: "" }) });
+              }}>
                 <option value="">Выберите</option>{Object.keys(data.models).map(p => <option key={p} value={p}>{p}</option>)}
               </select></div>
             <div className="space-y-1"><Label htmlFor={`model-${i}`}>Модель</Label>
-              <select id={`model-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.model} onChange={e => change(i, { model: e.target.value })}>
+              <select id={`model-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.model} onChange={e => change(i, { model: e.target.value, ...(r.provider === "openai" ? openAiRates(e.target.value) : {}) })}>
                 <option value="">Выберите модель</option>{(data.models[r.provider] ?? []).map(m => <option key={m} value={m}>{m}</option>)}
               </select></div>
             {(["input_rate", "output_rate"] as const).map(key => <div key={key} className="space-y-1">
               <Label htmlFor={`${key}-${i}`}>{key === "input_rate" ? "Вход, USD" : "Выход, USD"}</Label>
-              <Input id={`${key}-${i}`} type="number" min="0.000001" step="0.000001" required value={r[key]} onChange={e => change(i, { [key]: e.target.value })} />
+              <Input id={`${key}-${i}`} type="number" min="0.000001" step="0.000001" required readOnly={r.provider === "openai"} value={r[key]} onChange={e => change(i, { [key]: e.target.value })} />
             </div>)}
             <div className="space-y-1"><Label htmlFor={`tokens-${i}`}>Лимит ответа</Label><Input id={`tokens-${i}`} type="number" min={2048} max={16000} value={r.max_output_tokens} onChange={e => change(i, { max_output_tokens: Number(e.target.value) })} /></div>
           </div>

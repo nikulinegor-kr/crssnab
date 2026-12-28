@@ -1,5 +1,33 @@
 import { test, expect } from "bun:test";
 import { intelligenceClaude, intelligenceProfile, IntelligenceGatewayError } from "../supabase/functions/_shared/intelligenceGateway";
+import { intelligenceProviders, openAiPayload } from "../supabase/functions/_shared/intelligenceProviders";
+
+test("OpenAI catalog is server-configured and ignores unknown models", () => {
+  const env: Record<string, string> = { OPENAI_API_KEY: "server-only", CRSS_OPENAI_MODELS: "gpt-6-luna,unknown" };
+  expect(intelligenceProviders(k => env[k]).openai).toEqual({ key: "server-only", models: ["gpt-6-luna"] });
+  expect(intelligenceProviders(() => undefined).openai.key).toBe("");
+  expect(openAiPayload({ messages: [] }, "gpt-6-luna", 64).reasoning_effort).toBe("none");
+});
+
+test("connection test caps output, checks provider and settles usage", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const ledger = { rpc: async (name: string, args: Record<string, unknown>) => {
+    calls.push({ name, args });
+    return { error: null, data: name === "intelligence_domain_allowed" ? true : name.startsWith("reserve")
+      ? [{ reservation_id: "r", provider: "openai", model: "gpt-6-luna", max_output_tokens: 64 }] : null };
+  } };
+  const fetcher = (async (_url: unknown, init: RequestInit) => {
+    const payload = JSON.parse(String(init.body));
+    expect(payload.max_completion_tokens).toBe(64);
+    expect(payload.reasoning_effort).toBe("none");
+    return Response.json({ choices: [{ message: { content: "OK" } }], usage: { prompt_tokens: 10, completion_tokens: 1 } });
+  }) as typeof fetch;
+  await intelligenceClaude({ ledger, organizationId: "org", userId: "user", profile: "fast", domain: "crm",
+    providers: { openai: { key: "test", models: ["gpt-6-luna"] } }, expectedProvider: "openai", maxOutput: 64,
+    body: { messages: [{ role: "user", content: "OK" }] }, fetcher });
+  expect(calls[1].args.p_output).toBe(64);
+  expect(calls[2].args).toMatchObject({ p_input: 10, p_output: 1, p_failed: false });
+});
 
 function fixture(options: { model?: string; budget?: boolean; fail?: boolean; settleFail?: boolean } = {}) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
