@@ -1,4 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authorizeMaterialStatement, downloadMaterialPdf, materialErrorResponse, MaterialAccessError } from "../_shared/materialStatementAccess.ts";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 
@@ -14,14 +15,11 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { fileUrl, statementId, organizationId } = await req.json();
-
-    if (!fileUrl || !statementId || !organizationId) {
-      return new Response(
-        JSON.stringify({ error: "fileUrl, statementId, organizationId required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    if (req.method !== "POST") return Response.json({ error: "Метод не поддерживается." }, { status: 405, headers: corsHeaders });
+    const { statementId, organizationId, objectId } = await req.json().catch(() => ({}));
+    const { db, userId, url } = await materialUserClient(req);
+    const { statement, path } = await authorizeMaterialStatement(db, userId, statementId, url, { organizationId, objectId });
+    if (statement.file_type !== "pdf") throw new MaterialAccessError(422, "Ожидается PDF.");
 
     const lovableApiKey = Deno.env.get("LOVABLE_API_KEY");
     if (!lovableApiKey) {
@@ -34,81 +32,6 @@ Deno.serve(async (req) => {
     const MAX_SOURCE_PDF_BYTES = 45 * 1024 * 1024;
     const AI_TARGET_CHUNK_BYTES = 10 * 1024 * 1024;
     const AI_HARD_CHUNK_BYTES = 12 * 1024 * 1024;
-
-    const sourceTooLargeError = "Файл слишком большой для распознавания в облаке (макс. 45 МБ). Сожмите или разбейте PDF.";
-
-    // ═══════════════════════════════════════════════
-    // PDF DOWNLOAD & SPLIT
-    // ═══════════════════════════════════════════════
-    const downloadPdfWithCap = async (url: string, maxBytes: number): Promise<Uint8Array> => {
-      let headSize: number | null = null;
-      try {
-        const headResponse = await fetch(url, { method: "HEAD" });
-        if (headResponse.ok) {
-          const header = headResponse.headers.get("content-length");
-          headSize = header ? Number(header) : null;
-        }
-      } catch { /* Some hosts block HEAD */ }
-
-      if (headSize !== null && Number.isFinite(headSize) && headSize > maxBytes) {
-        throw new Error(sourceTooLargeError);
-      }
-
-      let pdfResponse = await fetch(url);
-      if (!pdfResponse.ok || !pdfResponse.body) {
-        // Fallback: file may live in a private bucket and the link expired / is public-form.
-        const m = url.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);
-        if (m) {
-          const admin = createClient(
-            Deno.env.get("SUPABASE_URL")!,
-            Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-          );
-          let path = m[2];
-          try { path = decodeURIComponent(path); } catch { /* keep raw */ }
-          const { data: signed } = await admin.storage.from(m[1]).createSignedUrl(path, 1800);
-          if (signed?.signedUrl) pdfResponse = await fetch(signed.signedUrl);
-        }
-      }
-      if (!pdfResponse.ok || !pdfResponse.body) {
-        throw new Error(`Не удалось скачать файл (HTTP ${pdfResponse.status}). Ссылка недействительна или файл недоступен.`);
-      }
-
-      const lengthHeader = pdfResponse.headers.get("content-length");
-      const declaredSize = lengthHeader ? Number(lengthHeader) : null;
-      if (declaredSize !== null && Number.isFinite(declaredSize) && declaredSize > maxBytes) {
-        throw new Error(sourceTooLargeError);
-      }
-
-      const reader = pdfResponse.body.getReader();
-      if (declaredSize !== null && Number.isFinite(declaredSize) && declaredSize > 0) {
-        const bytes = new Uint8Array(declaredSize);
-        let offset = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (!value) continue;
-          offset += value.length;
-          if (offset > maxBytes) { await reader.cancel(); throw new Error(sourceTooLargeError); }
-          bytes.set(value, offset - value.length);
-        }
-        return offset === bytes.length ? bytes : bytes.slice(0, offset);
-      }
-
-      const chunks: Uint8Array[] = [];
-      let totalBytes = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        totalBytes += value.length;
-        if (totalBytes > maxBytes) { await reader.cancel(); throw new Error(sourceTooLargeError); }
-        chunks.push(value);
-      }
-      const pdfBytes = new Uint8Array(totalBytes);
-      let offset = 0;
-      for (const chunk of chunks) { pdfBytes.set(chunk, offset); offset += chunk.length; }
-      return pdfBytes;
-    };
 
     const splitPdfForAi = async (pdfBytes: Uint8Array): Promise<Uint8Array[]> => {
       if (pdfBytes.byteLength <= AI_HARD_CHUNK_BYTES) return [pdfBytes];
@@ -601,7 +524,7 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
     // ═══════════════════════════════════════════════
     // EXECUTE: download, classify, recognize
     // ═══════════════════════════════════════════════
-    const pdfBytes = await downloadPdfWithCap(fileUrl, MAX_SOURCE_PDF_BYTES);
+    const pdfBytes = await downloadMaterialPdf(db, path, MAX_SOURCE_PDF_BYTES);
     const pdfChunks = await splitPdfForAi(pdfBytes);
 
     console.log("[recognize] Starting document type classification...");
@@ -1199,52 +1122,11 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
     }));
 
     // ═══════════════════════════════════════════════
-    // SAVE TO DATABASE
-    // ═══════════════════════════════════════════════
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
-
-    await supabase.from("material_statement_items").delete().eq("statement_id", statementId);
-
-    if (validMaterials.length > 0) {
-      const items = validMaterials.map((m: any, idx: number) => ({
-        statement_id: statementId,
-        organization_id: organizationId,
-        row_number: idx + 1,
-        name: m.name || "",
-        type_mark: m.type_mark || null,
-        unit: m.unit || null,
-        quantity: m.quantity,
-        mass_per_unit: m.mass_per_unit,
-        confidence: m.confidence ?? null,
-        confidence_level: m.confidence_level ?? null,
-      }));
-
-      const { error: insertError } = await supabase.from("material_statement_items").insert(items);
-      if (insertError) {
-        console.error("Insert error:", insertError);
-        return new Response(
-          JSON.stringify({ error: "Failed to save items", details: insertError }),
-          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-    }
-
-    await supabase.from("material_statements")
-      .update({ is_recognized: true, detected_source_type: detectedSourceType })
-      .eq("id", statementId);
-
     return new Response(
-      JSON.stringify({ success: true, count: validMaterials.length, materials: validMaterials, warnings, missingPositions, detectedSourceType, typeScores }),
+      JSON.stringify({ success: true, count: validMaterials.length, materials: validMaterials, warnings, missingPositions, detectedSourceType, typeScores, mode: "prepare", saved: false }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error("Error:", error);
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return new Response(
-      JSON.stringify({ error: message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return materialErrorResponse(error, corsHeaders);
   }
 });

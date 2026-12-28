@@ -1,4 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authorizeMaterialStatement, downloadMaterialPdf, materialErrorResponse, MaterialAccessError } from "../_shared/materialStatementAccess.ts";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -92,34 +93,28 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { statementId, organizationId, objectId, fileName, fileUrl, fileType } = await req.json();
+    if (req.method !== "POST") return Response.json({ error: "Метод не поддерживается." }, { status: 405, headers: corsHeaders });
+    const { statementId, organizationId, objectId } = await req.json().catch(() => ({}));
+    const { db: supabase, userId, url } = await materialUserClient(req);
+    const { statement, path } = await authorizeMaterialStatement(supabase, userId, statementId, url, { organizationId, objectId });
+    const fileName = statement.file_name;
+    const fileType = statement.file_type;
 
-    if (!statementId || !organizationId || !objectId) {
-      return new Response(
-        JSON.stringify({ error: "statementId, organizationId, objectId required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    console.log(`[classify-document] Start: file="${fileName}", type="${fileType}", id=${statementId}`);
-
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
-
-    const { data: sectionsData } = await supabase
+    const { data: sectionsData, error: sectionsError } = await supabase
       .from("material_sections")
       .select("id, name")
-      .eq("object_id", objectId);
+      .eq("object_id", statement.object_id).eq("organization_id", statement.organization_id);
 
+    if (sectionsError) throw new MaterialAccessError(503, "Разделы недоступны.");
     const existingSections: ExistingSection[] = (sectionsData || []) as ExistingSection[];
 
     // Check learned rules
-    const { data: rulesData } = await supabase
+    const { data: rulesData, error: rulesError } = await supabase
       .from("classification_rules")
       .select("pattern, section_name, doc_type")
-      .eq("organization_id", organizationId);
+      .eq("organization_id", statement.organization_id);
 
+    if (rulesError) throw new MaterialAccessError(503, "Правила классификации недоступны.");
     const rules = (rulesData || []) as Array<{ pattern: string; section_name: string; doc_type: string }>;
     const baseName = (fileName || "").replace(/\.[^.]+$/, "").toLowerCase();
 
@@ -167,22 +162,17 @@ Deno.serve(async (req) => {
     }
 
     // Step 2: AI classification — ONLY for PDFs with low confidence
-    if (confidence < 0.5 && fileUrl && !isExcel) {
+    if (confidence < 0.5 && fileType === "pdf" && !isExcel) {
       const lovableApiKey = Deno.env.get("LOVABLE_API_KEY");
       if (lovableApiKey) {
         try {
           console.log(`[classify-document] Attempting AI classification for PDF`);
-          const pdfResponse = await fetch(fileUrl, {
-            headers: { Range: "bytes=0-524288" },
-          });
-
-          if (pdfResponse.ok) {
-            const pdfArrayBuffer = await pdfResponse.arrayBuffer();
-            const pdfBase64 = btoa(
-              new Uint8Array(pdfArrayBuffer).reduce(
-                (data, byte) => data + String.fromCharCode(byte), ""
-              )
-            );
+          const pdfBytes = await downloadMaterialPdf(supabase, path);
+          {
+            const sample = pdfBytes.subarray(0, 524288);
+            let binary = "";
+            for (let i = 0; i < sample.length; i += 16384) binary += String.fromCharCode(...sample.subarray(i, i + 16384));
+            const pdfBase64 = btoa(binary);
 
             const sectionsList = existingSections.map((s) => s.name).join(", ");
 
@@ -256,11 +246,10 @@ Deno.serve(async (req) => {
               const errText = await aiResponse.text();
               console.error(`[classify-document] AI request failed: ${aiResponse.status} ${errText}`);
             }
-          } else {
-            console.error(`[classify-document] Failed to fetch PDF: ${pdfResponse.status}`);
           }
         } catch (aiErr) {
-          console.error("[classify-document] AI classification error:", aiErr);
+          if (aiErr instanceof MaterialAccessError) throw aiErr;
+          console.error("[classify-document] AI classification unavailable");
         }
       } else {
         console.warn("[classify-document] No LOVABLE_API_KEY, skipping AI");
@@ -279,6 +268,7 @@ Deno.serve(async (req) => {
         .from("material_folders")
         .select("id")
         .eq("section_id", sectionId)
+        .eq("object_id", statement.object_id).eq("organization_id", statement.organization_id)
         .eq("type", folderType)
         .limit(1);
 
@@ -286,18 +276,6 @@ Deno.serve(async (req) => {
         targetFolderId = (foldersData[0] as any).id;
       }
     }
-
-    const updateData: Record<string, any> = {
-      classification_status: classificationStatus,
-      detected_doc_type: docType,
-    };
-
-    if (targetFolderId && targetSectionId) {
-      updateData.folder_id = targetFolderId;
-      updateData.section_id = targetSectionId;
-    }
-
-    await supabase.from("material_statements").update(updateData).eq("id", statementId);
 
     console.log(`[classify-document] Done: status="${classificationStatus}", section="${sectionName}", method="${method}", confidence=${confidence}`);
 
@@ -310,15 +288,11 @@ Deno.serve(async (req) => {
         docType,
         confidence,
         method,
-        classificationStatus,
+        classificationStatus, mode: "prepare", saved: false,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    console.error("[classify-document] Fatal error:", error);
-    return new Response(
-      JSON.stringify({ error: (error as Error).message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return materialErrorResponse(error, corsHeaders);
   }
 });
