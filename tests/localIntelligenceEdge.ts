@@ -93,8 +93,25 @@ assert.equal(Number(usage.data[0].requests),1);
 await limits(1);
 await assert.rejects(probe(),{status:429});
 assert.equal(providerCalls,1);
+const request = await service.from("requests").select("updated_at").eq("id",ids[0]).single().throwOnError();
+const proposal = await service.from("ai_action_proposals").insert({
+  organization_id:org, user_id, request_id:ids[0], request_updated_at:request.data.updated_at,
+  payload:{title:"Synthetic AI task",priority:"medium"},
+}).select("id,canonical_hash").single().throwOnError();
+const confirm = (hash = proposal.data.canonical_hash) => client.rpc("confirm_intelligence_task",{
+  p_id:proposal.data.id,p_hash:hash,p_patch:{},
+});
+assert.ok((await confirm("invalid")).error);
+const confirmations = await Promise.all([confirm(),confirm()]);
+assert.ok(confirmations.every(result=>!result.error), confirmations.map(r=>r.error?.message).join(" | "));
+assert.ok(confirmations[0].data);
+assert.equal(confirmations[0].data,confirmations[1].data);
+const tasks = await service.from("planner_tasks").select("id").eq("request_id",ids[0]).eq("title","Synthetic AI task").throwOnError();
+assert.deepEqual(tasks.data,[{id:confirmations[0].data}]);
+console.log("PASS concurrent task confirmation creates one task");
 await service.from("user_organizations").update({is_active:false}).eq("organization_id",org).throwOnError();
 await call(read,403);
+assert.equal((await confirm()).error?.code,"42501");
 await assert.rejects(selectedRequestDetails(client,user_id,org,ids),{status:403});
 await assert.rejects(probe(),{status:403});
 assert.equal(providerCalls,1);
