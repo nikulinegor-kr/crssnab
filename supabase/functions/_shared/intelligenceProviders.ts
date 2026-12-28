@@ -28,7 +28,8 @@ export function openAiPayload(body: Record<string, any>, model: string, maxToken
     }
     if (blocks.some(b => !["text", "tool_use", "tool_result"].includes(b.type))) throw new Error("unsupported message block");
   }
-  return { model, messages, ...(lovable ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
+  return { model, messages,
+    ...(body.tool_choice?.type === "tool" ? { tool_choice: { type: "function", function: { name: body.tool_choice.name } } } : {}), ...(lovable ? { max_tokens: maxTokens } : { max_completion_tokens: maxTokens }),
     ...(body.tools ? { tools: body.tools.map((t: any) => ({ type: "function", function: {
       name: t.name, description: t.description, parameters: t.input_schema,
     } })) } : {}) };

@@ -115,7 +115,7 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
       </section>
       <section className="space-y-3">
         <h3 className="font-semibold">Доступ сотрудников</h3>
-        <p className="text-sm text-muted-foreground">Ограничения AI дополняют права разделов CRM. По умолчанию действуют права CRM.</p>
+        <p className="text-sm text-muted-foreground">Сотруднику нужны права AI-помощника и соответствующего раздела CRM. Здесь можно дополнительно ограничить специализации.</p>
         <Label htmlFor="access-user">Сотрудник</Label>
         <select id="access-user" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={accessUser} onChange={e => setAccessUser(e.target.value)}>
           <option value="">Выберите сотрудника</option>{data.users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}

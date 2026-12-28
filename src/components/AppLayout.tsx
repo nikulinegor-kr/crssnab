@@ -5,7 +5,7 @@ import { SubscriptionBanner } from "./SubscriptionBanner";
 import { NotificationBell } from "./NotificationBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { PermissionRoute } from "./PermissionRoute";
-import { IntelligenceAssistant } from "./IntelligenceAssistant";
+
 import { MobileBottomNav } from "./MobileBottomNav";
 import { QuickRequestFab } from "./quick-request/QuickRequestFab";
 import { TaskAssignmentNotice } from "./tasks/TaskAssignmentNotice";
@@ -77,7 +77,7 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
               <GlobalSearch />
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <IntelligenceAssistant />
+
               <NotificationBell />
             </div>
           </header>

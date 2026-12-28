@@ -171,7 +171,7 @@ const OrganizationSettings = () => {
             <SettingsSection title="Настройки заявок" description="Статусы, приоритеты и поля заявок" icon={FileText}>
               <RequestSettings organizationId={currentOrgId!} />
             </SettingsSection>
-            <SettingsSection title="CRSS Intelligence" description="Модели, бюджет, инструкции и журнал AI" icon={Bot}>
+            <SettingsSection title="AI-центр" description="Модели, права, бюджет и журнал AI" icon={Bot}>
               <IntelligenceSettings key={currentOrgId!} organizationId={currentOrgId!} />
             </SettingsSection>
             <SettingsSection title="Объекты" description="Управление объектами для заявок" icon={Building2}>

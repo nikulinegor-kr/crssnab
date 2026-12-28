@@ -1,5 +1,5 @@
 import type { PlannerTaskPriority } from "@/hooks/usePlannerTasks";
-export type TaskProposal = { type: "create_task"; title: string; description: string; assignee_id: string | null; due_date: string | null; priority: PlannerTaskPriority };
+export type TaskProposal = { type: "create_task"; proposal_id?: string; proposal_hash?: string; title: string; description: string; assignee_id: string | null; due_date: string | null; priority: PlannerTaskPriority };
 export type AssistantReply = { text: string; proposals: TaskProposal[]; usage: { input_tokens: number; output_tokens: number }; conversation_id: string };
 export function confirmedProposalInput(proposal: TaskProposal, requestId: string, confirmed: boolean) {
   if (!confirmed) return null;

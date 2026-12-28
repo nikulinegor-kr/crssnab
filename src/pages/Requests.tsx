@@ -1,5 +1,5 @@
 import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useRequests, Request } from "@/hooks/useRequests";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -13,6 +13,7 @@ import { useRequestFavorites } from "@/hooks/useRequestFavorites";
 import { supabase } from "@/integrations/supabase/client";
 
 import { Card } from "@/components/ui/card";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -69,6 +70,7 @@ const Requests = () => {
   ) || [], [filters.filteredRequests, semanticSearchIds, filters.hasUrlFilters]);
 
   // Selection state
+  const navigate = useNavigate();
   const [selectedRequestIds, setSelectedRequestIds] = useState<Set<string>>(new Set());
   const [panelRequestOrder, setPanelRequestOrder] = useState<Request[]>([]);
   const [isSending, setIsSending] = useState(false);
@@ -560,6 +562,14 @@ const Requests = () => {
                 >
                   Сбросить фильтры ({requests?.length} всего)
                 </button>
+              )}
+              {selectedRequestIds.size > 0 && (
+                <Button type="button" variant="outline" size="sm" className="ml-2"
+                  disabled={selectedRequestIds.size > 20}
+                  title={selectedRequestIds.size > 20 ? "Выберите не более 20 заявок для одного анализа" : "Анализ выбранных заявок"}
+                  onClick={() => navigate("/intelligence", { state: { requestIds: Array.from(selectedRequestIds) } })}>
+                  <Sparkles className="mr-1 h-4 w-4" />AI-анализ
+                </Button>
               )}
               {selectedRequestIds.size > 0 && (
                 <span className="ml-2 text-primary font-medium">

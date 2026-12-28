@@ -402,7 +402,7 @@ export default function Suppliers() {
 
   const lookupSupplierWeb = async (payload: { name: string; inn?: string | null }) => {
     const { data, error } = await supabase.functions.invoke("enrich-supplier-web", {
-      body: { name: payload.name, inn: payload.inn || undefined },
+      body: { name: payload.name, inn: payload.inn || undefined, organizationId: currentOrgId },
     });
     if (error) throw error;
     if (data?.error) throw new Error(data.error);

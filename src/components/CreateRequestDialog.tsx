@@ -732,7 +732,9 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         
         
         <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
-        <ContextSection 
+        <ContextSection
+              organizationId={currentOrgId}
+              objectNames={Object.fromEntries((objectsData || []).map(o => [o.id, o.name]))}
           ref={descriptionRef}
           form={form} 
           draftSaveState={draftSaveState}

@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { useLocation } from "react-router-dom";
 import { Bot, Plus, Send, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+
 import { Textarea } from "@/components/ui/textarea";
 import { useAiChat, type IntelligenceDraft } from "@/hooks/useAiChat";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
@@ -14,26 +16,42 @@ export function IntelligenceAssistant() {
   return currentOrgId ? <Assistant key={currentOrgId} organizationId={currentOrgId} /> : null;
 }
 function Assistant({ organizationId }: { organizationId: string }) {
-  const { messages, drafts, isLoading, sendMessage, startNewConversation } = useAiChat();
-  const [open, setOpen] = useState(false);
+  const { messages, drafts, isLoading, sendMessage, startNewConversation, loadConversation, conversationId } = useAiChat();
+  const history = useQuery({ queryKey: ["intelligence-history", organizationId, conversationId, messages.length], queryFn: async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return [];
+    const { data, error } = await supabase.from("ai_conversations").select("id,title,updated_at")
+      .eq("organization_id", organizationId).eq("user_id", user.id).is("request_id", null).order("updated_at", { ascending: false }).limit(30);
+    if (error) throw error;
+    return data;
+  } });
   const [question, setQuestion] = useState("");
   const [draft, setDraft] = useState<IntelligenceDraft | null>(null);
   const location = useLocation();
+  const requestIds: string[] = Array.isArray(location.state?.requestIds) ? location.state.requestIds.slice(0, 20) : [];
   const send = (text: string) => {
     if (!text.trim() || isLoading) return;
     setQuestion("");
-    void sendMessage(text.trim(), organizationId, { pageName: "", url: location.pathname });
+    void sendMessage(text.trim(), organizationId, { pageName: "", url: location.pathname, requestIds });
   };
   return <>
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild><Button variant="ghost" size="icon" className="h-10 w-10" aria-label="Открыть CRSS Intelligence" title="CRSS Intelligence"><Bot className="h-5 w-5" /></Button></SheetTrigger>
-      <SheetContent side="right" className="flex h-[100dvh] w-full flex-col gap-3 p-4 sm:max-w-lg">
-        <SheetHeader className="shrink-0 pr-8 text-left">
-          <SheetTitle>CRSS Intelligence</SheetTitle>
-          <SheetDescription>Помощник по доступным данным организации</SheetDescription>
-        </SheetHeader>
-        <div className="flex items-center justify-end"><Button variant="outline" size="sm" onClick={startNewConversation} disabled={isLoading}><Plus className="mr-1 h-4 w-4" />Новый диалог</Button></div>
+    <section className="mx-auto flex min-h-[65dvh] max-w-4xl flex-col gap-4 rounded-xl border bg-card p-4 sm:p-6">
+        <header className="space-y-1">
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><Bot className="h-5 w-5 text-primary" />AI-помощник</h1>
+          <p className="text-sm text-muted-foreground">Помощник по доступным данным организации</p>
+        </header>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <select aria-label="История диалогов" className="min-w-0 rounded-md border bg-background p-2 text-sm"
+            disabled={isLoading} value={conversationId || ""} onChange={e => { if (e.target.value) void loadConversation(e.target.value); else startNewConversation(); }}>
+            <option value="">История диалогов</option>
+            {history.data?.map(c => <option key={c.id} value={c.id}>{/^Заявка\s+\d/i.test(c.title) ? "Обсуждение заявки" : c.title}</option>)}
+          </select><Button variant="outline" size="sm" onClick={startNewConversation} disabled={isLoading}><Plus className="mr-1 h-4 w-4" />Новый диалог</Button></div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" aria-live="polite">
+          {!!requestIds.length && <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-sm font-medium">Выбрано заявок: {requestIds.length}</p>
+            <div className="flex flex-wrap gap-2">{["Проанализируй выбранные заявки", "Найди возможные дубликаты", "Проверь просрочки и проблемы", "Проверь полноту данных", "Предложи дальнейшие действия"].map(p =>
+              <Button key={p} type="button" variant="outline" size="sm" disabled={isLoading} onClick={() => send(p)}>{p}</Button>)}</div>
+          </div>}
           {!messages.length && <div className="space-y-2">
             <p className="text-sm text-muted-foreground">Что нужно сделать?</p>
             {["Покажи сводку заявок", "Помоги подготовить заявку", "Найди регламент"].map(p => <Button key={p} variant="outline" className="h-auto w-full justify-start whitespace-normal py-2 text-left" onClick={() => send(p)}>{p}</Button>)}
@@ -48,7 +66,7 @@ function Assistant({ organizationId }: { organizationId: string }) {
               <p>Возможные дубликаты</p>
               {d.duplicates.map(item => <p key={item.id}>{item.description} · {item.status}</p>)}
             </div>}
-            <Button variant="outline" onClick={() => { setOpen(false); setDraft(d); }}>Проверить в форме заявки</Button>
+            <Button variant="outline" onClick={() => { setDraft(d); }}>Проверить в форме заявки</Button>
           </div>)}
           {isLoading && <p role="status" className="flex gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Помощник готовит ответ…</p>}
         </div>
@@ -56,8 +74,7 @@ function Assistant({ organizationId }: { organizationId: string }) {
           <Textarea aria-label="Вопрос помощнику" value={question} onChange={e => setQuestion(e.target.value)} maxLength={10000} placeholder="Спросите о CRM" rows={2} />
           <Button type="submit" size="icon" className="shrink-0" disabled={isLoading || !question.trim()} aria-label="Отправить"><Send className="h-4 w-4" /></Button>
         </form>
-      </SheetContent>
-    </Sheet>
+    </section>
     {draft && <CreateRequestDialog open initialData={draft} onOpenChange={value => { if (!value) setDraft(null); }}><span className="hidden" /></CreateRequestDialog>}
   </>;
 }

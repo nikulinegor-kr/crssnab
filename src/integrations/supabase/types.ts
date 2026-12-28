@@ -398,6 +398,7 @@ export type Database = {
       }
       ai_conversations: {
         Row: {
+          request_id: string | null
           created_at: string
           id: string
           organization_id: string
@@ -407,6 +408,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          request_id?: string | null
           created_at?: string
           id?: string
           organization_id: string
@@ -415,6 +417,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          request_id?: string | null
           created_at?: string
           id?: string
           organization_id?: string

@@ -9,6 +9,7 @@ export interface PageContext {
   pageName: string;
   url: string;
   summary?: string;
+  requestIds?: string[];
 }
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/crss-intelligence`;
@@ -91,7 +92,7 @@ export function useAiChat() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ organizationId: orgId, messages: allMessages.slice(-20), page: pageContext?.url }),
+        body: JSON.stringify({ organizationId: orgId, messages: allMessages.slice(-20), page: pageContext?.url, requestIds: pageContext?.requestIds, conversationId: convId }),
         signal: abortRef.current.signal,
       });
 
@@ -143,15 +144,6 @@ export function useAiChat() {
         }
       }
 
-      // Save assistant message
-      if (assistantContent) {
-        const { error: assistantMessageError } = await supabase.from("ai_messages").insert({
-          conversation_id: convId,
-          role: "assistant",
-          content: assistantContent,
-        });
-        if (assistantMessageError) toast({ title: "Ответ не сохранён", description: "Скопируйте ответ перед закрытием диалога.", variant: "destructive" });
-      }
     } catch (e: any) {
       if (e.name === "AbortError") return;
       toast({

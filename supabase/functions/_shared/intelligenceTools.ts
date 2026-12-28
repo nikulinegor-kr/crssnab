@@ -40,13 +40,13 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
       await permit("crm.requests");
       const q = clean(input?.query);
       if (!q) throw new Error("Укажите запрос поиска.");
-      return read(db.from("requests").select("id,request_number,description,status,priority,object_id,quantity,unit,delivery_date,created_at")
+      return read(db.from("requests").select("id,description,status,priority,object_id,quantity,unit,delivery_date,created_at")
         .eq("organization_id", org).ilike("description", `%${q}%`).order("created_at",{ascending:false}).limit(20));
     }
     case "request_details": {
       await permit("crm.requests");
       if (!isUuid(input?.id)) throw new Error("Некорректная заявка.");
-      const request = await read(db.from("requests").select("id,request_number,description,status,priority,object_id,quantity,unit,amount,amount_2,amount_3,invoice_number,invoice_number_2,invoice_number_3,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,delivery_date,shipment_date,transport_company,waybill_number,equipment_id,applicant,executor,comments,commercial_offers")
+      const request = await read(db.from("requests").select("id,description,status,priority,object_id,quantity,unit,amount,amount_2,amount_3,invoice_number,invoice_number_2,invoice_number_3,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,delivery_date,shipment_date,transport_company,waybill_number,equipment_id,applicant,executor,comments,commercial_offers")
         .eq("organization_id",org).eq("id",input.id).maybeSingle());
       if (!request) throw new Error("Заявка недоступна.");
       if (input.section === "details") return request;

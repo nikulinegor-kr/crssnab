@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { EquipmentSelectWithAdd } from "@/components/EquipmentSelectWithAdd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { X, Loader2, ArrowLeft, MoreVertical, PackageCheck, FileText, Download, ExternalLink, Paperclip, ChevronDown } from "lucide-react";
+import { X, Loader2, ArrowLeft, MoreVertical, PackageCheck, FileText, Download, ExternalLink, Paperclip, ChevronDown, Sparkles } from "lucide-react";
 import { openStoredFile, downloadStoredFile } from "@/lib/storageUrl";
 import { supabase } from "@/integrations/supabase/client";
 import { Request } from "@/hooks/useRequests";
@@ -21,6 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useRequestParticipants } from "@/hooks/useRequestParticipants";
 import { formatPersonName } from "@/lib/personName";
+import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { useUserRole } from "@/hooks/useUserRole";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -146,6 +147,7 @@ export const RequestSidePanel = ({
   const request = baseRequest ? { ...baseRequest, ...localRequestPatch } as NonNullable<RequestSidePanelProps["request"]> : null;
   const STATUSES = useOrgStatuses();
   const isPhone = useIsMobile();
+  const { hasPermission: hasAiPermission } = useUserPermissions();
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<ViewSection>(initialTab);
   const [positionsOpen, setPositionsOpen] = useState(false);
@@ -1122,7 +1124,8 @@ export const RequestSidePanel = ({
 
       {assistantOpen ? (
         <div className="min-h-0 flex-1">
-          <ClaudeRequestAssistant key={request.id} requestId={request.id} requestNumber={request.request_number} organizationId={request.organization_id} onBack={() => setAssistantOpen(false)} />
+          <ClaudeRequestAssistant key={request.id} requestId={request.id} organizationId={request.organization_id}
+            documentUrls={[...documentUrls, ...photoUrls]} onBack={() => setAssistantOpen(false)} />
         </div>
       ) : <>
         <div
@@ -1150,6 +1153,9 @@ export const RequestSidePanel = ({
                   onSave={(value) => saveField("description", value.trim())}
                 />
               </div>
+              {hasAiPermission("ai.use") && <Button type="button" size="sm" variant="outline" onClick={() => setAssistantOpen(true)}>
+                <Sparkles className="h-4 w-4" />AI-помощник
+              </Button>}
               {request.request_date && <p className="request-view-created">Создана {dt(request.request_date)}</p>}
               {!isPhone && (
                 <div className="request-view-toolbar" aria-label="Действия с заявкой">
