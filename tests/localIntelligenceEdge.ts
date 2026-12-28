@@ -1,3 +1,4 @@
+import { intelligenceClaude } from "../supabase/functions/_shared/intelligenceGateway";
 // Disposable local Supabase only. Pipe supabase status -o json to this script.
 import { selectedRequestDetails } from "../supabase/functions/_shared/intelligenceTools";
 import { collectIntelligenceSources, sourceAppendix } from "../supabase/functions/_shared/intelligenceSources";
@@ -63,7 +64,39 @@ assert.equal((await call(read,200)).knowledge.length,1);
 await service.from("ai_intelligence_access").insert({organization_id:org,user_id,domain:"knowledge",allowed:false}).throwOnError();
 assert.equal((await call(read,200)).knowledge.length,0);
 await call(write,403);
+const limits = (amount: number) => service.from("ai_intelligence_limits").upsert({
+  organization_id:org, monthly_budget_micro_usd:amount, user_budget_micro_usd:amount,
+}).throwOnError();
+await limits(10000);
+await service.from("ai_intelligence_profiles").insert({
+  organization_id:org,profile:"fast",provider:"openai",model:"gpt-6-luna",
+  input_micro_usd_per_million:100000,output_micro_usd_per_million:500000,max_output_tokens:2048,
+}).throwOnError();
+let providerCalls = 0;
+const probe = () => intelligenceClaude({
+  ledger:service,organizationId:org,userId:user_id,profile:"fast",domain:"crm",maxOutput:64,
+  expectedProvider:"openai",expectedReply:"OK",
+  providers:{openai:{key:"fixture",models:["gpt-6-luna"]}},
+  body:{messages:[{role:"user",content:"OK"}]},
+  fetcher:async () => {
+    providerCalls++;
+    return Response.json({
+      choices:[{finish_reason:"stop",message:{content:"OK"}}],
+      usage:{prompt_tokens:100,completion_tokens:2},
+    });
+  },
+});
+await probe();
+const usage = await service.rpc("intelligence_monthly_usage",{p_org:org}).throwOnError();
+assert.equal(Number(usage.data[0].charged_micro_usd),11);
+assert.equal(Number(usage.data[0].requests),1);
+await limits(1);
+await assert.rejects(probe(),{status:429});
+assert.equal(providerCalls,1);
 await service.from("user_organizations").update({is_active:false}).eq("organization_id",org).throwOnError();
 await call(read,403);
 await assert.rejects(selectedRequestDetails(client,user_id,org,ids),{status:403});
+await assert.rejects(probe(),{status:403});
+assert.equal(providerCalls,1);
+console.log("PASS real PostgreSQL accounting and provider suppression for budget and revocation");
 console.log("PASS local Edge authorization and knowledge permissions");
