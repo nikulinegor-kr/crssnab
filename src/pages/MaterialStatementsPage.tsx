@@ -1,3 +1,4 @@
+import { reviewMaterialStatement } from "@/lib/materialStatementReview";
 import { WorkspaceTableDensity, useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -64,6 +65,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const [collapsed, setCollapsed] = useState(false);
   const [archiveObject, setArchiveObject] = useState<Project | null>(null);
   const [removeObject, setRemoveObject] = useState<Project | null>(null);
+  const [reviewFile, setReviewFile] = useState<string | null>(null);
   const [view, setView] = useState<"rows" | "files">("rows");
   const [group, setGroup] = useState<keyof typeof groups>("material");
   const [search, setSearch] = useState("");
@@ -152,6 +154,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   }, [purchase, project, requestObjects.data, objectLinkKey]);
 
   const rows = positions.data ?? [];
+  const reviewedFile = statements.data?.find(file => file.id === reviewFile);
+  const materialReview = reviewedFile ? reviewMaterialStatement(rows.filter(row => row.statement_id === reviewedFile.id)) : null;
   const chosen = rows.filter(row => selected.has(row.id) && (!row.item_type || row.item_type === "material"));
   const availableForPurchase = chosen.filter(row => !row.procurement_request_id);
   const alreadyInPurchase = chosen.length - availableForPurchase.length;
@@ -432,6 +436,22 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
             <input ref={fileInput} type="file" hidden multiple accept=".xlsx,.xls,.pdf,.jpg,.jpeg,.png,.webp"
               onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
           </div>
+          <Dialog open={!!reviewedFile} onOpenChange={open => { if (!open) setReviewFile(null); }}>
+            <DialogContent className="max-h-[85dvh] overflow-y-auto">
+              <DialogHeader><DialogTitle>Проверка ведомости</DialogTitle></DialogHeader>
+              <p className="break-words text-sm">{reviewedFile?.file_name}</p>
+              {materialReview && <>
+                <p className="text-sm text-muted-foreground">Проверено позиций: {materialReview.count}. Проверка охватывает наименования, количество и единицы измерения.</p>
+                {materialReview.issues.length ? <ul className="space-y-2 text-sm">
+                  {materialReview.issues.map(issue => <li key={issue.index} className="rounded-md border p-2">
+                    <p className="break-words font-medium">{issue.name || `Строка ${issue.index + 1}`}</p>
+                    <p>{issue.messages.join(" ")}</p>
+                  </li>)}
+                </ul> : <p className="text-sm">Замечаний по этим полям нет.</p>}
+              </>}
+              <Button variant="outline" onClick={() => setReviewFile(null)}>Закрыть</Button>
+            </DialogContent>
+          </Dialog>
           {view === "files" ? (
             <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!showArchive) upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
               {statements.isError && <WorkspaceLoadError title="Не удалось загрузить файлы" onRetry={() => void statements.refetch()} />}
@@ -444,6 +464,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                   <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{positions.isLoading ? "Загружаем позиции…" : count ? `Распознано позиций: ${count}` : recognitionFailures.has(file.id) ? "Не удалось распознать позиции" : file.is_recognized ? "В файле не найдено позиций" : "Ведомость ещё не распознана"}</p></div>
                   {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
                     : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognizeSavedFile(file); await refresh(); })}>{recognitionFailures.has(file.id) ? "Распознать повторно" : "Распознать"}</Button>}
+                  {count > 0 && !positions.isFetching && !positions.isError && <Button variant="outline" onClick={() => setReviewFile(file.id)}>Проверить ведомость</Button>}
                   <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void saveStatementFile(supabase, file.file_url, org!, project!.id, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
                 </div>;
               })}

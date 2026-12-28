@@ -96,7 +96,7 @@ export function compareInvoiceTotalToOffer(
 // Structured offers take precedence. Incompatible lines must not silently
 // downgrade to a comparison of totals, even when the user confirmed the scope.
 export function compareSavedOffer(invoice: Data, offer: Data | null, calculatedGross: unknown, confirmed: boolean) {
-  if (offer && Object.hasOwn(offer, "items")) {
+  if (offer && Object.prototype.hasOwnProperty.call(offer, "items")) {
     return compareInvoiceToOffer(invoice, confirmed ? offer : null);
   }
   return compareInvoiceTotalToOffer({
