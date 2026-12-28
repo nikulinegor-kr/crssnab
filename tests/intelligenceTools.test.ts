@@ -48,3 +48,33 @@ test("task search requires planner access", async () => {
   await expect(executeIntelligenceTool(f.db,user,org,"search_tasks",{query:"Задача"},[])).rejects.toThrow();
   expect(f.queries).toHaveLength(0);
 });
+
+test("selected requests use one scoped read and preserve unique selection order", async () => {
+  const { selectedRequestDetails } = await import("../supabase/functions/_shared/intelligenceTools");
+  const ids = Array.from({length:20}, () => crypto.randomUUID());
+  const f = fixture();
+  let reads = 0;
+  const db = {...f.db, from(table:string) {
+    expect(table).toBe("requests");
+    return {select(fields:string) {
+      expect(fields).not.toContain("request_number");
+      expect(fields).toContain("planned_delivery_date");
+      return {eq(key:string,value:string) {
+        expect([key,value]).toEqual(["organization_id",org]);
+        return {in(column:string,selected:string[]) {
+          reads++;
+          expect(column).toBe("id");
+          return {data:ids.filter(id=>selected.includes(id)).reverse().map(id=>({id})),error:null};
+        }};
+      }};
+    }};
+  }};
+  expect((await selectedRequestDetails(db,user,org,ids)).map(row=>row.id)).toEqual(ids);
+  expect(reads).toBe(1);
+  expect(await selectedRequestDetails(db,user,org,[ids[0],ids[0]])).toHaveLength(1);
+  await expect(selectedRequestDetails(db,user,org,[ids[0],object])).rejects.toMatchObject({status:403});
+  await expect(selectedRequestDetails(db,user,org,[...ids,object])).rejects.toMatchObject({status:400});
+  const denied=fixture({denied:"crm.requests"});
+  await expect(selectedRequestDetails(denied.db,user,org,ids)).rejects.toMatchObject({status:403});
+  expect(denied.queries).toHaveLength(0);
+});

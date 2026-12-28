@@ -32,6 +32,24 @@ export const intelligenceTools = [
   }, ["description","quantity","unit"]) },
 ];
 const clean = (v: unknown) => String(v ?? "").replace(/[^\p{L}\p{N}\s.-]/gu, " ").trim().slice(0, 100);
+const REQUEST_DETAILS = "id,description,status,priority,object_id,quantity,unit,amount,amount_2,amount_3,invoice_number,invoice_number_2,invoice_number_3,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,delivery_date,shipment_date,transport_company,waybill_number,equipment_id,applicant,executor,comments,commercial_offers,request_date,updated_at,planned_delivery_date,actual_arrival_date";
+
+export async function selectedRequestDetails(db: any, user: string, org: string, ids: string[]) {
+  if (!ids.length || ids.length > 20 || !ids.every(isUuid))
+    throw new MaterialAccessError(400, "Выберите от одной до 20 заявок.");
+  await requireAiOrganization(db, user, org, "crm.requests");
+  const ordered = [...new Set(ids.map(id => id.toLowerCase()))];
+  const {data, error} = await db.from("requests").select(REQUEST_DETAILS)
+    .eq("organization_id", org).in("id", ordered);
+  if (error || !Array.isArray(data)) throw new MaterialAccessError(503, "Не удалось загрузить заявки.");
+  const rows = new Map<string, any>(data.map(row => [row.id, row]));
+  return ordered.map(id => {
+    const row = rows.get(id);
+    if (!row) throw new MaterialAccessError(403, "Часть выбранных заявок недоступна. Обновите список.");
+    return {...row, commercial_offers: safeOffers(row.commercial_offers)};
+  });
+}
+
 export async function executeIntelligenceTool(db: any, user: string, org: string, name: string, input: any,
   drafts: RequestDraft[]) {
   const permit = (key: string) => requireAiOrganization(db, user, org, key);
@@ -51,7 +69,7 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
     case "request_details": {
       await permit("crm.requests");
       if (!isUuid(input?.id)) throw new Error("Некорректная заявка.");
-      const request = await read(db.from("requests").select("id,description,status,priority,object_id,quantity,unit,amount,amount_2,amount_3,invoice_number,invoice_number_2,invoice_number_3,invoice_date,payment_status,payment_percent,payment_percentage,payment_date,delivery_date,shipment_date,transport_company,waybill_number,equipment_id,applicant,executor,comments,commercial_offers")
+      const request = await read(db.from("requests").select(REQUEST_DETAILS)
         .eq("organization_id",org).eq("id",input.id).maybeSingle());
       if (!request) throw new Error("Заявка недоступна.");
       if (input.section === "details") return { ...request, commercial_offers: safeOffers(request.commercial_offers) };

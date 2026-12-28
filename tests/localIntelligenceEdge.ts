@@ -1,4 +1,6 @@
 // Disposable local Supabase only. Pipe supabase status -o json to this script.
+import { selectedRequestDetails } from "../supabase/functions/_shared/intelligenceTools";
+import { collectIntelligenceSources, sourceAppendix } from "../supabase/functions/_shared/intelligenceSources";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 const cfg = JSON.parse(await Bun.stdin.text());
@@ -39,6 +41,22 @@ await service.from("material_statements").insert({
 for (const fn of ["recognize-materials","classify-document","extract-material-statement"]) {
   await call({organizationId:other,statementId,objectId,path,mime:"application/pdf"},404,jwt,fn);
 }
+const requests = Array.from({length:21}, (_, i) => ({
+  id:crypto.randomUUID(), organization_id:i===20 ? other : org, request_number:"fixture-"+crypto.randomUUID(),
+  request_date:new Date().toISOString().slice(0,10),description:"Synthetic pump "+i,
+}));
+await service.from("requests").insert(requests).throwOnError();
+const ids = requests.slice(0,20).reverse().map(r=>r.id);
+const selected = await selectedRequestDetails(client,user_id,org,ids);
+assert.deepEqual(selected.map(r=>r.id),ids);
+const appendix = sourceAppendix(collectIntelligenceSources("search_requests",{},selected));
+for (const row of selected) {
+  assert.ok(appendix.includes("/requests/"+row.id));
+  assert.ok(!("request_number" in row));
+}
+assert.ok(!appendix.includes(requests[20].id));
+await assert.rejects(selectedRequestDetails(client,user_id,org,[ids[0],requests[20].id]),{status:403});
+console.log("PASS 20 selected requests, ordered sources, mixed organization denied");
 const write = {action:"knowledge",title:"Synthetic",content:"Fixture"};
 await call(write,200);
 assert.equal((await call(read,200)).knowledge.length,1);
@@ -47,4 +65,5 @@ assert.equal((await call(read,200)).knowledge.length,0);
 await call(write,403);
 await service.from("user_organizations").update({is_active:false}).eq("organization_id",org).throwOnError();
 await call(read,403);
+await assert.rejects(selectedRequestDetails(client,user_id,org,ids),{status:403});
 console.log("PASS local Edge authorization and knowledge permissions");

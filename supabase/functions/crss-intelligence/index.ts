@@ -6,7 +6,7 @@ import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { MaterialAccessError, isUuid, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { intelligenceClaude, intelligenceProfile, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { intelligenceGuidance, routeIntelligence } from "../_shared/intelligenceRouting.ts";
-import { executeIntelligenceTool, intelligenceTools, intelligenceToolDomains, type RequestDraft } from "../_shared/intelligenceTools.ts";
+import { selectedRequestDetails, executeIntelligenceTool, intelligenceTools, intelligenceToolDomains, type RequestDraft } from "../_shared/intelligenceTools.ts";
 
 const headers = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info", "Content-Type":"application/json" };
 const schema = z.object({
@@ -47,14 +47,11 @@ Deno.serve(async req => {
     if(page) conversation[conversation.length-1]={role:"user",content:JSON.stringify({question:messages.at(-1)!.content,page})};
     const sources: IntelligenceSource[] = [];
     if (requestIds?.length) {
-      const selected = [];
-      for (const id of requestIds) {
-        const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: "crm" });
-        if (access.error || access.data !== true) throw new MaterialAccessError(403, "Нет доступа к анализу заявок.");
-        const data = await executeIntelligenceTool(db,userId,organizationId,"request_details",{ id, section:"details" },[]);
-        selected.push(data);
-        sources.push(...collectIntelligenceSources("request_details", { id, section:"details" }, data));
-      }
+      const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: "crm" });
+      if (access.error) throw new MaterialAccessError(503, "Проверка прав недоступна.");
+      if (access.data !== true) throw new MaterialAccessError(403, "Нет доступа к анализу заявок.");
+      const selected = await selectedRequestDetails(db, userId, organizationId, requestIds);
+      sources.push(...collectIntelligenceSources("search_requests", {}, selected));
       conversation[conversation.length-1] = { role:"user", content:JSON.stringify({ question:messages.at(-1)!.content, selectedRequests:selected }) };
     }
     const drafts:RequestDraft[]=[]; let answer="";
