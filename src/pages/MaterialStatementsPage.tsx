@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { downloadStoredFile, extractStoragePath } from "@/lib/storageUrl";
+import { saveStatementFile, statementPath } from "@/lib/materialFile";
 
 type Project = { id: string; name: string; year: number; archived_at: string | null };
 type Statement = { id: string; file_name: string; file_url: string; is_recognized: boolean };
@@ -177,14 +177,13 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   };
 
   async function recognize(statement: Statement, original?: File) {
-    const location = extractStoragePath(statement.file_url);
-    if (!location || location.bucket !== bucket) throw new Error("Исходный файл недоступен");
+    const path = statementPath(supabase, statement.file_url, org!, project!.id);
     const extension = statement.file_name.split(".").pop()?.toLowerCase() || "";
     let extracted: Array<Partial<Row>>;
     if (["xls", "xlsx"].includes(extension)) {
       let source: Blob | undefined = original;
       if (!source) {
-        const { data, error } = await supabase.storage.from(bucket).download(location.path);
+        const { data, error } = await supabase.storage.from(bucket).download(path);
         if (error) throw error;
         source = data;
       }
@@ -192,7 +191,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       extracted = parseMaterialsWorkbook(new Uint8Array(await source.arrayBuffer()), true);
     } else {
       const { data, error } = await supabase.functions.invoke("extract-material-statement", {
-        body: { path: location.path, mime: mimeByExtension[extension] },
+        body: { statementId: statement.id, path, mime: mimeByExtension[extension] },
       });
       if (error) {
         const body = await error.context?.json?.().catch(() => null);
@@ -445,7 +444,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                   <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{positions.isLoading ? "Загружаем позиции…" : count ? `Распознано позиций: ${count}` : recognitionFailures.has(file.id) ? "Не удалось распознать позиции" : file.is_recognized ? "В файле не найдено позиций" : "Ведомость ещё не распознана"}</p></div>
                   {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
                     : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognizeSavedFile(file); await refresh(); })}>{recognitionFailures.has(file.id) ? "Распознать повторно" : "Распознать"}</Button>}
-                  <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void downloadStoredFile(file.file_url, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
+                  <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void saveStatementFile(supabase, file.file_url, org!, project!.id, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
                 </div>;
               })}
             </div>
