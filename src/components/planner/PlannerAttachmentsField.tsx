@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Camera, Paperclip, X, FileText, Image as ImageIcon, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,6 +13,7 @@ interface Props {
 }
 
 const BUCKET = "planner-attachments";
+const SHORT_LINK_SECONDS = 300;
 
 export function PlannerAttachmentsField({ value, onChange }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -32,11 +33,11 @@ export function PlannerAttachmentsField({ value, onChange }: Props) {
           contentType: f.type || undefined,
         });
         if (error) throw error;
-        const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 60 * 24 * 365);
+        // Долгая ссылка не сохраняется: файл открывается по короткой ссылке, выданной в момент просмотра.
         next.push({
           name: f.name,
           path,
-          url: signed?.signedUrl ?? "",
+          url: "",
           size: f.size,
           mime: f.type,
         });
@@ -49,6 +50,39 @@ export function PlannerAttachmentsField({ value, onChange }: Props) {
       if (fileRef.current) fileRef.current.value = "";
       if (camRef.current) camRef.current.value = "";
     }
+  };
+
+  // Короткие ссылки для просмотра: выдаются только действующему участнику и быстро истекают.
+  const [links, setLinks] = useState<Record<string, string>>({});
+  const paths = value.map((a) => a.path).filter(Boolean).join("|");
+  useEffect(() => {
+    let cancelled = false;
+    const wanted = paths ? paths.split("|") : [];
+    if (!wanted.length) return;
+    supabase.storage.from(BUCKET).createSignedUrls(wanted, SHORT_LINK_SECONDS).then(({ data }) => {
+      if (cancelled || !data) return;
+      const next: Record<string, string> = {};
+      for (const row of data) if (row.path && row.signedUrl) next[row.path] = row.signedUrl;
+      setLinks(next);
+    });
+    return () => { cancelled = true; };
+  }, [paths]);
+
+  const open = async (att: PlannerAttachment) => {
+    let target = att.url;
+    if (att.path) {
+      const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(att.path, SHORT_LINK_SECONDS);
+      if (error || !data?.signedUrl) {
+        toast({ title: "Не удалось открыть файл", variant: "destructive" });
+        return;
+      }
+      target = data.signedUrl;
+    }
+    if (!/^https?:\/\//i.test(target)) {
+      toast({ title: "Не удалось открыть файл", variant: "destructive" });
+      return;
+    }
+    window.open(target, "_blank", "noopener,noreferrer");
   };
 
   const remove = async (att: PlannerAttachment) => {
@@ -76,15 +110,15 @@ export function PlannerAttachmentsField({ value, onChange }: Props) {
             const isImg = a.mime?.startsWith("image/") || /\.(jpe?g|png|webp|gif|heic)$/i.test(a.name);
             return (
               <div key={i} className="relative rounded-md border border-border/50 overflow-hidden bg-muted/20 group">
-                {isImg && a.url ? (
-                  <a href={a.url} target="_blank" rel="noreferrer">
-                    <img src={a.url} alt={a.name} className="w-full h-24 object-cover" />
-                  </a>
+                {isImg && ((a.path && links[a.path]) || (!a.path && a.url)) ? (
+                  <button type="button" onClick={() => open(a)} className="block w-full" aria-label={`Открыть ${a.name}`}>
+                    <img src={a.path ? links[a.path] : a.url} alt={a.name} className="w-full h-24 object-cover" />
+                  </button>
                 ) : (
-                  <a href={a.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 p-2 text-xs h-24">
+                  <button type="button" onClick={() => open(a)} className="flex w-full items-center gap-2 p-2 text-left text-xs h-24">
                     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <span className="truncate">{a.name}</span>
-                  </a>
+                  </button>
                 )}
                 <button
                   type="button"

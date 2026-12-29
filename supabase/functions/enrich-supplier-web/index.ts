@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { parsePublicHttpUrl } from "../_shared/publicUrl.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -97,9 +98,12 @@ Deno.serve(async (req) => {
     const sources: string[] = [];
     const webSearch = await fetchText(`https://www.bing.com/search?q=${query}`);
     if (webSearch) sources.push(`ПОИСК В ИНТЕРНЕТЕ:\n${webSearch}`);
-    if (website) {
-      const site = await fetchText(String(website).replace(/^https?:\/\//, "https://"));
-      if (site) sources.push(`САЙТ КОМПАНИИ (${website}):\n${site}`);
+    // Сайт принимается только как обычный публичный адрес (без IP, внутренних имён и нестандартных портов).
+    const site = website ? parsePublicHttpUrl(website) : null;
+    if (site) {
+      site.protocol = "https:";
+      const siteText = await fetchText(site.toString());
+      if (siteText) sources.push(`САЙТ КОМПАНИИ (${site.hostname}):\n${siteText}`);
     }
 
     const context = [

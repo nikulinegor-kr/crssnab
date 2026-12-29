@@ -467,6 +467,48 @@ serve(async (req) => {
         );
       }
 
+      // Тест отправляется только участником организации и только себе (сохранённый в профиле Telegram ID)
+      // либо, для администратора, в чат, уже настроенный у этой организации.
+      const { data: isMember, error: memberErr } = await supabase.rpc("user_has_org_access", {
+        _user_id: user.id, _org_id: organizationId,
+      });
+      if (memberErr || isMember !== true) {
+        return new Response(
+          JSON.stringify({ error: "Нет доступа к организации" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const recipient = String(telegramUserId).trim();
+      if (!/^-?\d{1,20}$/.test(recipient)) {
+        return new Response(
+          JSON.stringify({ error: "Некорректный Telegram ID" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const { data: ownProfile } = await supabase
+        .from("profiles").select("telegram_user_id").eq("id", user.id).maybeSingle();
+      let recipientAllowed = ownProfile?.telegram_user_id != null && String(ownProfile.telegram_user_id) === recipient;
+      if (!recipientAllowed) {
+        const { data: isAdmin, error: adminErr } = await supabase.rpc("user_is_org_admin", {
+          _user_id: user.id, _org_id: organizationId,
+        });
+        if (!adminErr && isAdmin === true) {
+          const { data: tgChats } = await supabase
+            .from("telegram_settings")
+            .select("chat_id, invoice_chat_id, procurement_chat_id")
+            .eq("organization_id", organizationId)
+            .maybeSingle();
+          recipientAllowed = [tgChats?.chat_id, tgChats?.invoice_chat_id, tgChats?.procurement_chat_id]
+            .some((id) => id != null && String(id).trim() === recipient);
+        }
+      }
+      if (!recipientAllowed) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Сначала сохраните этот Telegram ID, затем повторите проверку." }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const org = await getTelegramSettings(organizationId);
       if (!org?.telegram_bot_token) {
         return new Response(
@@ -476,7 +518,7 @@ serve(async (req) => {
       }
 
       const result = await sendTelegramRequest(org.telegram_bot_token, "sendMessage", {
-        chat_id: telegramUserId,
+        chat_id: recipient,
         text: "✅ Тестовое сообщение\n\nВаш Telegram успешно подключён к системе уведомлений.",
         parse_mode: "HTML",
       });

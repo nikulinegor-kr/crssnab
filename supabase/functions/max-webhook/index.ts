@@ -1,5 +1,44 @@
 // MAX Bot webhook — receives updates from platform-api.max.ru
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isSchedulerCall } from "../_shared/callerAuth.ts";
+
+// Закрытый ключ подписки: MAX присылает его в заголовке X-Max-Bot-Api-Secret с каждым событием.
+// Без совпадения запрос не обрабатывается — так посторонний не может подделать нажатие кнопки.
+const WEBHOOK_SECRET = Deno.env.get("MAX_WEBHOOK_SECRET") ?? "";
+
+function sentByMax(req: Request): boolean {
+  const got = req.headers.get("x-max-bot-api-secret") ?? "";
+  return WEBHOOK_SECRET.length >= 5 && got.length === WEBHOOK_SECRET.length && got === WEBHOOK_SECRET;
+}
+
+/** Переподписка бота на этот адрес с закрытым ключом. Значение ключа никуда не возвращается. */
+async function resubscribeWithSecret(): Promise<Record<string, unknown>> {
+  const token = Deno.env.get("MAX_BOT_TOKEN");
+  if (!token) return { ok: false, error: "MAX_BOT_TOKEN is not configured" };
+  if (WEBHOOK_SECRET.length < 5) return { ok: false, error: "MAX_WEBHOOK_SECRET is not configured" };
+  const headers = { "Content-Type": "application/json", Authorization: token };
+  const ownUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/max-webhook`;
+
+  const listRes = await fetch(`${MAX_API}/subscriptions`, { headers });
+  const listJson: any = await listRes.json().catch(() => null);
+  const current: any[] = Array.isArray(listJson?.subscriptions) ? listJson.subscriptions : [];
+  const mine = current.find((s) => typeof s?.url === "string" && s.url.includes("/max-webhook"));
+  const url: string = mine?.url ?? ownUrl;
+  const body: Record<string, unknown> = { url, secret: WEBHOOK_SECRET };
+  if (Array.isArray(mine?.update_types) && mine.update_types.length) body.update_types = mine.update_types;
+
+  const subRes = await fetch(`${MAX_API}/subscriptions`, { method: "POST", headers, body: JSON.stringify(body) });
+  const subJson: any = await subRes.json().catch(() => null);
+  return {
+    ok: subRes.ok && subJson?.success !== false,
+    list_status: listRes.status,
+    existing: current.map((s) => ({ url: s?.url, update_types: s?.update_types ?? null, time: s?.time ?? null })),
+    subscribed_url: url,
+    status: subRes.status,
+    success: subJson?.success ?? null,
+    message: typeof subJson?.message === "string" ? subJson.message.slice(0, 300) : null,
+  };
+}
 
 const MAX_API = "https://platform-api.max.ru";
 
@@ -391,6 +430,27 @@ Deno.serve(async (req) => {
     }
     return new Response("OK MAX WEBHOOK", {
       status: 200, headers: { ...corsHeaders, "Content-Type": "text/plain" },
+    });
+  }
+
+  // Служебное действие: переподписать бота с закрытым ключом. Доступно только серверу и расписанию.
+  if (url.searchParams.get("action") === "resubscribe") {
+    if (!(await isSchedulerCall(req))) {
+      return new Response(JSON.stringify({ error: "forbidden" }), {
+        status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const result = await resubscribeWithSecret().catch((e) => ({ ok: false, error: String(e?.message || e).slice(0, 300) }));
+    return new Response(JSON.stringify(result), {
+      status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  // События принимаются только от MAX: без верного закрытого ключа ничего не читается и не меняется.
+  if (!sentByMax(req)) {
+    console.warn("[max-webhook] rejected: missing or wrong X-Max-Bot-Api-Secret");
+    return new Response(JSON.stringify({ error: "unauthorized" }), {
+      status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
 

@@ -2562,6 +2562,39 @@ export type Database = {
           },
         ]
       }
+      organization_import_sheets: {
+        Row: {
+          created_at: string
+          id: string
+          organization_id: string
+          spreadsheet_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          organization_id: string
+          spreadsheet_id: string
+          title?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          organization_id?: string
+          spreadsheet_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_import_sheets_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_letter_settings: {
         Row: {
           destination: string
@@ -6924,6 +6957,10 @@ export type Database = {
         Returns: boolean
       }
       user_can_manage_tasks: {
+        Args: { _org_id: string; _user_id: string }
+        Returns: boolean
+      }
+      user_can_read_org_requests: {
         Args: { _org_id: string; _user_id: string }
         Returns: boolean
       }

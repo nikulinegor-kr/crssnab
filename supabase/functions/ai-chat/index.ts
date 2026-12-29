@@ -1,3 +1,4 @@
+import { ChatBodySchema, foldChatHistory } from "../_shared/chatHistory.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -16,10 +17,9 @@ serve(async (req) => {
     if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
     await materialUserClient(req);
     const { messages } = await req.json();
-    if (!Array.isArray(messages) || !messages.length || messages.length > 30 ||
-        messages.some((m: any) => !m || !["user", "assistant"].includes(m.role) || typeof m.content !== "string" || m.content.length > 10000))
-      throw new MaterialAccessError(400, "Некорректный диалог.");
-    const safeMessages = messages.map(({ role, content }: { role: string; content: string }) => ({ role, content }));
+    const parsed = ChatBodySchema.safeParse({ messages });
+    const safeMessages = parsed.success ? foldChatHistory(parsed.data.messages) : null;
+    if (!safeMessages) throw new MaterialAccessError(400, "Некорректный диалог.");
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     
     if (!LOVABLE_API_KEY) {

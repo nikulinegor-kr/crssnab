@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.81.1';
 import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
+import { resolveApprovedSheet, SPREADSHEET_ID_RE } from './approvedSheets.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -173,12 +174,13 @@ Deno.serve(async (req) => {
     
     // Validate input
     const schema = z.object({
-      spreadsheetId: z.string().min(1).max(200),
+      // Только идентификатор таблицы и диапазон листа: без путей и параметров чужих запросов.
+      spreadsheetId: z.string().regex(SPREADSHEET_ID_RE),
       range: z.string().min(1).max(100),
       year: z.string().regex(/^\d{4}$/)
     });
     
-    const { spreadsheetId, range, year } = schema.parse(requestBody);
+    const { spreadsheetId: requestedSheetId, range, year } = schema.parse(requestBody);
     
     // Get user from authorization header
     const authHeader = req.headers.get('Authorization');
@@ -233,12 +235,39 @@ Deno.serve(async (req) => {
       );
     }
 
-    console.log('Importing data from sheet:', { spreadsheetId, range, year });
+    // Общий Google-аккаунт читает только таблицы, закреплённые за этой организацией на сервере.
+    // Список недоступен для записи из приложения, поэтому вызывающий не выбирает источник сам.
+    const allowlistClient = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    );
+    const { data: approvedSheets, error: approvedError } = await allowlistClient
+      .from('organization_import_sheets')
+      .select('organization_id, spreadsheet_id')
+      .eq('organization_id', userOrg.organization_id)
+      .eq('spreadsheet_id', requestedSheetId);
+
+    if (approvedError) {
+      console.error('Approved sheets lookup failed:', approvedError.message);
+      return new Response(
+        JSON.stringify({ success: false, error: 'Не удалось проверить список разрешённых таблиц' }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const spreadsheetId = resolveApprovedSheet(approvedSheets, userOrg.organization_id, requestedSheetId);
+    if (!spreadsheetId) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Эта таблица не утверждена для импорта в вашу организацию' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    console.log('Importing data from approved sheet:', { range, year });
 
     const accessToken = await getAccessToken();
     
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}`;
-    console.log('Fetching from URL:', url);
     
     const response = await fetch(url, {
       headers: {
@@ -261,13 +290,6 @@ Deno.serve(async (req) => {
 
     const requests: SheetRow[] = [];
     
-    // Log first data row to understand structure
-    if (rows.length > 1) {
-      console.log('First data row structure:');
-      for (let j = 0; j < Math.min(15, rows[1].length); j++) {
-        console.log(`  Column ${j}: "${rows[1][j]}"`);
-      }
-    }
     
     for (let i = 1; i < rows.length; i++) {
       const row = rows[i];

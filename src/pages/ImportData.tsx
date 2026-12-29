@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -29,6 +29,31 @@ const ImportData = () => {
   const [clearing, setClearing] = useState(false);
   const { toast } = useToast();
   const { currentOrgId } = useCurrentOrganization();
+  const [approvedSheets, setApprovedSheets] = useState<{ spreadsheet_id: string; title: string }[]>([]);
+  const [sheetsLoaded, setSheetsLoaded] = useState(false);
+
+  // Источник импорта выбирается только из таблиц, утверждённых для организации на сервере.
+  useEffect(() => {
+    let cancelled = false;
+    setSheetsLoaded(false);
+    setSpreadsheetId("");
+    if (!currentOrgId) return;
+    supabase
+      .from("organization_import_sheets")
+      .select("spreadsheet_id, title")
+      .eq("organization_id", currentOrgId)
+      .order("created_at")
+      .then(({ data }) => {
+        if (cancelled) return;
+        const rows = data ?? [];
+        setApprovedSheets(rows);
+        setSpreadsheetId(rows[0]?.spreadsheet_id ?? "");
+        setSheetsLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentOrgId]);
 
   const years = ["2019", "2020", "2021", "2022", "2023", "2024", "2025"];
 
@@ -72,7 +97,7 @@ const ImportData = () => {
     if (!spreadsheetId) {
       toast({
         title: "Ошибка",
-        description: "Введите ID таблицы Google Sheets",
+        description: "Для организации нет утверждённой таблицы Google Sheets",
         variant: "destructive",
       });
       return;
@@ -88,7 +113,11 @@ const ImportData = () => {
         },
       });
 
-      if (error) throw error;
+      if (error) {
+        // Сервер объясняет отказ в теле ответа; показываем его вместо общего текста.
+        const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+        throw new Error(body?.error || error.message);
+      }
 
       if (data.success) {
         toast({
@@ -157,15 +186,25 @@ const ImportData = () => {
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <label className="text-sm font-medium">ID таблицы Google Sheets</label>
-              <Input
-                placeholder="1abc...xyz"
+              <label htmlFor="import-sheet" className="text-sm font-medium">Таблица Google Sheets</label>
+              <select
+                id="import-sheet"
                 value={spreadsheetId}
                 onChange={(e) => setSpreadsheetId(e.target.value)}
-                className="mt-1"
-              />
+                disabled={approvedSheets.length === 0}
+                className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-60"
+              >
+                {approvedSheets.length === 0 && (
+                  <option value="">{sheetsLoaded ? "Нет утверждённых таблиц" : "Загрузка…"}</option>
+                )}
+                {approvedSheets.map((sheet) => (
+                  <option key={sheet.spreadsheet_id} value={sheet.spreadsheet_id}>
+                    {sheet.title || sheet.spreadsheet_id}
+                  </option>
+                ))}
+              </select>
               <p className="text-xs text-muted-foreground mt-1">
-                Найдите ID в URL таблицы: docs.google.com/spreadsheets/d/<strong>ID</strong>/edit
+                Импорт возможен только из таблиц, утверждённых для организации. Новую таблицу подключает владелец системы.
               </p>
             </div>
             <div>

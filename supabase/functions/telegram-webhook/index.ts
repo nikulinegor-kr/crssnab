@@ -423,7 +423,6 @@ async function handleCallbackQuery(callbackQuery: any) {
   console.log("Callback data:", data);
   console.log("Message ID:", messageId);
   console.log("Chat ID:", chatId);
-  console.log("User:", username || fullName);
 
   // Handle executor assignment from incoming-requests group
   if (data.startsWith("assign:")) {
