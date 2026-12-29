@@ -1,3 +1,4 @@
+import { intelligenceRequestPath } from "@/lib/intelligenceRequests";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { Link, useNavigate } from "react-router-dom";
 import { interceptRequestStatus, openRequestDeliveryReceipt, openRequestLogistics } from "@/lib/requestDeliveryReceipt";
@@ -1158,7 +1159,7 @@ export const RequestSidePanel = ({
                 <Sparkles className="h-4 w-4" />AI-помощник
               </Button>}
               {hasAiPermission("ai.use") && <Button type="button" size="sm" variant="outline"
-                onClick={() => navigate("/intelligence", { state: { requestIds: [request.id] } })}>
+                onClick={() => navigate(intelligenceRequestPath([request.id]))}>
                 <Sparkles className="h-4 w-4" />Отработать заявку с AI
               </Button>}
               {request.request_date && <p className="request-view-created">Создана {dt(request.request_date)}</p>}

@@ -1,29 +1,55 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-export function ProcurementRequestPicker({organizationId,onSelect}:{organizationId:string;onSelect:(ids:string[])=>void}) {
+export function ProcurementRequestPicker({organizationId, onSelect, initialIds = []}: {
+ organizationId:string; onSelect:(ids:string[])=>void; initialIds?:string[];
+}) {
  const [term,setTerm]=useState("");
  const [search,setSearch]=useState("");
- const [selected,setSelected]=useState<string[]>([]);
- const found=useQuery({queryKey:["procurement-request-picker",organizationId,search],enabled:search.length>=3,queryFn:async()=>{
-   const {data,error}=await supabase.from("requests").select("id,description,status").eq("organization_id",organizationId)
-     .ilike("description",`%${search.replace(/[%_\\]/g,"")}%`).limit(20);
+ const [selected,setSelected]=useState<string[]>(initialIds);
+ const selectedRows=useQuery({queryKey:["procurement-picker-selected",organizationId,selected.join(",")],
+   enabled:selected.length>0,queryFn:async()=>{
+     const {data,error}=await supabase.from("requests").select("id,description").eq("organization_id",organizationId).in("id",selected);
+     if(error) throw error;
+     return data??[];
+   }});
+ const found=useQuery({queryKey:["procurement-request-picker",organizationId,search],queryFn:async()=>{
+   let query=supabase.from("requests").select("id,description,status").eq("organization_id",organizationId)
+     .order("request_date",{ascending:false}).limit(30);
+   const safe=search.replace(/[%_\\]/g,"");
+   if(safe) query=query.ilike("description",`%${safe}%`);
+   const {data,error}=await query;
    if(error) throw error;
    return data??[];
  }});
- return <section className="space-y-3 rounded-lg border p-3">
-   <h2 className="font-semibold">Выберите заявки для отработки</h2>
-   <div className="flex gap-2"><Input value={term} onChange={e=>setTerm(e.target.value)} placeholder="Название позиции в заявке"/>
-     <Button variant="outline" disabled={term.trim().length<3} onClick={()=>setSearch(term.trim())}>Найти</Button></div>
-   {found.isError&&<p role="alert">Не удалось загрузить заявки.</p>}
-   {search&&!found.isFetching&&!found.data?.length&&<p className="text-sm">Заявки не найдены.</p>}
-   {found.data?.map(r=><label key={r.id} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={selected.includes(r.id)}
-     onChange={e=>setSelected(old=>e.target.checked?[...old,r.id].slice(0,20):old.filter(id=>id!==r.id))}/>{r.description} · {r.status}</label>)}
-   <Button disabled={!selected.length} onClick={()=>onSelect(selected)}>Открыть отработку</Button>
- </section>;
+ return <div className="space-y-3 rounded-md bg-muted/40 p-3">
+   <form className="flex gap-2" onSubmit={e=>{e.preventDefault();setSearch(term.trim());}}>
+     <Input aria-label="Поиск заявок" value={term} onChange={e=>setTerm(e.target.value)} placeholder="Поиск по названию заявки"/>
+     <Button type="submit" variant="outline">Найти</Button>
+   </form>
+   {!!selected.length&&<div className="space-y-1">
+     <p className="text-xs text-muted-foreground">Выбрано</p>
+     {selected.map(id=><div key={id} className="flex items-center justify-between gap-2 text-sm">
+       <span className="min-w-0 break-words">{selectedRows.data?.find(r=>r.id===id)?.description??"Заявка"}</span>
+       <Button type="button" variant="ghost" size="sm" onClick={()=>setSelected(old=>old.filter(x=>x!==id))}>Убрать</Button>
+     </div>)}
+   </div>}
+   {found.isLoading&&<p className="text-sm">Загрузка заявок…</p>}
+   {found.isError&&<p role="alert" className="text-sm text-destructive">Не удалось загрузить заявки.</p>}
+   {!found.isLoading&&!found.isError&&!found.data?.length&&<p className="text-sm">Заявки не найдены.</p>}
+   <div className="max-h-64 space-y-1 overflow-y-auto">
+     {found.data?.map(r=><label key={r.id} className="flex items-start gap-2 rounded p-2 text-sm hover:bg-muted">
+       <input type="checkbox" className="mt-1" checked={selected.includes(r.id)}
+         disabled={!selected.includes(r.id)&&selected.length>=20}
+         onChange={e=>setSelected(old=>e.target.checked?[...old,r.id].slice(0,20):old.filter(id=>id!==r.id))}/>
+       <span className="min-w-0 break-words">{r.description} <span className="text-muted-foreground">· {r.status}</span></span>
+     </label>)}
+   </div>
+   <Button type="button" size="sm" onClick={()=>onSelect(selected)}>Применить выбор · {selected.length}</Button>
+ </div>;
 }
 
 type Job = {id:string;request_id:string;status:string;step:number;error?:string;result:any;public_query:string};
@@ -31,14 +57,22 @@ const stages=["Проверка заявки и истории","Поиск по
 export function ProcurementAgentPanel({organizationId,requestIds}:{organizationId:string;requestIds:string[]}) {
  const [query,setQuery]=useState("");
  const [approved,setApproved]=useState(false);
+ const initializedQuery=useRef(false);
  const [bulkSearch,setBulkSearch]=useState(false);
  const [bulkQueries,setBulkQueries]=useState<Record<string,string>>({});
  const descriptions=useQuery({queryKey:["procurement-public-descriptions",organizationId,requestIds.join(",")],
-   enabled:bulkSearch&&requestIds.length>1,queryFn:async()=>{
+   enabled:requestIds.length>0,queryFn:async()=>{
      const {data,error}=await supabase.from("requests").select("id,description").eq("organization_id",organizationId).in("id",requestIds);
      if(error)throw error;
      return data??[];
    }});
+ useEffect(()=>{
+   if(requestIds.length===1 && descriptions.data && !initializedQuery.current){
+     initializedQuery.current=true;
+     const description=descriptions.data.find(r=>r.id===requestIds[0])?.description??"";
+     setQuery(description.slice(0,200));
+   }
+ },[descriptions.data,requestIds]);
  const [jobs,setJobs]=useState<Job[]>([]);
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
@@ -86,8 +120,8 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
  return <section className="space-y-3 rounded-lg border p-3">
    <h2 className="font-semibold">Отработка заявок с AI</h2>
    <p className="text-sm text-muted-foreground">Выбрано {requestIds.length}. Проверим историю закупок и доступные остатки, подготовим запрос КП.</p>
-   {requestIds.length===1?<><label className="block text-sm">Публичное описание товара для поиска</label>
-     <Input value={query} maxLength={200} onChange={e=>{setQuery(e.target.value);setApproved(false);}} placeholder="Цепи противоскольжения CAT160"/>
+   {requestIds.length===1?<><label htmlFor="procurement-public-query" className="block text-sm">Публичное описание товара для поиска</label>
+     <Input id="procurement-public-query" value={query} maxLength={200} onChange={e=>{setQuery(e.target.value);setApproved(false);}} placeholder="Цепи противоскольжения CAT160"/>
      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу этого описания в интернет-поиск OpenAI.</label></>
      :<><label className="flex gap-2 text-sm"><input type="checkbox" checked={bulkSearch} onChange={e=>{setBulkSearch(e.target.checked);setApproved(false);}}/>Включить платный интернет-поиск для выбранных заявок</label>
        {bulkSearch&&<>{descriptions.isError&&<p role="alert">Не удалось загрузить описания.</p>}
@@ -95,7 +129,7 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
            <Input maxLength={200} value={bulkQueries[r.id]??r.description} onChange={e=>{setBulkQueries(old=>({...old,[r.id]:e.target.value}));setApproved(false);}}/></label>)}
          <label className="flex gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу показанных описаний в OpenAI. Проверил отсутствие закрытых данных.</label>
        </>}</>}
-   <Button disabled={busy||requestIds.length>20||requestIds.length===1&&!!query&&(!approved||query.trim().length<3)||
+   <Button disabled={busy||descriptions.isLoading||descriptions.isError||descriptions.data?.length!==requestIds.length||requestIds.length>20||requestIds.length===1&&!!query&&(!approved||query.trim().length<3)||
      requestIds.length>1&&bulkSearch&&(!approved||descriptions.data?.length!==requestIds.length||
        descriptions.data.some(r=>{const q=bulkQueries[r.id]??r.description;return q.trim().length<3||q.length>200;}))} onClick={()=>void start()}>Запустить отработку</Button>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
