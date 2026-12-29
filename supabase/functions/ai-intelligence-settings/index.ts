@@ -1,4 +1,4 @@
-import { intelligenceProviders, openAiCatalog } from "../_shared/intelligenceProviders.ts";
+import { intelligenceProviders, openAiCatalog, lovableCatalog } from "../_shared/intelligenceProviders.ts";
 import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
@@ -14,7 +14,7 @@ const profile = z.object({
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("read"), organizationId: z.string().uuid() }),
   z.object({ action: z.literal("test_openai"), organizationId: z.string().uuid(), profile: z.enum(["fast", "work", "complex"]) }),
-  z.object({ action: z.literal("configure"), organizationId: z.string().uuid(), monthly: integer, perUser: integer,
+  z.object({ action: z.literal("configure"), organizationId: z.string().uuid(), monthly: integer, perUser: integer, lovableBudget: z.number().int().min(0).max(1_000_000_000_000).optional(),
     profiles: z.array(profile).length(3).refine(xs => new Set(xs.map(x => x.profile)).size === 3) }),
   z.object({ action: z.literal("access"), organizationId: z.string().uuid(), userId: z.string().uuid(),
     domain: z.enum(["executive","procurement","finance","materials","logistics","international","documents","crm","knowledge"]), allowed: z.boolean() }),
@@ -63,10 +63,10 @@ Deno.serve(async req => {
     if (input.action === "configure") {
       if (input.profiles.some(p => !models[p.provider]?.includes(p.model))) throw new MaterialAccessError(400, "Модель не разрешена сервером.");
       const configuredProfiles = input.profiles.map(p => {
-        const rate = p.provider === "openai" ? openAiCatalog[p.model] : null;
+        const rate = p.provider === "openai" ? openAiCatalog[p.model] : p.provider === "lovable" ? lovableCatalog[p.model] : null;
         return rate ? { ...p, input_rate: rate.input, output_rate: rate.output } : p;
       });
-      const { error } = await service.rpc("configure_intelligence", { p_org: org, p_monthly: input.monthly,
+      const { error } = await service.rpc("configure_intelligence_hybrid", { p_org: org, p_lovable:input.lovableBudget??null, p_monthly: input.monthly,
         p_user: input.perUser, p_profiles: configuredProfiles });
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить настройки.");
       return Response.json({ success: true }, { headers });
@@ -100,7 +100,7 @@ Deno.serve(async req => {
       if (error) throw new MaterialAccessError(503, "Не удалось сохранить инструкцию.");
       return Response.json({ version: data }, { headers });
     }
-    const [limits, profiles, instructions, usage, recent, knowledge, access, members, features] = await Promise.all([
+    const [limits, profiles, instructions, usage, recent, knowledge, access, members, features, providerUsage] = await Promise.all([
       db.from("ai_intelligence_limits").select("*").eq("organization_id", org).maybeSingle(),
       db.from("ai_intelligence_profiles").select("*").eq("organization_id", org),
       db.from("ai_intelligence_instructions").select("*").eq("organization_id", org).order("version", { ascending: false }).limit(200),
@@ -111,14 +111,16 @@ Deno.serve(async req => {
       service.from("ai_intelligence_access").select("user_id,domain,allowed").eq("organization_id", org),
       db.from("user_organizations").select("user_id").eq("organization_id", org).eq("is_active", true).limit(1000),
       service.from("ai_intelligence_features").select("domain,enabled").eq("organization_id",org),
+      service.rpc("intelligence_usage_by_provider",{p_org:org}),
     ]);
-    if ([limits, profiles, instructions, usage, recent, knowledge, access, members, features].some(r => r.error)) throw new MaterialAccessError(503, "Настройки AI недоступны.");
+    if ([limits, profiles, instructions, usage, recent, knowledge, access, members, features, providerUsage].some(r => r.error)) throw new MaterialAccessError(503, "Настройки AI недоступны.");
     const ids = (members.data ?? []).map((m: any) => m.user_id);
     const names = ids.length ? await db.from("profiles").select("id,full_name").in("id", ids) : { data: [], error: null };
     if (names.error) throw new MaterialAccessError(503, "Список сотрудников недоступен.");
     const users = ids.map((id: string) => ({ id, name: names.data?.find((n: any) => n.id === id)?.full_name ?? id }));
-    return Response.json({ features: features.data, access: access.data, users, limits: limits.data, profiles: profiles.data, instructions: instructions.data,
+    return Response.json({ providerUsage: providerUsage.data, features: features.data, access: access.data, users, limits: limits.data, profiles: profiles.data, instructions: instructions.data,
       usage: usage.data, recent: recent.data, knowledge: knowledge.data, models,
+      lovable: { keyConfigured: Boolean(providers.lovable.key), rates: lovableCatalog },
       openai: { keyConfigured: Boolean(providers.openai.key), rates: openAiCatalog } }, { headers });
   } catch (error) { return materialErrorResponse(error, headers); }
 });

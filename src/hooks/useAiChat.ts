@@ -60,7 +60,7 @@ export function useAiChat() {
     return data.id;
   }, [conversationId]);
 
-  const sendMessage = useCallback(async (text: string, orgId: string, pageContext?: PageContext) => {
+  const sendMessage = useCallback(async (text: string, orgId: string, pageContext?: PageContext, deepOpenai = false) => {
     if (!text.trim() || isLoading || abortRef.current) return false;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -96,7 +96,7 @@ export function useAiChat() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ organizationId: orgId, messages: allMessages.slice(-20), page: pageContext?.url, requestIds: pageContext?.requestIds, conversationId: convId }),
+        body: JSON.stringify({ organizationId: orgId, messages: allMessages.slice(-20), page: pageContext?.url, requestIds: pageContext?.requestIds, conversationId: convId, deepOpenai }),
         signal: controller.signal,
       });
 

@@ -26,6 +26,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { ProcurementVoiceInput } from "@/components/ProcurementVoiceInput";
 
 interface Props {
   open: boolean;
@@ -75,6 +76,32 @@ export function ShipmentDialog({ open, onOpenChange, requestId, organizationId, 
   const [saving, setSaving] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [command,setCommand]=useState("");
+  const [commandBusy,setCommandBusy]=useState(false);
+  const [suggested,setSuggested]=useState<Record<string,string>>({});
+  const [chosen,setChosen]=useState<string[]>([]);
+  const values:Record<string,string>={transport_company:transportCompany,vehicle_number:vehicleNumber,trailer_number:trailerNumber,
+    driver_name:driverName,driver_phone:driverPhone,waybill_number:waybillNumber,origin_city:originCity,destination_city:destinationCity,
+    load_date:loadDate,planned_arrival_date:plannedDate,actual_arrival_date:actualDate,comment};
+  const setters:Record<string,(v:string)=>void>={transport_company:setTransportCompany,vehicle_number:setVehicleNumber,
+    trailer_number:setTrailerNumber,driver_name:setDriverName,driver_phone:setDriverPhone,waybill_number:setWaybillNumber,
+    origin_city:setOriginCity,destination_city:setDestinationCity,load_date:setLoadDate,planned_arrival_date:setPlannedDate,
+    actual_arrival_date:setActualDate,comment:setComment};
+  const fieldLabels:Record<string,string>={transport_company:"ТК",vehicle_number:"Автомобиль",trailer_number:"Прицеп",
+    driver_name:"Водитель",driver_phone:"Телефон",waybill_number:"ТТН",origin_city:"Откуда",destination_city:"Куда",
+    load_date:"Дата отгрузки",planned_arrival_date:"Плановое прибытие",actual_arrival_date:"Фактическое прибытие",comment:"Комментарий"};
+  const propose=async(text:string)=>{
+    if(!text.trim()||commandBusy)return;
+    setCommandBusy(true);setSuggested({});setChosen([]);
+    try{
+      const {data,error}=await supabase.functions.invoke("ai-logistics-fill",{body:{organizationId,requestId,text,current:values}});
+      if(error||!data?.fields)throw new Error("Не удалось обработать команду. Поля можно заполнить вручную.");
+      const next=Object.fromEntries(Object.entries(data.fields).filter(([k,v])=>k in setters&&typeof v==="string"&&v&&v!==values[k])) as Record<string,string>;
+      setSuggested(next);setChosen(Object.keys(next));
+      if(!Object.keys(next).length)toast({title:"Изменений не найдено"});
+    }catch(e){toast({title:"Ошибка AI",description:e instanceof Error?e.message:"Попробуйте позже",variant:"destructive"});}
+    finally{setCommandBusy(false);}
+  };
 
   const handleRecognize = async (file: File) => {
     setRecognizing(true);
@@ -118,6 +145,7 @@ export function ShipmentDialog({ open, onOpenChange, requestId, organizationId, 
 
   useEffect(() => {
     if (!open) return;
+    setCommand("");setSuggested({});setChosen([]);
     setTransportType((shipment?.transport_type ?? "auto") as TransportType);
     setTransportCompany(shipment?.transport_company ?? "");
     setOriginCity(shipment?.origin_city ?? "");
@@ -273,6 +301,19 @@ export function ShipmentDialog({ open, onOpenChange, requestId, organizationId, 
         </div>
 
 
+        <section className="space-y-2 rounded-md border p-3">
+          <Label htmlFor="logistics-command">Помощник логистики</Label>
+          <Textarea id="logistics-command" value={command} maxLength={4000} onChange={e=>setCommand(e.target.value)}
+            placeholder="Например, измени дату прибытия на завтра"/>
+          <ProcurementVoiceInput organizationId={organizationId} domain="logistics" compact disabled={commandBusy} onText={v=>{setCommand(v);void propose(v);}}/>
+          <Button type="button" size="sm" variant="outline" disabled={!command.trim()||commandBusy} onClick={()=>void propose(command)}>
+            <Sparkles className="mr-1 size-4"/>Предложить изменения</Button>
+          {Object.entries(suggested).map(([key,value])=><label key={key} className="flex gap-2 text-sm">
+            <input type="checkbox" checked={chosen.includes(key)} onChange={e=>setChosen(old=>e.target.checked?[...old,key]:old.filter(k=>k!==key))}/>
+            {fieldLabels[key]} · {values[key]||"—"} → {value}</label>)}
+          {!!chosen.length&&<Button type="button" size="sm" onClick={()=>{chosen.forEach(k=>setters[k]?.(suggested[k]));setSuggested({});setChosen([]);}}>
+            Применить выбранное</Button>}
+        </section>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
           {carrierForm && shipment && (
             <div className="space-y-1">

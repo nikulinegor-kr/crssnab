@@ -1,4 +1,7 @@
 import { useState, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useNavigate } from "react-router-dom";
 import { useRequests } from "@/hooks/useRequests";
 import { Card } from "@/components/ui/card";
@@ -14,6 +17,11 @@ import { format } from "date-fns";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileRequestRow } from "@/components/requests/MobileRequestList";
 
+const attentionLabels:Record<string,string>={
+  paid_unshipped:"Оплачено, отгрузка не подтверждена",shipment_overdue:"Просрочена отгрузка",
+  delivery_overdue:"Просрочена доставка",arrival_today:"Прибытие сегодня",missing_waybill:"Нет ТТН",
+  receipt_needed:"Проверьте приёмку",
+};
 const ShipmentsPage = () => {
   const navigate = useNavigate();
   const { data: requests, isLoading } = useRequests();
@@ -22,11 +30,28 @@ const ShipmentsPage = () => {
   const [contractorFilter, setContractorFilter] = useState<string>("all");
   const [hideDelivered, setHideDelivered] = useState(true);
   const isMobile = useIsMobile();
+  const {currentOrgId}=useCurrentOrganization();
+  const [attentionOnly,setAttentionOnly]=useState(false);
+  const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Yakutsk",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const attention=useQuery({queryKey:["logistics-attention",currentOrgId,day],enabled:!!currentOrgId,queryFn:async()=>{
+    const rows:Array<{request_id:string;reason:string}>=[];
+    for(let start=0;;start+=1000){
+      const {data,error}=await (supabase as any).rpc("logistics_attention",{p_org:currentOrgId,p_day:day}).range(start,start+999);
+      if(error)throw error;
+      rows.push(...(data??[])); if(!data||data.length<1000)break;
+    }
+    return rows;
+  }});
+  const reasons=useMemo(()=>{
+    const result=new Map<string,string[]>();
+    for(const row of attention.data??[])result.set(row.request_id,[...(result.get(row.request_id)??[]),attentionLabels[row.reason]??row.reason]);
+    return result;
+  },[attention.data]);
 
   const allShipments = useMemo(() => {
     if (!requests) return [];
-    return requests.filter(r => r.shipment_date || r.delivery_date || r.transport_company || r.waybill_number);
-  }, [requests]);
+    return requests.filter(r => r.shipment_date || r.delivery_date || r.transport_company || r.waybill_number || reasons.has(r.id));
+  }, [requests,reasons]);
 
   const deliveredCount = useMemo(() => {
     return allShipments.filter(r => r.status === "Доставлено").length;
@@ -36,6 +61,7 @@ const ShipmentsPage = () => {
     return allShipments
       .filter(r => {
         if (hideDelivered && r.status === "Доставлено") return false;
+        if (attentionOnly && !reasons.has(r.id)) return false;
         if (statusFilter !== "all" && r.status !== statusFilter) return false;
         if (contractorFilter !== "all" && r.contractor !== contractorFilter) return false;
         if (search) {
@@ -54,7 +80,7 @@ const ShipmentsPage = () => {
         const dateB = b.shipment_date || b.delivery_date || "";
         return dateB.localeCompare(dateA);
       });
-  }, [allShipments, search, statusFilter, contractorFilter, hideDelivered]);
+  }, [allShipments, search, statusFilter, contractorFilter, hideDelivered, attentionOnly, reasons]);
 
   const uniqueStatuses = useMemo(() => {
     if (!requests) return [];
@@ -84,6 +110,15 @@ const ShipmentsPage = () => {
         </p>
       </div>
 
+      <div className="flex items-center gap-2">
+        <Switch id="logistics-attention" checked={attentionOnly} onCheckedChange={setAttentionOnly} disabled={attention.isLoading||attention.isError}/>
+        <Label htmlFor="logistics-attention">Требуют внимания {attention.data ? `(${reasons.size})` : ""}</Label>
+      </div>
+      {attention.isError&&<p role="alert" className="text-sm text-destructive">Не удалось загрузить контроль логистики.</p>}
+      {attentionOnly&&<div className="space-y-1 rounded-md border p-3 text-sm">
+        {shipments.map(r=><div key={r.id}><button className="text-left text-primary underline" onClick={()=>navigate(`/requests?request=${r.id}`)}>{r.description}</button>
+          <p className="text-muted-foreground">{(r as any).object_name||"Объект не указан"} · {reasons.get(r.id)?.join(" · ")}</p></div>)}
+      </div>}
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 sm:items-center">
         <div className="relative flex-1">

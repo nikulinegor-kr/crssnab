@@ -154,22 +154,33 @@ export const FinanceSection = ({
     queryClient.invalidateQueries({ queryKey: ["suppliers", currentOrgId] });
   };
 
-  const handleRecognizeInvoice = async (file: File) => {
-    setIsRecognizing(true);
-    try {
-      const data = await recognizeInvoiceFile(file, "all");
+  const [lastInvoice,setLastInvoice]=useState<{file:File;previous:string;slot:RequestInvoiceSlot}|null>(null);
+  const [deepPreview,setDeepPreview]=useState<Awaited<ReturnType<typeof recognizeInvoiceFile>>|null>(null);
+  const applyRecognizedInvoice=(data:Awaited<ReturnType<typeof recognizeInvoiceFile>>)=>{
       const result = buildInvoiceAutofill(data, selectedSlot, suppliers);
       const merged = mergeRecognizedItems(items, result.items);
-
       Object.entries(result.patch).forEach(([key, value]) => {
         form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
       });
       onItemsChange?.(merged.items);
-      setUnmatchedContractor(
-        selectedSlot === 1 && result.contractorName && !result.matchedSupplier
-          ? { name: result.contractorName, inn: result.contractorInn }
-          : null,
-      );
+      setUnmatchedContractor(selectedSlot === 1 && result.contractorName && !result.matchedSupplier
+          ? { name: result.contractorName, inn: result.contractorInn } : null);
+      return {result,merged};
+  };
+  const deepenInvoice=async()=>{
+    if(!lastInvoice)return;
+    setIsRecognizing(true);
+    try{setDeepPreview(await recognizeInvoiceFile(lastInvoice.file,"all",false,{deepOpenai:true,previous:lastInvoice.previous}));}
+    catch(e){toast({title:"Ошибка OpenAI",description:e instanceof Error?e.message:"Проверьте подключение",variant:"destructive"});}
+    finally{setIsRecognizing(false);}
+  };
+  const handleRecognizeInvoice = async (file: File) => {
+    setIsRecognizing(true);
+    try {
+      const data = await recognizeInvoiceFile(file, "all");
+      setLastInvoice({file,slot:selectedSlot,previous:JSON.stringify(data, (key,value)=>key==="preparedFile"?undefined:value).slice(0,30000)});
+      setDeepPreview(null);
+      const {result,merged}=applyRecognizedInvoice(data);
 
       if (!result.filledFields.length && !result.items.length) {
         toast({
@@ -357,6 +368,14 @@ export const FinanceSection = ({
             )}
             Распознать счёт
           </Button>
+          {lastInvoice?.slot===selectedSlot&&<Button type="button" variant="outline" size="sm" disabled={isRecognizing||disabled} onClick={()=>void deepenInvoice()}>
+            Углубить через OpenAI</Button>}
+          {deepPreview&&lastInvoice?.slot===selectedSlot&&<div className="w-full space-y-2 rounded-md border p-2">
+            <p className="text-sm font-medium">Проверьте результат OpenAI</p>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(deepPreview, (key,value)=>key==="preparedFile"?undefined:value,2)}</pre>
+            <Button type="button" size="sm" onClick={()=>{applyRecognizedInvoice(deepPreview);setDeepPreview(null);}}>Применить к форме</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={()=>setDeepPreview(null)}>Отмена</Button>
+          </div>}
           <Button
             type="button"
             variant="outline"

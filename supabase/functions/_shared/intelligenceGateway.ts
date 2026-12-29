@@ -16,7 +16,7 @@ type Ledger = { rpc: (name: string, args: Record<string, unknown>) => PromiseLik
 type GatewayOptions = {
   ledger: Ledger; organizationId: string; userId: string; profile: IntelligenceProfile;
   domain: IntelligenceDomain; body: Record<string, unknown>; apiKey?: string; allowedModels?: string[]; providers?: ProviderConfig; fetcher?: typeof fetch;
-  maxOutput?: number; expectedProvider?: string; expectedReply?: string; expectedModel?: string;
+  maxOutput?: number; deepOpenai?: boolean; expectedProvider?: string; expectedReply?: string; expectedModel?: string;
 };
 
 // Binary input is accepted only through the dedicated, validated document entry point.
@@ -63,9 +63,11 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
   const requestedOutput = document?.maxOutput ?? options.maxOutput ?? 16000;
   if (!Number.isSafeInteger(requestedOutput) || requestedOutput < 1 || requestedOutput > 16000)
     throw new IntelligenceGatewayError(400, "Некорректный лимит ответа AI.");
-  const { data, error } = await ledger.rpc("reserve_intelligence_usage", {
-    p_org: organizationId, p_user: userId, p_profile: profile, p_input: inputCeiling, p_output: requestedOutput,
-  });
+  const { data, error } = await (options.deepOpenai
+    ? ledger.rpc("reserve_intelligence_deep_usage", {p_org:organizationId,p_user:userId,p_input:inputCeiling,p_output:requestedOutput})
+    : ledger.rpc("reserve_intelligence_usage", {
+      p_org: organizationId, p_user: userId, p_profile: profile, p_input: inputCeiling, p_output: requestedOutput,
+    }));
   const reservation = Array.isArray(data) ? data[0] : null;
   if (error || !reservation?.reservation_id) {
     throw new IntelligenceGatewayError(error?.message?.includes("budget exceeded") ? 429 : 503,
@@ -80,7 +82,8 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
   };
   const provider = options.providers?.[reservation.provider] ?? (reservation.provider === "anthropic" && !options.providers ? { key: apiKey, models: allowedModels ?? [] } : undefined);
   const outputCeiling = Math.min(requestedOutput, reservation.max_output_tokens ?? 2048);
-  if ((options.expectedModel && reservation.model !== options.expectedModel) ||
+  if ((options.deepOpenai && reservation.provider !== "openai") ||
+      (options.expectedModel && reservation.model !== options.expectedModel) ||
       (options.expectedProvider && reservation.provider !== options.expectedProvider) ||
       (document && !["lovable", "openai"].includes(reservation.provider)) || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
     await settle(null, null, true);
@@ -103,7 +106,7 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
           ...(reservation.model === "gpt-6-luna" ? { reasoning_effort: "none" } : {}) }),
         messages: [{ role: "user", content: [
           { type: "text", text: String((body.messages as any[])[0].content) },
-          ...(!lovable && document.url.startsWith("data:application/pdf;")
+          ...(document.url.startsWith("data:application/pdf;")
             ? [{ type: "file", file: { filename: "document.pdf", file_data: document.url } }]
             : [{ type: "image_url", image_url: { url: document.url } }]),
         ] }],
