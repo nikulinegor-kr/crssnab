@@ -14,15 +14,20 @@ Deno.serve(async (request) => {
 
   try {
     const { db: client, userId, url } = await materialUserClient(request);
-    const { path, mime } = await request.json();
+    const { path, mime, statementId } = await request.json();
     const pdf = mime === "application/pdf";
     if (typeof path !== "string" || path.length > 512 || (!pdf && !["image/jpeg", "image/png", "image/webp"].includes(mime)))
       throw new MaterialAccessError(400, "Некорректный формат файла.");
-    const publicUrl = client.storage.from("material-statements").getPublicUrl(path).data.publicUrl;
-    const { data: record, error: recordError } = await client.from("material_statements")
-      .select("id").eq("file_url", publicUrl).maybeSingle();
-    if (recordError || !record) throw new MaterialAccessError(404, "Ведомость недоступна.");
-    const authorized = await authorizeMaterialStatement(client, userId, record.id, url, { path });
+    // Older clients only send a path. New clients can also identify signed-format records.
+    let id = statementId;
+    if (id === undefined) {
+      const publicUrl = client.storage.from("material-statements").getPublicUrl(path).data.publicUrl;
+      const { data: record, error: recordError } = await client.from("material_statements")
+        .select("id").eq("file_url", publicUrl).maybeSingle();
+      if (recordError || !record) throw new MaterialAccessError(404, "Ведомость недоступна.");
+      id = record.id;
+    }
+    const authorized = await authorizeMaterialStatement(client, userId, id, url, { path });
     if (authorized.statement.file_type !== (pdf ? "pdf" : "image"))
       throw new MaterialAccessError(422, "Тип файла не совпадает с ведомостью.");
     const { data: file, error } = await client.storage.from("material-statements").download(authorized.path);

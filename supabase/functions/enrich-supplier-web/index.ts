@@ -1,3 +1,8 @@
+import { legacyAiGateway } from "../_shared/legacyAiGateway.ts";
+import { supplierUrl, supplierHosts } from "../_shared/supplierUrl.ts";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { generalAiOrganization } from "../_shared/generalAiAccess.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -40,6 +45,7 @@ async function dadataParty(query: string) {
 async function fetchText(url: string): Promise<string> {
   try {
     const res = await fetch(`https://r.jina.ai/${url}`, {
+      redirect: "error",
       headers: { Accept: "text/plain", "User-Agent": "Mozilla/5.0 (compatible; CRSSnabBot/1.0)" },
       signal: AbortSignal.timeout(12000),
     });
@@ -55,29 +61,12 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } },
-    );
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(
-      authHeader.replace("Bearer ", ""),
-    );
-    if (claimsError || !claimsData?.claims) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { name, inn, website } = await req.json();
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId } = await materialUserClient(req);
+    const { name, inn, website, organizationId: requestedOrg } = await req.json();
+    const organizationId = await generalAiOrganization(db, userId, requestedOrg, "erp.suppliers");
+    if (website && !supplierUrl(website, supplierHosts()))
+      throw new MaterialAccessError(422, "Домен сайта не разрешён в настройках сервера.");
     if (!name || typeof name !== "string" || name.trim().length < 2) {
       return new Response(JSON.stringify({ error: "name is required" }), {
         status: 400,
@@ -98,7 +87,7 @@ Deno.serve(async (req) => {
     const webSearch = await fetchText(`https://www.bing.com/search?q=${query}`);
     if (webSearch) sources.push(`ПОИСК В ИНТЕРНЕТЕ:\n${webSearch}`);
     if (website) {
-      const site = await fetchText(String(website).replace(/^https?:\/\//, "https://"));
+      const site = await fetchText(supplierUrl(website, supplierHosts())!);
       if (site) sources.push(`САЙТ КОМПАНИИ (${website}):\n${site}`);
     }
 
@@ -114,8 +103,8 @@ Deno.serve(async (req) => {
     let nomenclature = "";
     let confidence: "high" | "medium" | "low" = registryCity ? "medium" : "low";
 
-    if (LOVABLE_API_KEY) {
-      const aiRes = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    if (LOVABLE_API_KEY || Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") === "true") {
+      const aiInit: RequestInit = {
         method: "POST",
         headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -134,7 +123,8 @@ Deno.serve(async (req) => {
             { role: "user", content: context },
           ],
         }),
-      });
+      };
+    const aiRes = await legacyAiGateway({ organizationId, userId, domain: "procurement" }, aiInit, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", aiInit));
 
       if (aiRes.ok) {
         const data = await aiRes.json();
@@ -173,6 +163,7 @@ Deno.serve(async (req) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (error) {
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error("enrich-supplier-web error:", error);
     return new Response(
       JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),

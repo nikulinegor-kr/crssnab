@@ -1,0 +1,1494 @@
+{
+  "invoice": [
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "210"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "210",
+          "vat": "44",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "45",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "245"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        },
+        "agreed_offer": {
+          "items": [
+            {
+              "name": "x",
+              "quantity": "2",
+              "unit_price": "90"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        },
+        "agreed_offer": {
+          "items": [
+            {
+              "name": "x",
+              "quantity": "1",
+              "unit_price": "100"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "190",
+            "discount": "10"
+          }
+        ],
+        "source_totals": {
+          "net": "190",
+          "vat": "41.8",
+          "gross": "231.8"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "190.00",
+          "vat": "41.80",
+          "gross": "231.80"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          },
+          {
+            "name": "delivery",
+            "quantity": "1",
+            "unit_price": "50",
+            "source_amount": "50"
+          }
+        ],
+        "source_totals": {
+          "net": "250",
+          "vat": "55",
+          "gross": "305"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "250.00",
+          "vat": "55.00",
+          "gross": "305.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200",
+            "price_includes_vat": true
+          }
+        ],
+        "source_totals": {
+          "net": "163.93",
+          "vat": "36.07",
+          "gross": "200"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "163.93",
+          "vat": "36.07",
+          "gross": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat_exempt"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "0",
+          "gross": "200"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "0.00",
+          "gross": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat_zero",
+          "rate": "0"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "0",
+          "gross": "200"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "0.00",
+          "gross": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "unknown"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "undetermined",
+        "calculated": {
+          "net": "200.00",
+          "vat": "0.00",
+          "gross": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "3",
+            "unit_price": "33.335",
+            "source_amount": "100.01"
+          }
+        ],
+        "source_totals": {
+          "net": "100.01",
+          "vat": "22.00",
+          "gross": "122.01"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "100.01",
+          "vat": "22.00",
+          "gross": "122.01"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "undetermined",
+        "calculated": {
+          "net": "0.00",
+          "vat": "0.00",
+          "gross": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "CNY",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "200"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        }
+      },
+      "expected": {
+        "arithmetic_status": "passed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    },
+    {
+      "input": {},
+      "expected": {
+        "arithmetic_status": "undetermined",
+        "calculated": {
+          "net": "0.00",
+          "vat": "0.00",
+          "gross": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "Лист",
+            "quantity": "12",
+            "unit_price": "18500",
+            "source_amount": "222000"
+          },
+          {
+            "name": "Швеллер",
+            "quantity": "24",
+            "unit_price": "8750",
+            "source_amount": "215000"
+          },
+          {
+            "name": "Уголок",
+            "quantity": "40",
+            "unit_price": "2450",
+            "source_amount": "98000"
+          },
+          {
+            "name": "Доставка",
+            "quantity": "1",
+            "unit_price": "35000",
+            "source_amount": "35000"
+          }
+        ],
+        "source_totals": {
+          "net": "570000",
+          "vat": "125400",
+          "gross": "695400"
+        },
+        "agreed_offer": {
+          "items": [
+            {
+              "name": "Лист",
+              "quantity": "12",
+              "unit_price": "18500"
+            },
+            {
+              "name": "Швеллер",
+              "quantity": "24",
+              "unit_price": "8750"
+            },
+            {
+              "name": "Уголок",
+              "quantity": "40",
+              "unit_price": "2350"
+            },
+            {
+              "name": "Доставка",
+              "quantity": "1",
+              "unit_price": "30000"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "565000.00",
+          "vat": "124300.00",
+          "gross": "689300.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "currency": "RUB",
+        "tax": {
+          "mode": "vat",
+          "rate": "22"
+        },
+        "items": [
+          {
+            "name": "x",
+            "quantity": "2",
+            "unit_price": "100",
+            "source_amount": "210"
+          }
+        ],
+        "source_totals": {
+          "net": "200",
+          "vat": "44",
+          "gross": "244"
+        },
+        "agreed_offer": {
+          "items": [
+            {
+              "name": "x",
+              "quantity": "2",
+              "unit_price": "100"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "arithmetic_status": "failed",
+        "calculated": {
+          "net": "200.00",
+          "vat": "44.00",
+          "gross": "244.00"
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "1000.00",
+          "total_mass_kg": "100.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "50",
+            "unit_price": "10",
+            "unit_mass": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "1500.00",
+          "total_mass_kg": "150.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          }
+        ],
+        "documents": [
+          {
+            "file": "a",
+            "sha256": "x"
+          },
+          {
+            "file": "b",
+            "sha256": "x"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "1000.00",
+          "total_mass_kg": "100.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1",
+            "grade": "09Г2С"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2000.00",
+          "total_mass_kg": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1",
+            "gost": "ГОСТ-2"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2000.00",
+          "total_mass_kg": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1",
+            "thickness": "12"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2000.00",
+          "total_mass_kg": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1",
+            "diameter": "20"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2000.00",
+          "total_mass_kg": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1",
+            "ral": "9005"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2000.00",
+          "total_mass_kg": "200.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "x",
+            "unit": "t",
+            "quantity": "2",
+            "unit_price": "1",
+            "total_mass": "2",
+            "mass_unit": "t"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2.00",
+          "total_mass_kg": "2000.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "x",
+            "unit": "m",
+            "quantity": "2",
+            "unit_price": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "2.00",
+          "total_mass_kg": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "x",
+            "unit": "m",
+            "quantity": "2"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_cost": "0.00",
+          "total_mass_kg": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "x",
+            "unit": "m",
+            "quantity": "-1",
+            "unit_price": "2"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_cost": "-2.00",
+          "total_mass_kg": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "items": [
+          {
+            "name": "Лист",
+            "name_normalized": "Лист",
+            "category": "metal",
+            "unit": "kg",
+            "quantity": "100",
+            "unit_price": "10",
+            "unit_mass": "1"
+          },
+          {
+            "name": "Монтаж",
+            "category": "works",
+            "unit": "hour",
+            "quantity": "2",
+            "unit_price": "500",
+            "merge": false
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_cost": "1000.00",
+          "total_mass_kg": "100.00"
+        }
+      }
+    }
+  ],
+  "logistics": [
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "2",
+            "width": "2",
+            "height": "2",
+            "gross_mass": "3",
+            "volumetric_coefficient": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "8.00",
+          "total_gross_mass_kg": "3.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "100",
+            "length_unit": "cm",
+            "width": "1000",
+            "width_unit": "mm",
+            "height": "2",
+            "height_unit": "m"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "2.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "rate": "100",
+            "rate_basis": "fixed",
+            "additional_costs": "50"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "100.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "rate": "1000",
+            "rate_basis": "fixed"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "1000.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "2",
+            "gross_mass": "500",
+            "gross_mass_unit": "g"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "1.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "x",
+            "width": "1",
+            "height": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {}
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "2",
+            "width": "2",
+            "height": "2",
+            "gross_mass": "3"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "8.00",
+          "total_gross_mass_kg": "3.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "stage": "rail-to-road"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "3",
+            "length": "1",
+            "width": "1",
+            "height": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "3.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "2"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "-1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "2",
+            "net_mass": "10",
+            "gross_mass": "12"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "24.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "planned_arrival": "2026-01-10",
+            "actual_arrival": "2026-01-09"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "1",
+            "length": "2",
+            "width": "3",
+            "height": "4"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "24.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "planned_arrival": "2026-01-10",
+            "actual_arrival": "2026-01-13"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "2"
+          },
+          {
+            "quantity": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "gross_mass": "10",
+            "rate": "5",
+            "rate_basis": "kg"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "10.00",
+          "transport_cost": "50.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "2",
+            "width": "2",
+            "height": "2",
+            "rate": "10",
+            "rate_basis": "m3"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "8.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "80.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "3",
+            "rate": "100",
+            "rate_basis": "place"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "300.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "gross_mass": "1000",
+            "rate": "500",
+            "rate_basis": "t"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "1000.00",
+          "transport_cost": "500.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "quantity": "1",
+            "gross_mass": "1.5",
+            "gross_mass_unit": "t"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "1500.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "purpose": "tourism"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "1",
+            "width": "1",
+            "height": "1"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "1.00",
+          "total_gross_mass_kg": "0.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "gross_mass": "1",
+            "rate": "2",
+            "rate_basis": "mile"
+          }
+        ]
+      },
+      "expected": {
+        "status": "undetermined",
+        "calculated": {
+          "total_volume_m3": "0.00",
+          "total_gross_mass_kg": "1.00",
+          "transport_cost": "0.00"
+        }
+      }
+    },
+    {
+      "input": {
+        "cargo": [
+          {
+            "length": "2",
+            "width": "2",
+            "height": "2",
+            "gross_mass": "3",
+            "volumetric_coefficient": "250"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "calculated": {
+          "total_volume_m3": "8.00",
+          "total_gross_mass_kg": "3.00",
+          "transport_cost": "0.00"
+        }
+      }
+    }
+  ]
+}

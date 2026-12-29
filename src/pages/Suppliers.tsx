@@ -327,7 +327,7 @@ export default function Suppliers() {
       });
 
       const { data, error } = await supabase.functions.invoke("extract-supplier", {
-        body: { file: base64, fileName: file.name, fileType: file.type },
+        body: { file: base64, fileName: file.name, fileType: file.type, organizationId: currentOrgId },
       });
 
       if (error) throw error;
@@ -402,7 +402,7 @@ export default function Suppliers() {
 
   const lookupSupplierWeb = async (payload: { name: string; inn?: string | null }) => {
     const { data, error } = await supabase.functions.invoke("enrich-supplier-web", {
-      body: { name: payload.name, inn: payload.inn || undefined },
+      body: { name: payload.name, inn: payload.inn || undefined, organizationId: currentOrgId },
     });
     if (error) throw error;
     if (data?.error) throw new Error(data.error);

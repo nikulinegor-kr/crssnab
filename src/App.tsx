@@ -25,6 +25,7 @@ import { useMobileKeyboardFocus } from "./hooks/useMobileKeyboardFocus";
 const HomePage = lazyWithRetry(() => import("./pages/HomePage"));
 const DirectorInvoicesPage = lazyWithRetry(() => import("./pages/DirectorInvoicesPage"));
 const ImportData = lazyWithRetry(() => import("./pages/ImportData"));
+const IntelligencePage = lazyWithRetry(() => import("./pages/IntelligencePage"));
 const Requests = lazyWithRetry(() => import("./pages/Requests"));
 const RequestDetail = lazyWithRetry(() => import("./pages/RequestDetail"));
 const ProjectsPage = lazyWithRetry(() => import("./pages/ProjectsPage"));
@@ -165,6 +166,7 @@ const App = () => {
                 </ProtectedRoute>
               }
             />
+            <Route path="/intelligence" element={<ProtectedRoute><AppLayout><IntelligencePage /></AppLayout></ProtectedRoute>} />
             <Route
               path="/requests"
               element={

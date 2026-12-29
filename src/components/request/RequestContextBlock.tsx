@@ -1,3 +1,4 @@
+import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useState, useRef, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +25,7 @@ export const RequestContextBlock = ({
   autoFocus = false,
   mode = "view",
 }: RequestContextBlockProps) => {
+  const { currentOrgId } = useCurrentOrganization();
   const [isEditing, setIsEditing] = useState(mode === "edit");
   const [localDescription, setLocalDescription] = useState(description);
   const [localComments, setLocalComments] = useState(comments || "");
@@ -74,7 +76,7 @@ export const RequestContextBlock = ({
     setIsImprovingDescription(true);
     try {
       const { data, error } = await supabase.functions.invoke("improve-description", {
-        body: { description: localDescription },
+        body: { description: localDescription, organizationId: currentOrgId },
       });
 
       if (error) throw error;

@@ -33,7 +33,7 @@ export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "
     };
   }
 
-  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body });
+  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body: { ...body, organizationId: localStorage.getItem("currentOrganizationId") } });
   if (error) throw new Error(await getFunctionErrorMessage(error, "Не удалось обработать документ"));
   if (data?.error) throw new Error(data.error);
   let preparedFile: File | null = null;
