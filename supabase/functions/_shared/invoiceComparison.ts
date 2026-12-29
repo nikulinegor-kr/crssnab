@@ -1,7 +1,7 @@
 import { dec, zero, type Decimal } from "./decimal.ts";
 
 type Data = Record<string, any>;
-type Line = { key: string; quantity: Decimal; net: Decimal };
+type Line = { key: string; label: string; quantity: Decimal; net: Decimal };
 
 function readLines(value: unknown, mode: string, rate: Decimal): Line[] {
   if (!Array.isArray(value) || !value.length || value.length > 2000) throw new Error("Нет строк для сравнения.");
@@ -23,7 +23,7 @@ function readLines(value: unknown, mode: string, rate: Decimal): Line[] {
     let net = quantity.mul(price).sub(discount);
     if (net.compare(zero()) < 0) throw new Error("Скидка превышает сумму.");
     if (item.price_includes_vat && mode === "vat") net = net.div(dec(1).add(rate));
-    return { key: identity, quantity, net: net.round() };
+    return { key: identity, label: String(item.name || item.article).trim(), quantity, net: net.round() };
   });
 }
 
@@ -56,6 +56,14 @@ export function compareInvoiceToOffer(invoice: Data, offer: Data | null | undefi
       total.add(line.net).add(line.net.mul(rate).round()), zero());
     const net = (lines: Line[]) => lines.reduce((total, line) => total.add(line.net), zero());
     const currentGross = gross(current), offerGross = gross(agreed);
+    const lines = current.map(line => {
+      const offered = byKey.get(line.key)!;
+      const invoiceGross = line.net.add(line.net.mul(rate).round());
+      const offerGross = offered.net.add(offered.net.mul(rate).round());
+      return { name: line.label, quantity: line.quantity.fixed(), invoice_net: line.net.fixed(),
+        offer_net: offered.net.fixed(), difference_net: line.net.sub(offered.net).fixed(),
+        difference_gross: invoiceGross.sub(offerGross).fixed() };
+    });
     const offerNet = net(agreed);
     if (invoice.source_totals?.gross == null) return unknown("Итог счёта не указан.");
     const declared = dec(invoice.source_totals.gross);
@@ -68,6 +76,7 @@ export function compareInvoiceToOffer(invoice: Data, offer: Data | null | undefi
       offer_net: offerNet.fixed(),
       offer_vat: offerGross.sub(offerNet).fixed(),
       commercial_net: net(current).sub(offerNet).fixed(),
+      lines,
     };
   } catch (error) {
     return unknown(error instanceof Error ? error.message : "Недостаточно данных.");

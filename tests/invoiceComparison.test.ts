@@ -5,8 +5,9 @@ const invoice = { currency: "RUB", tax: { mode: "vat", rate: "22" }, items: [lin
 const offer = { currency: "RUB", tax: { mode: "vat", rate: "22" }, items: [line("674400")] };
 test("separates arithmetic and commercial differences without double counting", () => {
   const result = compareInvoiceToOffer(invoice, offer);
-  expect(result).toEqual({ status: "comparable", reason: null, arithmetic_gross: "7320.00",
+  expect(result).toMatchObject({ status: "comparable", reason: null, arithmetic_gross: "7320.00",
     commercial_gross: "11712.00", overall_gross: "19032.00", offer_gross: "822768.00", offer_net: "674400.00", offer_vat: "148368.00", commercial_net: "9600.00" });
+  expect(result.lines).toEqual([{ name: "A", quantity: "1.00", invoice_net: "684000.00", offer_net: "674400.00", difference_net: "9600.00", difference_gross: "11712.00" }]);
 });
 test("does not compare different currencies, taxes, quantities or duplicate articles", () => {
   for (const changed of [

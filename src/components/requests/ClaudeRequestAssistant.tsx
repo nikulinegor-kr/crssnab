@@ -70,7 +70,7 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
      typeof o?.id==="string"&&typeof o?.supplier==="string"&&typeof o?.total==="number"&&typeof o?.currency==="string"
        ? [{id:o.id,label:o.supplier+" · "+o.total+" "+o.currency}] : []);
  }});
- const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean;cached:boolean;bankStatus?:string;comparison?:{status:string;reason?:string|null;arithmetic_gross?:string;commercial_gross?:string;overall_gross?:string}}|null>(null);
+ const [invoiceResult,setInvoiceResult]=useState<{status:string;gross:string|null;warnings:string[];errors:string[];duplicateCount:number;duplicatesChecked:boolean;cached:boolean;bankStatus?:string;comparison?:{status:string;reason?:string|null;arithmetic_gross?:string;commercial_gross?:string;overall_gross?:string;lines?:Array<{name:string;quantity:string;invoice_net:string;offer_net:string;difference_net:string;difference_gross:string}>}}|null>(null);
  const invoiceFiles=documentUrls.flatMap(url=>{const p=extractStoragePath(url);return p && ["request-documents","request-photos"].includes(p.bucket) && /\.(pdf|png|jpe?g|webp)$/i.test(p.path) ? [{path:p.bucket+"/"+p.path,name:p.path.split("/").at(-1)||"Счёт"}] : [];});
  const validateInvoice=async()=>{
   if(!invoicePath||pending)return;setPending(true);setError("");setInvoiceResult(null);
@@ -129,7 +129,7 @@ export function ClaudeRequestAssistant({requestId,organizationId,onBack,document
       <p>Арифметическая разница: {invoiceResult.comparison.arithmetic_gross}</p>
       <p>Разница с КП после пересчёта: {invoiceResult.comparison.commercial_gross}</p>
       <p>Общая разница: {invoiceResult.comparison.overall_gross}</p>
-      <p className="text-muted-foreground">Сравнение итогов по выбранному КП. Строки и условия проверьте вручную.</p>
+      {invoiceResult.comparison.lines?.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr><th>Позиция</th><th>Кол-во</th><th>Счёт без НДС</th><th>КП без НДС</th><th>Разница с НДС</th></tr></thead><tbody>{invoiceResult.comparison.lines.map((line,i)=><tr key={i} className="border-t"><td>{line.name}</td><td>{line.quantity}</td><td>{line.invoice_net}</td><td>{line.offer_net}</td><td>{line.difference_gross}</td></tr>)}</tbody></table></div> : <p className="text-muted-foreground">Сравнение итогов по выбранному КП. Строки и условия проверьте вручную.</p>}
     </div>}
     {invoiceResult.comparison?.status==="undetermined"&&<p>{invoiceResult.comparison.reason}</p>}
     {!!(invoiceResult.warnings.length+invoiceResult.errors.length)&&<p>Проверьте полноту исходных данных и НДС.</p>}
