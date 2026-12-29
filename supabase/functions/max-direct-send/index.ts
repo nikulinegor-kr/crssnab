@@ -1,3 +1,4 @@
+import { maxDocumentPath } from "../_shared/maxDocument.ts";
 // Send a message DIRECTLY to MAX API, bypassing CRM logic.
 // Tries the new envelope format first, then legacy fallbacks.
 // Returns full debug payload for UI inspection.
@@ -14,7 +15,7 @@ async function delay(ms: number) { await new Promise((r) => setTimeout(r, ms)); 
 
 async function sendMaxDocument(
   chatId: string,
-  source: string | Blob,
+  source: Blob,
   fileName: string,
   caption: string,
   token: string,
@@ -31,14 +32,7 @@ async function sendMaxDocument(
     const initToken: string | undefined = uploadInit?.token ?? uploadInit?.file?.token ?? uploadInit?.payload?.token;
     if (!uploadUrl) return { ok: false, status: 0, body: `no upload url: ${uploadInitBody.slice(0, 300)}` };
 
-    let fileBlob: Blob;
-    if (typeof source === "string") {
-      const fileRes = await fetch(source);
-      if (!fileRes.ok) return { ok: false, status: fileRes.status, body: "source fetch failed" };
-      fileBlob = await fileRes.blob();
-    } else {
-      fileBlob = source;
-    }
+    const fileBlob = source;
     const form = new FormData();
     form.append("data", fileBlob, fileName);
     const upRes = await fetch(uploadUrl, { method: "POST", headers: { Accept: "application/json; charset=utf-8" }, body: form });
@@ -152,6 +146,40 @@ Deno.serve(async (req) => {
       });
     }
 
+    const forbidden = () => new Response(JSON.stringify({error:"Доступ к отправке запрещён"}), {
+      status:403, headers:{...corsHeaders,"Content-Type":"application/json"},
+    });
+    if (!organization_id || typeof organization_id !== "string") return forbidden();
+    if (buttons != null && (!request_id || !Array.isArray(buttons) ||
+        buttons.some((b: any) => ![`delivrcv:${request_id}`, `chgstatus:${request_id}`].includes(b?.payload)))) {
+      return forbidden();
+    }
+    const { data: allowed, error: accessError } = await supabase.rpc(
+      request_id ? "user_can_edit_requests" : "user_is_org_admin",
+      { _user_id: claims.claims.sub, _org_id: organization_id },
+    );
+    if (accessError || allowed !== true) return forbidden();
+    const { data: routes, error: routeError } = await supabase.from("max_groups")
+      .select("group_id").eq("organization_id", organization_id)
+      .eq("group_id", String(chat_id)).eq("is_active", true).limit(1);
+    if (routeError || !routes?.length) return forbidden();
+    const { data: ownedRequest, error: requestError } = request_id ? await supabase
+      .from("requests").select("id,request_number,description,status,document_url,document_urls")
+      .eq("id",request_id).eq("organization_id",organization_id).maybeSingle()
+      : {data:null,error:null};
+    if (requestError || (request_id && !ownedRequest)) return forbidden();
+    const attachedUrls = [...new Set<string>([
+      ...(Array.isArray(ownedRequest?.document_urls) ? ownedRequest.document_urls : []),
+      ...(ownedRequest?.document_url ? [ownedRequest.document_url] : []),
+    ])];
+    const download = async (url:string) => {
+      if (!ownedRequest || !attachedUrls.includes(url)) return null;
+      const path = maxDocumentPath(url, Deno.env.get("SUPABASE_URL")!, ownedRequest.id, ownedRequest.request_number);
+      if (!path) return null;
+      const {data,error} = await supabase.storage.from("request-documents").download(path);
+      return error || !data ? null : {blob:data,name:path.split("/").pop()!};
+    };
+
     // Build attachments (inline_keyboard) if buttons provided
     // buttons: [{ text: string, payload: string }, ...] => 1 button per row
     let attachments: any[] | undefined;
@@ -190,51 +218,15 @@ Deno.serve(async (req) => {
         });
       }
 
-      const { data: ownedRequest, error: requestAccessError } = await supabase
-        .from("requests")
-        .select("id, description, organization_id, document_url, document_urls")
-        .eq("id", request_id)
-        .eq("organization_id", organization_id)
-        .maybeSingle();
-      const attachedUrls = ownedRequest
-        ? [...(Array.isArray(ownedRequest.document_urls) ? ownedRequest.document_urls : []), ...(ownedRequest.document_url ? [ownedRequest.document_url] : [])]
-        : [];
-      if (requestAccessError || !ownedRequest || !attachedUrls.includes(document_url)) {
-        return new Response(JSON.stringify({ ok: false, error: "Invoice is not attached to an accessible request" }), {
-          status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-
-      const admin = createClient(
-        Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      );
-      let finalUrl = document_url;
-      let finalFileName = typeof file_name === "string" && file_name.trim() ? file_name.trim() : "invoice.pdf";
-      try {
-        const parts = new URL(document_url).pathname.split("/");
-        if (!file_name) finalFileName = decodeURIComponent(parts[parts.length - 1] || finalFileName);
-        const bucketIndex = parts.findIndex((part) => part === "request-documents");
-        if (bucketIndex !== -1) {
-          const filePath = parts.slice(bucketIndex + 1).join("/");
-          const { data: signed, error: signError } = await admin.storage
-            .from("request-documents")
-            .createSignedUrl(filePath, 3600);
-          if (signError) throw signError;
-          if (signed?.signedUrl) finalUrl = signed.signedUrl;
-        }
-      } catch (signingError: any) {
-        return new Response(JSON.stringify({ ok: false, error: `Could not prepare invoice: ${signingError?.message || signingError}` }), {
-          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-
+      const file = await download(document_url);
+      if (!ownedRequest || !file) return forbidden();
+      const finalFileName = typeof file_name === "string" && file_name.trim() ? file_name.trim() : file.name;
       const caption = `📄 ${String(ownedRequest.description || "Счёт").slice(0, 100)}`.trim();
-      const docRes = await sendMaxDocument(chatIdStr, finalUrl, finalFileName, caption, botToken);
+      const docRes = await sendMaxDocument(chatIdStr, file.blob, finalFileName, caption, botToken);
       const attempt = {
         mode: "document",
         endpoint: "uploads+messages",
-        request_payload: { request_id, organization_id, document_url, file_name: finalFileName },
+        request_payload: { request_id, organization_id, file_name: finalFileName },
         delivered: docRes.ok,
         http_status: docRes.status,
         response_body: docRes.body,
@@ -330,43 +322,20 @@ Deno.serve(async (req) => {
     const last = attempts[attempts.length - 1];
 
     // After a successful text send, also push attached documents (PDF etc.) to the same chat.
-    if (last?.delivered && request_id) {
+    if (last?.delivered && ownedRequest) {
       try {
-        const admin = createClient(
-          Deno.env.get("SUPABASE_URL")!,
-          Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-        );
-        const { data: reqRow } = await admin
-          .from("requests")
-          .select("description, status, document_url, document_urls")
-          .eq("id", request_id)
-          .maybeSingle();
-        const status = String((reqRow as any)?.status ?? "").toLowerCase();
+        const status = String(ownedRequest.status ?? "").toLowerCase();
         const isInvoiceStatus = status === "счёт в бухгалтерии" || status === "счет в бухгалтерии";
-        const docUrls: string[] = !isInvoiceStatus ? [] : (
-          Array.isArray((reqRow as any)?.document_urls) && (reqRow as any).document_urls.length > 0
-            ? (reqRow as any).document_urls
-            : ((reqRow as any)?.document_url ? [(reqRow as any).document_url] : (document_url ? [document_url] : []))
-        );
-        for (const docUrl of docUrls) {
-          if (!docUrl || !(docUrl.startsWith("http://") || docUrl.startsWith("https://"))) continue;
-          let finalUrl = docUrl;
-          let fileName = "document.pdf";
-          try {
-            const u = new URL(docUrl);
-            const parts = u.pathname.split("/");
-            fileName = file_name || decodeURIComponent(parts[parts.length - 1] || "document.pdf");
-            const idx = parts.findIndex((p) => p === "request-documents");
-            if (idx !== -1) {
-              const filePath = parts.slice(idx + 1).join("/");
-              const { data: signed } = await admin.storage
-                .from("request-documents")
-                .createSignedUrl(filePath, 86400);
-              if (signed?.signedUrl) finalUrl = signed.signedUrl;
-            }
-          } catch { /* keep original */ }
-          const caption = `📄 ${String((reqRow as any)?.description ?? "").slice(0, 100)}`.trim();
-          const docRes = await sendMaxDocument(chatIdStr, finalUrl, fileName, caption, botToken);
+        const docUrls = ownedRequest.document_urls?.length ? ownedRequest.document_urls : attachedUrls;
+        for (const docUrl of isInvoiceStatus ? docUrls : []) {
+          const file = await download(docUrl);
+          if (!file) {
+            attempts.push({mode:"document", delivered:false, http_status:403});
+            continue;
+          }
+          const fileName = file_name || file.name;
+          const caption = `📄 ${String(ownedRequest.description ?? "").slice(0, 100)}`.trim();
+          const docRes = await sendMaxDocument(chatIdStr, file.blob, fileName, caption, botToken);
           attempts.push({ mode: "document", endpoint: "uploads+messages", delivered: docRes.ok, http_status: docRes.status, response_body: docRes.body });
           console.log(`max-direct-send [document] chat=${chatIdStr} file=${fileName} -> ${docRes.status} ok=${docRes.ok}`);
         }
@@ -402,7 +371,7 @@ Deno.serve(async (req) => {
       if (orgId) {
         await admin.from("max_groups")
           .update({ last_api_status: last.http_status, last_api_at: new Date().toISOString() })
-          .eq("group_id", chatId);
+          .eq("group_id", chatId).eq("organization_id", orgId);
       }
     } catch (e) {
       console.error("max-direct-send log error:", e);

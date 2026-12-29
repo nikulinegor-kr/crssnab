@@ -1,3 +1,4 @@
+import { telegramEditor } from "../_shared/verifiedCallback.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
@@ -29,6 +30,7 @@ function escapeHtml(text: string): string {
 
 // Input validation schemas
 const telegramUserSchema = z.object({
+  id: z.number().int().optional(),
   username: z.string().max(100).optional(),
   first_name: z.string().max(100).optional(),
   last_name: z.string().max(100).optional(),
@@ -417,6 +419,14 @@ async function handleCallbackQuery(callbackQuery: any) {
   const data = validated.data;
   const messageId = validated.message.message_id;
   const chatId = validated.message.chat.id;
+  const permitted = async (org:string, invoice:boolean, deletion?: {created_by:string | null}) => {
+    if (await telegramEditor(supabase,org,validated.from.id,chatId,invoice,deletion)) return true;
+    await sendTelegramRequest("answerCallbackQuery", {
+      callback_query_id: callbackQuery.id, text:"Проверьте привязку Telegram и права доступа в CRM", show_alert:true,
+    });
+    return false;
+  };
+
   const username = validated.from.username || "";
   const fullName = `${validated.from.first_name || ""} ${validated.from.last_name || ""}`.trim();
 
@@ -815,6 +825,7 @@ async function handleCallbackQuery(callbackQuery: any) {
       .eq("id", requestId)
       .maybeSingle();
     
+    if (request && !await permitted(request.organization_id,true)) return;
     if (error || !request) {
       console.error("Request not found:", error);
       await sendTelegramRequest("answerCallbackQuery", {
@@ -867,6 +878,7 @@ async function handleCallbackQuery(callbackQuery: any) {
       .eq("id", requestId)
       .maybeSingle();
     
+    if (request && !await permitted(request.organization_id,true)) return;
     if (error || !request) {
       console.error("Request not found:", error);
       await sendTelegramRequest("answerCallbackQuery", {
@@ -919,6 +931,7 @@ async function handleCallbackQuery(callbackQuery: any) {
       .eq("id", requestId)
       .maybeSingle();
     
+    if (request && !await permitted(request.organization_id,true)) return;
     if (error || !request) {
       console.error("Request not found:", error);
       await sendTelegramRequest("answerCallbackQuery", {
@@ -991,6 +1004,7 @@ async function handleCallbackQuery(callbackQuery: any) {
       return;
     }
     
+    if (newStatus === "Оплачено" && !await permitted(requests.organization_id,false)) return;
     await updateRequestStatus(requests.id, newStatus, username, fullName);
     await notifyGroupAboutStatusChange(requests, newStatus, username, fullName);
     
@@ -1361,6 +1375,7 @@ async function handleCallbackQuery(callbackQuery: any) {
     });
     return;
   } else if (data === "confirm_exclude") {
+    if (!await permitted(requests.organization_id,false,requests)) return;
     // Удаляем заявку и обновляем сообщение
     try {
       // Аудит
@@ -1382,7 +1397,7 @@ async function handleCallbackQuery(callbackQuery: any) {
       const { error: delErr } = await supabase
         .from("requests")
         .delete()
-        .eq("id", requests.id);
+        .eq("id", requests.id).eq("organization_id", requests.organization_id);
 
       if (delErr) throw delErr;
 
@@ -1402,6 +1417,7 @@ async function handleCallbackQuery(callbackQuery: any) {
 
   // Update status in database (except for rework, which happens after comment and exclude which deletes)
   if (data !== "rework" && data !== "confirm_exclude") {
+    if (newStatus === "Оплачено" && !await permitted(requests.organization_id,false)) return;
     await updateRequestStatus(requests.id, newStatus, username, fullName);
     // Notify group about status change (only for non-final statuses, final statuses send their own message)
     if (!isFinalStatus) {

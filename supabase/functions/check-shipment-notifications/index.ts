@@ -1,3 +1,4 @@
+import { internalCaller } from "../_shared/verifiedCallback.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -251,17 +252,26 @@ Deno.serve(async (req) => {
     let orgId: string | undefined = body.organizationId;
     let userId: string | undefined;
 
-    // identify user from JWT if available
-    const auth = req.headers.get("Authorization");
-    if (auth?.startsWith("Bearer ")) {
-      const { data: u } = await supabase.auth.getUser(auth.replace("Bearer ", ""));
-      userId = u?.user?.id;
+    const internal = internalCaller(req.headers, SUPABASE_SERVICE_ROLE_KEY);
+    const denied = () => new Response("Forbidden", {status:403, headers:corsHeaders});
+    if (!internal) {
+      const auth = req.headers.get("Authorization");
+      if (!auth?.startsWith("Bearer ") || (!orgId && !requestId)) return denied();
+      const { data: u, error } = await supabase.auth.getUser(auth.slice(7));
+      if (error || !u.user) return denied();
+      userId = u.user.id;
     }
-
-    // if requestId provided but no org, derive from request
-    if (requestId && !orgId) {
-      const { data } = await supabase.from("requests").select("organization_id").eq("id", requestId).maybeSingle();
-      orgId = data?.organization_id;
+    if (requestId) {
+      const {data,error} = await supabase.from("requests").select("organization_id").eq("id",requestId).maybeSingle();
+      if (error || !data?.organization_id || (orgId && orgId !== data.organization_id)) return denied();
+      orgId = data.organization_id;
+    }
+    if (!internal) {
+      if (!orgId || !userId) return denied();
+      const {data,error} = await supabase.rpc(requestId ? "user_can_edit_requests" : "user_is_org_admin", {
+        _user_id:userId, _org_id:orgId,
+      });
+      if (error || data !== true) return denied();
     }
 
     let totals = { sent: 0, orgs: 0, details: [] as any[] };

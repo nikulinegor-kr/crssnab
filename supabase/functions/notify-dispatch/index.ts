@@ -1,3 +1,4 @@
+import { internalCaller } from "../_shared/verifiedCallback.ts";
 // Notification dispatch: thin wrapper around DB function enqueue_notification.
 // Called from app code for events that are NOT covered by DB triggers (e.g. webhook errors, manual alerts).
 // Also kicks the worker after enqueue.
@@ -11,6 +12,9 @@ const corsHeaders = {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
+  if (!internalCaller(req.headers, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))) {
+    return new Response("Forbidden", {status:403});
+  }
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
