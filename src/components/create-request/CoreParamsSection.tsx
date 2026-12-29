@@ -61,10 +61,10 @@ export const CoreParamsSection = ({
 
   // Clear equipment when switching away from repair object or changing purpose
   useEffect(() => {
-    if (!isRepairObject || repairPurpose !== "equipment") {
+    if (!isRepairObject) {
       form.setValue("equipment_id", "");
     }
-  }, [isRepairObject, repairPurpose]);
+  }, [isRepairObject]);
 
   return (
     <FormSectionCard
@@ -162,7 +162,7 @@ export const CoreParamsSection = ({
           >
             <RadioGroup
               value={repairPurpose}
-              onValueChange={setRepairPurpose}
+              onValueChange={(value) => { setRepairPurpose(value); if (value === "general") form.setValue("equipment_id", "", { shouldDirty: true }); }}
               className="flex flex-col gap-2"
               disabled={disabled}
             >
