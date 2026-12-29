@@ -379,6 +379,13 @@
       "when": 1798528567233,
       "tag": "0053_security_findings_server_only_jobs_and_data_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798529702620,
+      "tag": "0054_preserve_guarded_material_purchase_creation",
+      "breakpoints": true
     }
   ]
 }
