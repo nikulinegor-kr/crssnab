@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "run_id": "01a2c293-f000-789c-bd03-af1f1245ecf2",
+  "refreshed_at": "2026-12-29T16:14:58.31219766Z",
+  "nudged_at": "2026-12-29T15:34:28.473Z",
+  "title": "Шаги к цели: запчасти и материалы доходят до бригад",
+  "period": "22–29 декабря 2026",
+  "window": {
+    "from": "2026-12-22",
+    "to": "2026-12-29",
+    "visits": 185
+  },
+  "reports": [],
+  "steps": [
+    {
+      "id": "speed-up-requests-list",
+      "lane": "speed",
+      "title": "Ускорить открытие списка заявок",
+      "status": "open",
+      "why": "19 из 73 загрузок списка заявок на компьютерах оценены как медленные, у трёх четвертей загрузка длится до 4 секунд.",
+      "problem": "Сотрудники долго ждут, пока откроется список заявок",
+      "cause": "Вероятная причина — при открытии список сначала загружает все заявки организации порциями одну за другой и лишь потом показывает страницу.",
+      "kind": "change",
+      "source": "user-behavior",
+      "target": {
+        "metric": "Заявки, принятые на склад, за неделю",
+        "window_days": 14
+      },
+      "cta": "Ускорить список заявок",
+      "change": "Показывать сначала свежие заявки, а остальные догружать позже, чтобы список открывался сразу.",
+      "message": "Ускорь открытие списка заявок: 19 из 73 загрузок этой страницы на компьютерах медленные, обычно до 4 секунд. Это шаг speed-up-requests-list из .lovable/north-star/next-steps.json.",
+      "journey_step": "Список заявок",
+      "context": "Данные за 2026-12-22 — 2026-12-29, без ботов: 185 визитов, 126 из них открывали список заявок (/requests), приёмка на склад делается в правой карточке этой страницы. Скорость на компьютерах: LCP страницы /requests p75 4020 мс, 19 плохих из 73 замеров; INP по всем страницам p75 544 мс, 22 плохих из 59 замеров (страница не оценена). На телефонах замеров слишком мало для оценки (LCP 5 замеров). Хук src/hooks/useRequests.ts в цикле запрашивает все неархивные заявки страницами по 1000 до конца, и только потом список отрисовывается. Проверка: доля плохих LCP на /requests в следующие 14 дней."
+    },
+    {
+      "id": "unify-waybill-recognition",
+      "lane": "polish",
+      "title": "Одинаково распознавать ТТН в заявке и в форме перевозки",
+      "status": "open",
+      "problem": "Форма перевозки может остаться без даты после распознавания ТТН",
+      "cause": "В форме перевозки распознанная дата может не подставиться, а при сбое распознавания всё равно появляется «Данные распознаны», и ошибку легко не заметить.",
+      "kind": "change",
+      "source": "dreaming",
+      "cta": "Исправить распознавание ТТН",
+      "change": "Сделать распознавание ТТН в форме перевозки таким же, как в заявке, чтобы дата и ошибки были видны.",
+      "message": "Сделай распознавание ТТН одинаковым в заявке и в форме перевозки: сейчас форма перевозки может оставить дату пустой или показать «Данные распознаны» при сбое. Это шаг unify-waybill-recognition из .lovable/north-star/next-steps.json.",
+      "context": "Находка ревью кода, id TDJIV2BJD5FFDKE5; файлы: src/components/requests/RecognizeWaybillButton.tsx, src/components/requests/ShipmentDialog.tsx; исправление: Share the recognition call, error parsing and normalized response between both consumers while keeping their form-specific field mappings. Перевозка идёт перед доставкой и приёмкой на склад. Посещений страницы перевозок за 7 дней: 4 из 185 визитов, но форма перевозки открывается и из заявки."
+    },
+    {
+      "id": "same-material-categories-on-import",
+      "lane": "polish",
+      "title": "Одинаково делить позиции ведомости из Excel, PDF и фото",
+      "status": "open",
+      "problem": "Работы из Excel-ведомости могут попасть в заявку на закупку",
+      "cause": "Одна и та же строка из PDF попадает в «Работы», а из Excel — в «Материалы», и тогда уходит в закупку лишней позицией.",
+      "kind": "change",
+      "source": "dreaming",
+      "cta": "Выровнять импорт ведомостей",
+      "change": "Сделать одинаковыми списки «Материалы», «Работы» и «Поставка заказчика» для Excel, PDF и фото.",
+      "message": "Сделай так, чтобы ведомости из Excel, PDF и фото одинаково делили позиции на «Материалы», «Работы» и «Поставка заказчика»: сейчас строка из Excel может уйти в закупку по ошибке. Это шаг same-material-categories-on-import из .lovable/north-star/next-steps.json.",
+      "context": "Находка ревью кода, id YJH6LCVLAQG6KVAK; файлы: drizzle/migrations/0046_material_procurement_workspace.sql, src/lib/parseMaterialsExcel.ts, src/pages/MaterialStatementsPage.tsx, supabase/functions/extract-material-statement/index.ts; исправление: Share a material-row field and category contract across the readers and workspace, with a contract check that covers the SQL purchase allowlist. Размер — большой, решение за владельцем."
+    }
+  ]
+}
