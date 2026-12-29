@@ -1700,3 +1700,31 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 }
 .request-form-redesign .request-top .request-justification > div { padding: 0 !important; }
 .request-form-redesign .request-top .request-justification .request-disclosure { margin: 10px 0 0 !important; }
+/* The shared overview has its own two-column grid. Legacy named areas belong
+   to the former desktop layout and must not position these nested fields. */
+.request-form-redesign .request-top .request-date-object,
+.request-form-redesign .request-top .req-flat.grid {
+  grid-template-areas: none !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  align-items: start;
+}
+.request-form-redesign .request-top .request-date-object > *,
+.request-form-redesign .request-top .req-flat.grid > * {
+  grid-area: auto !important;
+  min-width: 0;
+}
+.request-form-redesign .request-top .request-disclosure .req-flat.grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+.request-form-redesign .request-top .request-mic-button {
+  border-radius: 50% !important;
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+}
+@container request-form (width < 560px) {
+  .request-form-redesign .request-top .request-date-object,
+  .request-form-redesign .request-top .req-flat.grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
