@@ -3,7 +3,8 @@ import { ProcurementVoiceInput } from "./ProcurementVoiceInput";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { intelligenceRequestIds, intelligenceRequestPath } from "@/lib/intelligenceRequests";
 import { Bot, Plus, Send, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
@@ -30,13 +31,21 @@ function Assistant({ organizationId }: { organizationId: string }) {
   const [question, setQuestion] = useState("");
   const [draft, setDraft] = useState<IntelligenceDraft | null>(null);
   const location = useLocation();
-  const [pickedIds,setPickedIds] = useState<string[] | null>(null);
   const [picking,setPicking] = useState(false);
-  const requestIds: string[] = pickedIds ?? (Array.isArray(location.state?.requestIds) ? location.state.requestIds.slice(0, 20) : []);
+  const navigate = useNavigate();
+  const requestIds = intelligenceRequestIds(location.search, location.state?.requestIds);
+  const selected = useQuery({ queryKey: ["intelligence-selected-requests", organizationId, requestIds.join(",")],
+    enabled: requestIds.length > 0, queryFn: async () => {
+      const { data, error } = await supabase.from("requests").select("id,description,status")
+        .eq("organization_id", organizationId).in("id", requestIds);
+      if (error) throw error;
+      return data ?? [];
+    }
+  });
   const send = (text: string) => {
     if (!text.trim() || isLoading) return;
     if (/отработ|где купить|найди.*постав|подбери.*аналог|проверь.*покуп|запрос.*кп/iu.test(text)) {
-      if (!requestIds.length) { setPicking(true); setQuestion(""); return; }
+      if (!requestIds.length) { setPicking(true); return; }
     }
     const typed = text === question;
     if (typed) setQuestion("");
@@ -56,9 +65,26 @@ function Assistant({ organizationId }: { organizationId: string }) {
             {history.data?.map(c => <option key={c.id} value={c.id}>{/^Заявка\s+\d/i.test(c.title) ? "Обсуждение заявки" : c.title}</option>)}
           </select><Button variant="outline" size="sm" onClick={startNewConversation} disabled={isLoading}><Plus className="mr-1 h-4 w-4" />Новый диалог</Button></div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" aria-live="polite">
-          {picking && <ProcurementRequestPicker organizationId={organizationId} onSelect={ids=>{setPickedIds(ids);setPicking(false);}} />}
-          {!requestIds.length&&!picking&&<Button variant="outline" size="sm" onClick={()=>setPicking(true)}>Выбрать заявки для отработки</Button>}
-          {!!requestIds.length && <ProcurementAgentPanel organizationId={organizationId} requestIds={requestIds} />}
+          <section className="space-y-2 rounded-lg border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Заявки для работы</h2>
+              <Button type="button" variant="outline" size="sm" onClick={()=>setPicking(!picking)}>
+                {picking ? "Закрыть выбор" : requestIds.length ? "Изменить выбор" : "Найти и выбрать заявки"}
+              </Button>
+            </div>
+            {picking && <ProcurementRequestPicker organizationId={organizationId} initialIds={requestIds}
+              onSelect={ids=>{navigate(intelligenceRequestPath(ids), { replace: true });setPicking(false);}} />}
+            {!requestIds.length && !picking && <p className="text-sm text-muted-foreground">Выберите заявки из списка или откройте помощника из карточки.</p>}
+            {!!requestIds.length && selected.isLoading && <p className="text-sm">Загрузка заявок…</p>}
+            {selected.isError && <p role="alert" className="text-sm text-destructive">Не удалось загрузить выбранные заявки.</p>}
+            {selected.data && <>
+              <ul className="space-y-1 text-sm">{requestIds.map(id => {
+                const row = selected.data.find(r=>r.id===id);
+                return <li key={id} className="break-words">{row ? row.description : "Заявка недоступна"}</li>;
+              })}</ul>
+            </>}
+          </section>
+          {!!requestIds.length && <ProcurementAgentPanel key={requestIds.join(",")} organizationId={organizationId} requestIds={requestIds} />}
           {!!requestIds.length && <div className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">Выбрано заявок: {requestIds.length}</p>
             <div className="flex flex-wrap gap-2">{["Проанализируй выбранные заявки", "Найди возможные дубликаты", "Проверь просрочки и проблемы", "Проверь полноту данных", "Предложи дальнейшие действия"].map(p =>

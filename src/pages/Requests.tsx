@@ -1,3 +1,4 @@
+import { intelligenceRequestPath } from "@/lib/intelligenceRequests";
 import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { WorkspaceEmpty, WorkspaceLoadError } from "@/components/workspace/WorkspacePanel";
 import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
@@ -573,7 +574,7 @@ const Requests = () => {
                 <Button type="button" variant="outline" size="sm" className="ml-2"
                   disabled={selectedRequestIds.size > 20}
                   title={selectedRequestIds.size > 20 ? "Выберите не более 20 заявок для одного анализа" : "Анализ выбранных заявок"}
-                  onClick={() => navigate("/intelligence", { state: { requestIds: Array.from(selectedRequestIds) } })}>
+                  onClick={() => navigate(intelligenceRequestPath(Array.from(selectedRequestIds)))}>
                   <Sparkles className="mr-1 h-4 w-4" />AI-анализ
                 </Button>
               )}
