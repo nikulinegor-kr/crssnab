@@ -1,3 +1,4 @@
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { requireAiOrganization, receiptStoragePath } from "../_shared/aiOrganizationAccess.ts";
 import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
@@ -76,7 +77,10 @@ Deno.serve(async (req) => {
 Сумму указывай числом без валюты. Дату в формате YYYY-MM-DD.
 Не добавляй текст кроме JSON.`;
 
-    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const aiResponse = await documentAiResponse({
+      organizationId, userId, domain: "finance", prompt,
+      dataUrl: `data:${mimeType};base64,${base64}`, maxOutput: 500,
+    }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -96,11 +100,10 @@ Deno.serve(async (req) => {
         temperature: 0.1,
         max_tokens: 500,
       }),
-    });
+    }));
 
     if (!aiResponse.ok) {
-      const errText = await aiResponse.text();
-      console.error(`AI error: ${aiResponse.status} ${errText}`);
+      console.error(`AI error: ${aiResponse.status}`);
       return new Response(JSON.stringify({ error: "AI recognition failed" }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

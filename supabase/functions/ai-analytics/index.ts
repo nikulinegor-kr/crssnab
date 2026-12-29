@@ -1,3 +1,6 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
+import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
 import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
@@ -16,7 +19,7 @@ serve(async (req) => {
 
   try {
     const { type, organizationId, period } = await req.json();
-    
+
     if (!type || !organizationId) {
       return new Response(
         JSON.stringify({ error: 'Type and organizationId are required' }),
@@ -31,17 +34,20 @@ serve(async (req) => {
     const twelveMonthsAgo = new Date();
     twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
 
-    const { data: requests, error: requestsError } = await supabaseClient
-      .from('requests')
-      .select('status,priority,created_at,delivery_date')
-      .eq('organization_id', organizationId)
-      .gte('created_at', twelveMonthsAgo.toISOString())
-      .order('created_at', { ascending: true });
-
-    if (requestsError) throw requestsError;
+    const requests: Array<{status: string; priority: string | null; created_at: string; delivery_date: string | null}> = [];
+    for (let offset = 0; offset < 10000; offset += 1000) {
+      const { data, error } = await supabaseClient.from('requests')
+        .select('status,priority,created_at,delivery_date').eq('organization_id', organizationId)
+        .gte('created_at', twelveMonthsAgo.toISOString()).order('id').range(offset, offset + 999);
+      if (error) throw error;
+      requests.push(...(data ?? []));
+      if ((data?.length ?? 0) < 1000) break;
+      if (offset === 9000) throw new MaterialAccessError(422, "Слишком много заявок. Уточните период.");
+    }
 
     const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-    if (!LOVABLE_API_KEY) {
+    const gatewayEnabled = Deno.env.get('CRSS_INTELLIGENCE_GATEWAY_ENABLED') === 'true';
+    if (!gatewayEnabled && !LOVABLE_API_KEY) {
       throw new Error('LOVABLE_API_KEY is not configured');
     }
 
@@ -61,12 +67,12 @@ serve(async (req) => {
     requests?.forEach(r => {
       // По статусам
       requestsSummary.byStatus[r.status] = (requestsSummary.byStatus[r.status] || 0) + 1;
-      
+
       // По приоритетам
       if (r.priority) {
         requestsSummary.byPriority[r.priority] = (requestsSummary.byPriority[r.priority] || 0) + 1;
       }
-      
+
       // По месяцам
       const month = r.created_at?.substring(0, 7);
       if (month) {
@@ -124,39 +130,53 @@ serve(async (req) => {
         );
     }
 
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${LOVABLE_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-      }),
-    });
+    let content: string;
+    if (gatewayEnabled) {
+      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceKey) throw new MaterialAccessError(503, "Шлюз AI недоступен.");
+      const ledger = createClient(Deno.env.get("SUPABASE_URL") ?? "", serviceKey);
+      const result = await intelligenceClaude({
+        ledger, organizationId, userId, profile: "fast", domain: "executive",
+        providers: intelligenceProviders(name => Deno.env.get(name)),
+        body: { system: systemPrompt, messages: [{ role: "user", content: userPrompt }] },
+      });
+      content = result.content?.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n") || "Не удалось получить анализ";
+    } else {
+      const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${LOVABLE_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'google/gemini-2.5-flash',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ],
+        }),
+      });
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: 'Превышен лимит запросов. Попробуйте позже.' }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+      if (!response.ok) {
+        if (response.status === 429) {
+          return new Response(
+            JSON.stringify({ error: 'Превышен лимит запросов. Попробуйте позже.' }),
+            { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        if (response.status === 402) {
+          return new Response(
+            JSON.stringify({ error: 'Требуется пополнение баланса.' }),
+            { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        throw new Error('AI gateway error');
       }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: 'Требуется пополнение баланса.' }),
-          { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      throw new Error('AI gateway error');
+
+      const data = await response.json();
+
+      content = data.choices?.[0]?.message?.content || "Не удалось получить анализ";
     }
-
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content || 'Не удалось получить анализ';
 
     return new Response(
       JSON.stringify({ analysis: content, stats: requestsSummary }),
@@ -164,6 +184,7 @@ serve(async (req) => {
     );
 
   } catch (error) {
+    if (error instanceof IntelligenceGatewayError) return Response.json({ error: error.message }, { status: error.status, headers: corsHeaders });
     if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error('Error in ai-analytics function:', error);
     return new Response(

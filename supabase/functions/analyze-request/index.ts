@@ -1,3 +1,7 @@
+import { legacyAiGateway } from "../_shared/legacyAiGateway.ts";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.81.1';
@@ -22,12 +26,10 @@ serve(async (req) => {
       );
     }
 
-    const authHeader = req.headers.get('Authorization')!;
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      { global: { headers: { Authorization: authHeader } } }
-    );
+    if (req.method !== "POST" || typeof description !== "string" || description.length > 10000)
+      throw new MaterialAccessError(400, "Проверьте запрос.");
+    const { db: supabaseClient, userId } = await materialUserClient(req);
+    await requireAiOrganization(supabaseClient, userId, organizationId, "crm.requests");
 
     // Получаем доступные статусы и приоритеты для организации
     const { data: statuses } = await supabaseClient
@@ -51,7 +53,7 @@ serve(async (req) => {
     const priorityList = priorities?.map(p => p.name) || ['Планово', 'Срочно', 'Аварийно'];
 
     const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-    if (!LOVABLE_API_KEY) {
+    if (!LOVABLE_API_KEY && Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") !== "true") {
       throw new Error('LOVABLE_API_KEY is not configured');
     }
 
@@ -65,7 +67,7 @@ serve(async (req) => {
 
 Анализируй на основе срочности, типа работ и сложности.`;
 
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+    const aiInit: RequestInit = {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${LOVABLE_API_KEY}`,
@@ -118,7 +120,8 @@ serve(async (req) => {
         ],
         tool_choice: { type: 'function', function: { name: 'analyze_request' } }
       }),
-    });
+    };
+    const response = await legacyAiGateway({ organizationId, userId, domain: "crm" }, aiInit, () => fetch('https://ai.gateway.lovable.dev/v1/chat/completions', aiInit));
 
     if (!response.ok) {
       if (response.status === 429) {
@@ -154,6 +157,7 @@ serve(async (req) => {
     );
 
   } catch (error) {
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error('Error in analyze-request function:', error);
     return new Response(
       JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),

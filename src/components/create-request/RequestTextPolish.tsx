@@ -1,3 +1,4 @@
+import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function RequestTextPolish({ field, value, disabled, onChange }: Props) {
+  const { currentOrgId } = useCurrentOrganization();
   const [suggestion, setSuggestion] = useState<{ current: string; original: string; text: string } | null>(null);
   const [history, setHistory] = useState<{ original: string; applied: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +35,7 @@ export function RequestTextPolish({ field, value, disabled, onChange }: Props) {
     setError("");
     try {
       const { data, error } = await supabase.functions.invoke("improve-description", {
-        body: { description: original, field, previous: previous ?? null },
+        body: { description: original, field, previous: previous ?? null, organizationId: currentOrgId },
       });
       if (controller.signal.aborted) return;
       if (error || data?.error) {

@@ -1,3 +1,4 @@
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
 import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
@@ -32,6 +33,10 @@ Deno.serve(async (req) => {
     let { orgId, kind, article, cross_number, name, manufacturer, excludeId, image_base64, image_mime } = body;
     if (!["filter", "spare"].includes(kind) || (image_base64 && (typeof image_base64 !== "string" || image_base64.length > 12_000_000)))
       throw new MaterialAccessError(400, "Некорректные параметры.");
+    if (image_base64 && !/^(?:data:image\/(?:png|jpeg|webp);base64,)?[A-Za-z0-9+/]+={0,2}$/i.test(image_base64))
+      throw new MaterialAccessError(400, "Некорректное изображение.");
+    if (image_mime && !["image/png","image/jpeg","image/webp"].includes(image_mime))
+      throw new MaterialAccessError(400, "Неподдерживаемый формат изображения.");
     await requireAiOrganization(supabase, userId, orgId, "erp.nomenclature");
     const key = Deno.env.get("LOVABLE_API_KEY");
 
@@ -46,12 +51,13 @@ Deno.serve(async (req) => {
 
     // 0. Photo vision — only extracts identifiers (article/manufacturer/name/cross), never compatibility
     let vision: any = null;
-    if (key && image_base64) {
+    if ((key || Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") === "true") && image_base64) {
       try {
         const dataUrl = image_base64.startsWith("data:")
           ? image_base64
           : `data:${image_mime || "image/jpeg"};base64,${image_base64}`;
-        const r = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const r = await documentAiResponse({ organizationId:orgId,userId,domain:"procurement",dataUrl,maxOutput:1024,
+          prompt:`Ты эксперт по маркировке запчастей и фильтров. С фото извлеки ТОЛЬКО видимые идентификаторы. НЕ придумывай данные. Верни строго JSON: {"article": string|null, "manufacturer": string|null, "name": string|null, "cross_numbers": string[]}.` }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
           body: JSON.stringify({
@@ -65,7 +71,7 @@ Deno.serve(async (req) => {
             }],
             response_format: { type: "json_object" },
           }),
-        });
+        }));
         if (r.ok) {
           const j = await r.json();
           const text = j?.choices?.[0]?.message?.content ?? "{}";
@@ -81,7 +87,7 @@ Deno.serve(async (req) => {
           }
         }
       } catch (e) {
-        console.error("vision failed", e);
+        console.warn("vision failed");
       }
     }
 
@@ -177,7 +183,7 @@ Deno.serve(async (req) => {
     // Catalog lookup via AI (strict mode)
     let ai: any = null;
     let notFound = false;
-    if (key && (article?.trim() || cross_number?.trim())) {
+    if ((key || Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") === "true") && (article?.trim() || cross_number?.trim())) {
       const eqLabels = (equipment ?? []).map((e: any) => ({
         id: e.id,
         brand: e.brand ?? "",
@@ -294,7 +300,7 @@ ${eqLabels.map((e) => `${e.id} — ${e.brand} ${e.model}${e.plate ? ` (${e.plate
 
 
       try {
-        const r = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        const r = await documentAiResponse({ organizationId:orgId,userId,domain:"procurement",prompt,maxOutput:8000 }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
           body: JSON.stringify({
@@ -302,7 +308,7 @@ ${eqLabels.map((e) => `${e.id} — ${e.brand} ${e.model}${e.plate ? ` (${e.plate
             messages: [{ role: "user", content: prompt }],
             response_format: { type: "json_object" },
           }),
-        });
+        }));
         if (r.ok) {
           const j = await r.json();
           const text = j?.choices?.[0]?.message?.content ?? "{}";
@@ -311,7 +317,7 @@ ${eqLabels.map((e) => `${e.id} — ${e.brand} ${e.model}${e.plate ? ` (${e.plate
 
           if (ai) {
             notFound = ai.article_found === false;
-            const valid = new Map((equipment ?? []).map((e: any) => [e.id, e]));
+            const valid = new Map<string, any>((equipment ?? []).map((e: any) => [e.id, e]));
             const catalog: any[] = Array.isArray(ai.catalog_compatibility) ? ai.catalog_compatibility : [];
             const normModel = (s: any) => String(s ?? "").toUpperCase().replace(/[\s\-_./]/g, "").trim();
             const nonEmpty = (v: any) => typeof v === "string" && v.trim().length > 0;
@@ -372,16 +378,16 @@ ${eqLabels.map((e) => `${e.id} — ${e.brand} ${e.model}${e.plate ? ` (${e.plate
           }
 
         } else {
-          console.error("AI error", r.status, await r.text());
+          console.warn("AI error", r.status);
         }
       } catch (e) {
-        console.error("AI call failed", e);
+        console.warn("AI call failed");
       }
     }
 
     let company_equipment: any[] = [];
     if (ai?.company_compatible_equipment?.length) {
-      const eqMap = new Map((equipment ?? []).map((e: any) => [e.id, e]));
+      const eqMap = new Map<string, any>((equipment ?? []).map((e: any) => [e.id, e]));
       company_equipment = ai.company_compatible_equipment
         .map((entry: any) => {
           const eq = eqMap.get(entry.id);

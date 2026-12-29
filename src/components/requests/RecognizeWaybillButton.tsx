@@ -1,3 +1,4 @@
+import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useRef, useState } from "react";
 import { Loader2, ScanLine } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -20,6 +21,7 @@ const readAsDataUrl = (file: File) =>
   });
 
 export const RecognizeWaybillButton = ({ onRecognized, disabled, className }: Props) => {
+  const { currentOrgId } = useCurrentOrganization();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -28,7 +30,7 @@ export const RecognizeWaybillButton = ({ onRecognized, disabled, className }: Pr
     try {
       const dataUrl = await readAsDataUrl(file);
       const { data, error } = await supabase.functions.invoke("recognize-shipment", {
-        body: { file: dataUrl, fileType: file.type },
+        body: { file: dataUrl, fileType: file.type, organizationId: currentOrgId },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);

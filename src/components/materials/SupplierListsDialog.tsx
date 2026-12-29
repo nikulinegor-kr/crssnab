@@ -174,7 +174,7 @@ export const SupplierListsDialog = ({ objectId, objectName, organizationId, trig
         await supabase.from("supplier_list_items" as any).update({ website_url: url }).eq("id", item.id);
       }
       const { data, error } = await supabase.functions.invoke("extract-supplier-from-url", {
-        body: { url },
+        body: { url, organizationId },
       });
       if (error) throw error;
 
