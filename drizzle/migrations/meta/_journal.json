@@ -372,6 +372,13 @@
       "when": 1798524736554,
       "tag": "0052_restrict_check_delivery_arrived",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798528567233,
+      "tag": "0053_security_findings_server_only_jobs_and_data_integrity",
+      "breakpoints": true
     }
   ]
 }

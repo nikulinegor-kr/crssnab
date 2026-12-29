@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.81.1'
+import { authenticateUser, forbidden, isActiveMember, isSchedulerCall } from '../_shared/callerAuth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,6 +9,13 @@ const corsHeaders = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  // Запускать проверку может расписание, сервер или вошедший сотрудник с действующим доступом.
+  if (!(await isSchedulerCall(req))) {
+    const caller = await authenticateUser(req);
+    if (!caller) return forbidden(corsHeaders, 401);
+    if (!(await isActiveMember(caller.userId))) return forbidden(corsHeaders);
   }
 
   try {

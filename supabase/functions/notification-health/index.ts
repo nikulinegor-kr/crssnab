@@ -1,5 +1,6 @@
 // Notification health check: pings MAX and Telegram APIs, updates notification_health table.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { authenticateUser, forbidden, hasOrgRight, isSchedulerCall } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,8 +37,18 @@ Deno.serve(async (req) => {
   let orgId: string | null = null;
   try {
     const body = await req.json();
-    orgId = body?.organization_id ?? null;
+    orgId = typeof body?.organization_id === "string" ? body.organization_id : null;
   } catch {/* cron call has no body */}
+
+  // Общая проверка — только по расписанию. Проверку своей организации запускает её администратор:
+  // организация из запроса используется только после проверки роли на сервере.
+  if (!(await isSchedulerCall(req))) {
+    const caller = await authenticateUser(req);
+    if (!caller) return forbidden(corsHeaders, 401);
+    if (!orgId || !(await hasOrgRight(supabase, "user_is_org_admin", caller.userId, orgId))) {
+      return forbidden(corsHeaders);
+    }
+  }
 
   const maxToken = Deno.env.get("MAX_BOT_TOKEN");
   const maxRes = maxToken

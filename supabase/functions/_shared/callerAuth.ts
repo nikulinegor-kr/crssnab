@@ -100,3 +100,33 @@ export async function downloadAsUser(
   if (error || !data || data.size > maxBytes) return null;
   return await data.arrayBuffer();
 }
+
+/**
+ * true для плановых и внутренних вызовов: service-role ключ или закрытый ключ расписания
+ * в заголовке x-cron-hook (сверяется в базе, значение наружу не возвращается).
+ */
+export async function isSchedulerCall(req: Request): Promise<boolean> {
+  if (isServiceCall(req)) return true;
+  const hook = req.headers.get("x-cron-hook") ?? "";
+  if (!hook || hook.length > 512) return false;
+  const { data, error } = await adminClient().rpc("verify_push_hook_secret", { candidate: hook });
+  return !error && data === true;
+}
+
+/** true, если у пользователя есть хотя бы одно действующее членство в организации. */
+export async function isActiveMember(userId: string): Promise<boolean> {
+  const { data, error } = await adminClient()
+    .from("user_organizations")
+    .select("organization_id")
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .limit(1);
+  return !error && (data?.length ?? 0) > 0;
+}
+
+export function forbidden(headers: Record<string, string>, status = 403): Response {
+  return new Response(JSON.stringify({ error: status === 401 ? "unauthorized" : "forbidden" }), {
+    status,
+    headers: { ...headers, "Content-Type": "application/json" },
+  });
+}

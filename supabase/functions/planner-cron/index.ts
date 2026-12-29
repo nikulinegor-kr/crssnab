@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { forbidden, isSchedulerCall } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -7,6 +8,9 @@ const corsHeaders = {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+
+  // Плановая служебная функция: запускать её может только расписание или сервер.
+  if (!(await isSchedulerCall(req))) return forbidden(corsHeaders);
 
   try {
     const supabase = createClient(

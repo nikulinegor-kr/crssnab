@@ -45,12 +45,22 @@ Deno.serve(async (req) => {
       userId = data?.user?.id ?? null;
     }
 
+    // Организация записывается только если отправитель вошёл и действительно в ней состоит;
+    // иначе запись остаётся без организации и не попадает в чужой журнал.
+    let orgId: string | null = null;
+    if (userId && typeof organization_id === "string" && /^[0-9a-f-]{36}$/i.test(organization_id)) {
+      const { data: member, error: memberError } = await supabase.rpc("user_has_org_access", {
+        _user_id: userId, _org_id: organization_id,
+      });
+      if (!memberError && member === true) orgId = organization_id;
+    }
+
     const truncate = (s: unknown, n: number) =>
       typeof s === "string" ? s.slice(0, n) : null;
 
     const { error } = await supabase.from("client_error_logs").insert({
       user_id: userId,
-      organization_id: organization_id ?? null,
+      organization_id: orgId,
       severity: ["error", "warning", "info"].includes(severity)
         ? severity
         : "error",

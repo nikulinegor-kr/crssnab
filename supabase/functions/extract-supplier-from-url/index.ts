@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { fetchPublicPage, parsePublicHttpUrl } from "../_shared/publicUrl.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -32,14 +33,8 @@ function normalizeUrl(raw: string): string | null {
     ? trimmed
     : `https://${trimmed}`;
 
-  try {
-    const parsed = new URL(withProtocol);
-    if (!parsed.hostname || !parsed.hostname.includes(".")) return null;
-    parsed.hash = "";
-    return parsed.toString();
-  } catch {
-    return null;
-  }
+  const parsed = parsePublicHttpUrl(withProtocol);
+  return parsed ? parsed.toString() : null;
 }
 
 function buildCandidateUrls(raw: string): string[] {
@@ -81,19 +76,19 @@ function extractRelevantLinks(html: string, baseUrl: string): string[] {
 }
 
 async function fetchPageHtml(url: string): Promise<{ html: string; finalUrl: string } | null> {
-  const response = await fetch(url, {
+  // Только публичные сайты; каждое перенаправление проверяется заново.
+  const response = await fetchPublicPage(url, {
     headers: {
       "User-Agent": "Mozilla/5.0 (compatible; CRSSnabBot/1.0; +https://crssnab.ru)",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
       "Cache-Control": "no-cache",
     },
-    redirect: "follow",
-    signal: AbortSignal.timeout(5000),
+    timeoutMs: 5000,
   });
 
-  if (!response.ok) return null;
-  const html = await response.text();
+  if (!response || !response.ok) return null;
+  const html = (await response.text()).slice(0, 2_000_000);
   return html ? { html, finalUrl: response.url || url } : null;
 }
 

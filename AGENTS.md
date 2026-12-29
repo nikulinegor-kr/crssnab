@@ -44,3 +44,6 @@
 - Reuse the warehouse form for create/edit; guard deletion on the server by inspecting incoming foreign keys so cascade and set-null cannot erase inventory history or request links.
 - Registry service column widths are fixed in useTableColumnWidths; description/comments keep user-resizable preferred proportions (header drag + «Колонки» sliders, synced via localStorage), while calculateRequestTableLayout assigns all spare container width to those visible columns or a row filler and preserves inner horizontal scrolling when space is insufficient.
 - Keep mobile request/shipment list grouping, arrival-date fallback and mobile hide-delivered rule in the pure mobileRequestList module; mobile views reuse RequestSidePanel and the existing editor instead of forking card logic.
+- Gate scheduled/internal edge functions with isSchedulerCall (service key or x-cron-hook verified in the DB) and pass that header from every cron job, so public function URLs cannot trigger cross-organization jobs.
+- max-webhook processes only requests carrying the subscription secret (X-Max-Bot-Api-Secret); re-subscribe through its scheduler-only resubscribe action after rotating MAX_WEBHOOK_SECRET.
+- Fetch user-supplied sites only through _shared/publicUrl.ts, and pass client chat history to models via _shared/chatHistory.ts as reference text, never as model/system turns.

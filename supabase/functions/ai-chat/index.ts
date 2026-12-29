@@ -1,4 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticateUser } from "../_shared/callerAuth.ts";
+import { ChatBodySchema, foldChatHistory } from "../_shared/chatHistory.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,7 +13,20 @@ serve(async (req) => {
   }
 
   try {
-    const { messages } = await req.json();
+    const caller = await authenticateUser(req);
+    if (!caller) {
+      return new Response(JSON.stringify({ error: "Войдите в CRSS" }), {
+        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    // Роли ограничены репликами пользователя и помощника; инструкции задаёт только сервер.
+    const parsed = ChatBodySchema.safeParse(await req.json().catch(() => null));
+    const messages = parsed.success ? foldChatHistory(parsed.data.messages) : null;
+    if (!messages) {
+      return new Response(JSON.stringify({ error: "Проверьте вопрос" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     
     if (!LOVABLE_API_KEY) {

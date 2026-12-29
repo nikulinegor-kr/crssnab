@@ -173,7 +173,8 @@ Deno.serve(async (req) => {
     
     // Validate input
     const schema = z.object({
-      spreadsheetId: z.string().min(1).max(200),
+      // Только идентификатор таблицы и диапазон листа: без путей и параметров чужих запросов.
+      spreadsheetId: z.string().regex(/^[A-Za-z0-9_-]{20,120}$/),
       range: z.string().min(1).max(100),
       year: z.string().regex(/^\d{4}$/)
     });
@@ -261,13 +262,6 @@ Deno.serve(async (req) => {
 
     const requests: SheetRow[] = [];
     
-    // Log first data row to understand structure
-    if (rows.length > 1) {
-      console.log('First data row structure:');
-      for (let j = 0; j < Math.min(15, rows[1].length); j++) {
-        console.log(`  Column ${j}: "${rows[1][j]}"`);
-      }
-    }
     
     for (let i = 1; i < rows.length; i++) {
       const row = rows[i];

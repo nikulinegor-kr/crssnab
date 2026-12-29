@@ -56,6 +56,10 @@ interface TestResult {
 
 const now = () => new Date().toLocaleString("ru-RU");
 
+// Название организации вводит человек, поэтому в HTML-предпросмотр оно попадает только экранированным.
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
+
 const SCENARIOS: Scenario[] = [
   {
     id: "new_request", title: "Новая заявка", source: "requests (INSERT)",
@@ -380,7 +384,7 @@ export function NotificationScenarioTester({ organizationId, orgName = "Моя �
                 <div><b>Тип:</b> {previewScenario.notification_type}</div>
               </div>
               <div className="rounded-md border bg-muted/40 p-3 whitespace-pre-wrap"
-                dangerouslySetInnerHTML={{ __html: previewScenario.template(orgName) }} />
+                dangerouslySetInnerHTML={{ __html: previewScenario.template(escapeHtml(orgName)) }} />
               <div className="text-xs">
                 <div className="font-medium mb-1">Маршрут:</div>
                 {(() => {
