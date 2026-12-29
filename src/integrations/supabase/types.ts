@@ -788,6 +788,7 @@ export type Database = {
           provider: string
           reserved_micro_usd: number
           status: string
+          tool_fee_micro_usd: number
           user_id: string
         }
         ComputedFields: never
@@ -807,6 +808,7 @@ export type Database = {
           provider: string
           reserved_micro_usd: number
           status: string
+          tool_fee_micro_usd?: number
           user_id: string
         }
         Update: {
@@ -825,6 +827,7 @@ export type Database = {
           provider?: string
           reserved_micro_usd?: number
           status?: string
+          tool_fee_micro_usd?: number
           user_id?: string
         }
         Relationships: [
@@ -912,6 +915,67 @@ export type Database = {
             columns: ["conversation_id"]
             isOneToOne: false
             referencedRelation: "ai_conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_procurement_jobs: {
+        Row: {
+          created_at: string
+          error: string | null
+          id: string
+          lease_until: string | null
+          organization_id: string
+          public_query: string
+          request_id: string
+          result: NonNullable<Json>
+          status: string
+          step: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          id?: string
+          lease_until?: string | null
+          organization_id: string
+          public_query?: string
+          request_id: string
+          result?: NonNullable<Json>
+          status?: string
+          step?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          id?: string
+          lease_until?: string | null
+          organization_id?: string
+          public_query?: string
+          request_id?: string
+          result?: NonNullable<Json>
+          status?: string
+          step?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_procurement_jobs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_procurement_jobs_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "requests"
             referencedColumns: ["id"]
           },
         ]
@@ -7344,6 +7408,29 @@ export type Database = {
         Args: { _inventory_id: string }
         Returns: Json
       }
+      reserve_intelligence_audio: {
+        Args: { p_fee: number; p_org: string; p_user: string }
+        Returns: {
+          max_output_tokens: number
+          model: string
+          provider: string
+          reservation_id: string
+        }[]
+      }
+      reserve_intelligence_search: {
+        Args: {
+          p_input: number
+          p_org: string
+          p_output: number
+          p_user: string
+        }
+        Returns: {
+          max_output_tokens: number
+          model: string
+          provider: string
+          reservation_id: string
+        }[]
+      }
       reserve_intelligence_usage: {
         Args: {
           p_input: number
@@ -7379,6 +7466,10 @@ export type Database = {
       set_warehouse_archived: {
         Args: { _archived: boolean; _warehouse_id: string }
         Returns: Json
+      }
+      settle_intelligence_search: {
+        Args: { p_id: string; p_input: number; p_output: number }
+        Returns: undefined
       }
       settle_intelligence_usage: {
         Args: {
