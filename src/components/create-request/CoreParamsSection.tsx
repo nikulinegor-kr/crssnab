@@ -12,6 +12,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { ObjectSelectWithAdd } from "@/components/ObjectSelectWithAdd";
 import { EquipmentSelectWithAdd } from "@/components/EquipmentSelectWithAdd";
+import { RequestPriorityField } from "./StatusResponsiblesSection";
 import { FormSectionCard } from "./FormSectionCard";
 import { CalendarDays, Wrench, FolderOpen } from "lucide-react";
 import { useProjectOptions } from "@/hooks/useProjects";
@@ -29,6 +30,7 @@ interface CoreParamsSectionProps {
   currentOrgId: string | null;
   disabled?: boolean;
   objectRequired?: boolean;
+  priorities: string[];
   /** Показывать выбор проекта (родительской заявки) */
   showProjectField?: boolean;
 }
@@ -39,6 +41,7 @@ export const CoreParamsSection = ({
   currentOrgId,
   disabled = false,
   objectRequired = false,
+  priorities,
   showProjectField = false,
 }: CoreParamsSectionProps) => {
   const { data: projectOptions = [] } = useProjectOptions();
@@ -75,6 +78,39 @@ export const CoreParamsSection = ({
       <div className="req-flat request-mobile-stack request-date-object grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
         <FormField
           control={form.control}
+          name="object_id"
+          render={({ field }) => (
+            <FormItem className="req-a-object">
+              <FormLabel className="text-xs">Объект{objectRequired ? " *" : ""}</FormLabel>
+              <FormControl>
+                <ObjectSelectWithAdd
+                  value={field.value || ""}
+                  onChange={field.onChange}
+                  objects={objectsData}
+                  organizationId={currentOrgId}
+                  disabled={disabled}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <RequestPriorityField form={form} priorities={priorities} disabled={disabled} />
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2">
+          <FormField control={form.control} name="quantity" render={({field}) => (
+            <FormItem><FormLabel className="text-xs">Количество</FormLabel><FormControl>
+              <Input type="number" min={1} step="any" disabled={disabled} value={field.value ?? ""}
+                onChange={e => field.onChange(e.target.value === "" ? null : Number(e.target.value))} />
+            </FormControl><FormMessage /></FormItem>
+          )} />
+          <FormField control={form.control} name="unit" render={({field}) => (
+            <FormItem><FormLabel className="text-xs">Ед. изм.</FormLabel><FormControl>
+              <Input disabled={disabled} {...field} value={field.value ?? ""} />
+            </FormControl><FormMessage /></FormItem>
+          )} />
+        </div>
+        <FormField
+          control={form.control}
           name="request_date"
           render={({ field }) => (
             <FormItem className="req-a-date min-w-0 w-full max-w-full">
@@ -93,25 +129,7 @@ export const CoreParamsSection = ({
           )}
         />
 
-        <FormField
-          control={form.control}
-          name="object_id"
-          render={({ field }) => (
-            <FormItem className="req-a-object">
-              <FormLabel className="text-xs">Объект{objectRequired ? " *" : ""}</FormLabel>
-              <FormControl>
-                <ObjectSelectWithAdd
-                  value={field.value || ""}
-                  onChange={field.onChange}
-                  objects={objectsData}
-                  organizationId={currentOrgId}
-                  disabled={disabled}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+
       </div>
 
       {(showProjectField || isRepairObject) && (

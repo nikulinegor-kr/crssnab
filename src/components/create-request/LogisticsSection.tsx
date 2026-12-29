@@ -108,6 +108,12 @@ export const LogisticsSection = ({
         />
       </div>
 
+      <FormField control={form.control} name="planned_delivery_date" render={({field}) => (
+        <FormItem><FormLabel className="text-xs">Плановая дата поставки</FormLabel><FormControl>
+          <Input type="date" disabled={disabled} {...field} value={field.value ?? ""} />
+        </FormControl><FormMessage /></FormItem>
+      )} />
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FormField
           control={form.control}

@@ -34,7 +34,6 @@ interface StatusResponsiblesSectionProps {
 export const StatusResponsiblesSection = ({
   form,
   statuses,
-  priorities,
   applicants,
   executors,
   currentOrgId,
@@ -51,54 +50,6 @@ export const StatusResponsiblesSection = ({
       icon={<Users className="h-4 w-4 text-muted-foreground" />}
     >
       <div className="req-flat space-y-3 sm:space-y-4">
-        {/* Status & Priority */}
-        <div className="req-flat request-mobile-stack grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
-          <FormField
-            control={form.control}
-            name="status"
-            render={({ field }) => (
-              <FormItem className="req-a-status">
-                <FormLabel className="text-xs">Статус *</FormLabel>
-                <Select value={field.value || ""} onValueChange={status => { if (onStatusChange?.(status) !== false) field.onChange(status); }} disabled={disabled}>
-                  <FormControl>
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="Выберите статус">{field.value || undefined}</SelectValue>
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {statuses.map((status) => (
-                      <SelectItem key={status} value={status}>{status}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="priority"
-            render={({ field }) => (
-              <FormItem className="req-a-priority min-w-0 w-full max-w-full">
-                <FormLabel className="text-xs">Приоритет *</FormLabel>
-                <Select value={field.value || ""} onValueChange={field.onChange} disabled={disabled}>
-                  <FormControl>
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="Выберите приоритет">{field.value || undefined}</SelectValue>
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {priorities.map((priority) => (
-                      <SelectItem key={priority} value={priority}>{priority}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-
         {/* Applicant & Executor */}
         <div className="req-flat grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
           <FormField
@@ -197,7 +148,66 @@ export const StatusResponsiblesSection = ({
           />
         </div>
 
+        <details className="request-disclosure" open={!!form.formState.errors.status || undefined}>
+          <summary>Статус заявки</summary>
+
+        <div className="req-flat request-mobile-stack grid grid-cols-1 gap-2 sm:grid-cols-1 sm:gap-3">
+          <FormField
+            control={form.control}
+            name="status"
+            render={({ field }) => (
+              <FormItem className="req-a-status">
+                <FormLabel className="text-xs">Статус *</FormLabel>
+                <Select value={field.value || ""} onValueChange={status => { if (onStatusChange?.(status) !== false) field.onChange(status); }} disabled={disabled}>
+                  <FormControl>
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="Выберите статус">{field.value || undefined}</SelectValue>
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {statuses.map((status) => (
+                      <SelectItem key={status} value={status}>{status}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+        </div>
+        </details>
+
       </div>
     </FormSectionCard>
   );
 };
+
+export function RequestPriorityField({form, priorities, disabled = false}: {
+  form: UseFormReturn<any>; priorities: string[]; disabled?: boolean;
+}) {
+  return (
+    <FormField
+            control={form.control}
+            name="priority"
+            render={({ field }) => (
+              <FormItem className="req-a-priority min-w-0 w-full max-w-full">
+                <FormLabel className="text-xs">Приоритет *</FormLabel>
+                <Select value={field.value || ""} onValueChange={field.onChange} disabled={disabled}>
+                  <FormControl>
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="Выберите приоритет">{field.value || undefined}</SelectValue>
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {priorities.map((priority) => (
+                      <SelectItem key={priority} value={priority}>{priority}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+  );
+}

@@ -1653,3 +1653,50 @@ button.request-section__header:focus-visible { outline: 2px solid var(--requests
 .requests-registry .requests-grid tbody tr.requests-grid-plain-row:nth-child(even):not(:hover) {
   background-color: hsl(var(--row-hover) / .55);
 }
+
+/* Shared request intake in create and edit dialogs. */
+.request-form-redesign .request-top {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+.request-form-redesign .request-top .request-context { width: 100%; }
+.request-form-redesign .request-smart-intake { padding: 14px 18px 0; }
+.request-form-redesign .request-smart-input {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid hsl(var(--primary) / .22);
+  border-radius: 12px;
+  background: hsl(var(--primary) / .035);
+}
+.request-smart-input__heading { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.request-smart-input__text { min-height: 70px; resize: vertical; background: hsl(var(--background)); }
+.request-smart-input__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.request-smart-input__voice { margin-left: auto; }
+.request-voice-compact { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.request-mic-button { width: 42px; height: 42px; border-radius: 50%; }
+.request-audio-upload { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: hsl(var(--muted-foreground)); font-size: 12px; }
+.request-audio-upload:focus-within { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
+.request-form-redesign .request-top .request-justification { padding: 0 18px 16px; }
+.request-form-redesign .request-top .request-smart-input input[type="file"] { width: 1px; height: 1px; }
+@container request-form (width < 560px) {
+  .request-form-redesign .request-smart-intake { padding: 10px 10px 0; }
+  .request-form-redesign .request-top .request-justification { padding: 0 10px 12px; }
+  .request-smart-input__actions > button { min-height: 38px; }
+  .request-smart-input { padding: 10px; }
+}
+.request-form-redesign .request-top .request-date-object,
+.request-form-redesign .request-top .req-flat.grid {
+  display: grid;
+}
+.request-form-redesign .request-top .request-smart-intake { padding: 0 !important; }
+.request-edit-dialog .request-edit-details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+.request-form-redesign .request-top .request-justification > div { padding: 0 !important; }
+.request-form-redesign .request-top .request-justification .request-disclosure { margin: 10px 0 0 !important; }

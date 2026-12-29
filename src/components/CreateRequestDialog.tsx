@@ -57,7 +57,7 @@ import { notifyTelegram } from "@/lib/telegram";
 import { useContractorSuggestions } from "@/hooks/useContractorSuggestions";
 
 // Section components
-import { ContextSection } from "./create-request/ContextSection";
+import { ContextSection, RequestJustification } from "./create-request/ContextSection";
 import { CoreParamsSection } from "./create-request/CoreParamsSection";
 import { StatusResponsiblesSection } from "./create-request/StatusResponsiblesSection";
 import { LogisticsSection } from "./create-request/LogisticsSection";
@@ -761,6 +761,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
 
         {/* 2. Основные поля сразу после описания */}
         <CoreParamsSection
+          priorities={priorities}
           form={form}
           objectsData={objectsData}
           currentOrgId={currentOrgId}
@@ -783,6 +784,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
           }}
         />
 
+        <RequestJustification form={form} />
         {/* 4. Счёт и оплата */}
         </section>
         {isOfferStatus(form.watch("status")) ? (
@@ -876,7 +878,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         Отмена
       </Button>
       <Button type="submit" form={formId} variant="outline" disabled={recognizingOffers || isSubmitting}
-        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать AI-отработку</Button>
+        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать отработку</Button>
       <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} onClick={()=>{startAiAfterSave.current=false;}}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать заявку
@@ -897,10 +899,10 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         Отмена
       </Button>
       <Button type="submit" form={formId} variant="outline" disabled={recognizingOffers || isSubmitting}
-        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать AI</Button>
+        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать отработку</Button>
       <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} className="w-full" onClick={()=>{startAiAfterSave.current=false;}}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        Создать
+        Создать заявку
       </Button>
     </div>
   );

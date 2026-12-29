@@ -78,7 +78,7 @@ export const RequestItemsSection = ({
 
   return (
     <FormSectionCard
-      title="Позиции заявки"
+      title="Позиции и артикулы"
       summary={items.length ? `${items.length} поз. · из счёта или вручную` : "Заполняются из счёта или вручную"}
       sectionId="req-sec-items"
       collapsible
