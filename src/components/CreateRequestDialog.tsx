@@ -756,7 +756,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
           ref={descriptionRef}
           form={form} 
           draftSaveState={draftSaveState}
-          autoFocus={!isMobile}
+          autoFocus={false}
         />
 
         {/* 2. Основные поля сразу после описания */}
