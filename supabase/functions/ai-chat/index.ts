@@ -1,6 +1,7 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { authenticateUser } from "../_shared/callerAuth.ts";
 import { ChatBodySchema, foldChatHistory } from "../_shared/chatHistory.ts";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,20 +14,12 @@ serve(async (req) => {
   }
 
   try {
-    const caller = await authenticateUser(req);
-    if (!caller) {
-      return new Response(JSON.stringify({ error: "Войдите в CRSS" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    // Роли ограничены репликами пользователя и помощника; инструкции задаёт только сервер.
-    const parsed = ChatBodySchema.safeParse(await req.json().catch(() => null));
-    const messages = parsed.success ? foldChatHistory(parsed.data.messages) : null;
-    if (!messages) {
-      return new Response(JSON.stringify({ error: "Проверьте вопрос" }), {
-        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    await materialUserClient(req);
+    const { messages } = await req.json();
+    const parsed = ChatBodySchema.safeParse({ messages });
+    const safeMessages = parsed.success ? foldChatHistory(parsed.data.messages) : null;
+    if (!safeMessages) throw new MaterialAccessError(400, "Некорректный диалог.");
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     
     if (!LOVABLE_API_KEY) {
@@ -58,7 +51,7 @@ serve(async (req) => {
         model: "google/gemini-2.5-flash",
         messages: [
           { role: "system", content: systemPrompt },
-          ...messages,
+          ...safeMessages,
         ],
         stream: true,
       }),
@@ -89,6 +82,7 @@ serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
     });
   } catch (e) {
+    if (e instanceof MaterialAccessError) return materialErrorResponse(e, corsHeaders);
     console.error("AI chat error:", e);
     return new Response(
       JSON.stringify({ error: e instanceof Error ? e.message : "Неизвестная ошибка" }),

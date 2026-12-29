@@ -1,5 +1,6 @@
-import { authenticateUser, downloadAsUser, parseProjectStorageUrl } from "../_shared/callerAuth.ts";
-
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { MaterialAccessError, materialErrorResponse, downloadMaterialPdf } from "../_shared/materialStatementAccess.ts";
+import { requireAiOrganization, kpStoragePath } from "../_shared/aiOrganizationAccess.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -12,14 +13,12 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const caller = await authenticateUser(req);
-    if (!caller) {
-      return new Response(
-        JSON.stringify({ error: "Требуется вход" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-    const { fileUrl, fileType, textContent } = await req.json();
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId, url } = await materialUserClient(req);
+    const { fileUrl, textContent, organizationId } = await req.json();
+    await requireAiOrganization(db, userId, organizationId, "project.material_statements");
+    if (textContent !== undefined && (typeof textContent !== "string" || textContent.length > 500000))
+      throw new MaterialAccessError(413, "Таблица слишком большая.");
 
     if (!fileUrl && !textContent) {
       return new Response(
@@ -79,23 +78,11 @@ Deno.serve(async (req) => {
       ];
     } else {
       // PDF — download and send as image
-      // Файл читается только из хранилища проекта и только с правами вызывающего;
-      // по произвольному адресу сервер не ходит.
-      const ref = parseProjectStorageUrl(fileUrl);
-      const fileArrayBuffer = ref ? await downloadAsUser(caller, ref) : null;
-      if (!fileArrayBuffer) {
-        return new Response(
-          JSON.stringify({ error: "Failed to download file" }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-
-      const fileBase64 = btoa(
-        new Uint8Array(fileArrayBuffer).reduce(
-          (data, byte) => data + String.fromCharCode(byte),
-          ""
-        )
-      );
+      const path = kpStoragePath(fileUrl, url, organizationId);
+      const bytes = await downloadMaterialPdf(db, path, 20 * 1024 * 1024);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      const fileBase64 = btoa(binary);
 
       const mimeType = "application/pdf";
 
@@ -170,6 +157,7 @@ Deno.serve(async (req) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error("Error:", error);
     return new Response(
       JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),

@@ -1,4 +1,5 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { authorizeMaterialStatement, MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { callClaude } from "../_shared/claude.ts";
 
 const headers = {
@@ -12,23 +13,29 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return new Response(null, { status: 405, headers });
 
   try {
-    const auth = request.headers.get("Authorization");
-    if (!auth) return Response.json({ error: "Требуется вход" }, { status: 401, headers });
-    const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
-      global: { headers: { Authorization: auth } },
-    });
-    const { data: { user } } = await client.auth.getUser();
-    if (!user) return Response.json({ error: "Требуется вход" }, { status: 401, headers });
+    const { db: client, userId, url } = await materialUserClient(request);
     const { path, mime } = await request.json();
     const pdf = mime === "application/pdf";
-    if (typeof path !== "string" || (!pdf && !["image/jpeg", "image/png", "image/webp"].includes(mime)))
-      return Response.json({ error: "Некорректный формат файла" }, { status: 400, headers });
-
-    const { data: file, error } = await client.storage.from("material-statements").download(path);
-    if (error || !file) return Response.json({ error: "Файл недоступен" }, { status: 404, headers });
+    if (typeof path !== "string" || path.length > 512 || (!pdf && !["image/jpeg", "image/png", "image/webp"].includes(mime)))
+      throw new MaterialAccessError(400, "Некорректный формат файла.");
+    const publicUrl = client.storage.from("material-statements").getPublicUrl(path).data.publicUrl;
+    const { data: record, error: recordError } = await client.from("material_statements")
+      .select("id").eq("file_url", publicUrl).maybeSingle();
+    if (recordError || !record) throw new MaterialAccessError(404, "Ведомость недоступна.");
+    const authorized = await authorizeMaterialStatement(client, userId, record.id, url, { path });
+    if (authorized.statement.file_type !== (pdf ? "pdf" : "image"))
+      throw new MaterialAccessError(422, "Тип файла не совпадает с ведомостью.");
+    const { data: file, error } = await client.storage.from("material-statements").download(authorized.path);
+    if (error || !file) throw new MaterialAccessError(404, "Файл недоступен.");
     if (file.size > 20 * 1024 * 1024)
-      return Response.json({ error: "Файл больше 20 МБ" }, { status: 413, headers });
+      throw new MaterialAccessError(413, "Файл больше 20 МБ.");
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const starts = (...prefix: number[]) => prefix.every((v, i) => bytes[i] === v);
+    const valid = pdf ? starts(37, 80, 68, 70, 45)
+      : mime === "image/jpeg" ? starts(255, 216, 255)
+      : mime === "image/png" ? starts(137, 80, 78, 71, 13, 10, 26, 10)
+      : starts(82, 73, 70, 70) && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
+    if (!valid) throw new MaterialAccessError(422, "Содержимое файла не соответствует формату.");
     let binary = "";
     for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
     const secret = Deno.env.get("ANTHROPIC_API_KEY");
@@ -60,6 +67,7 @@ Deno.serve(async (request) => {
     if (!Array.isArray(rows) || !rows.length) throw new Error("Позиции не распознаны");
     return Response.json({ rows }, { headers });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "Ошибка распознавания" }, { status: 500, headers });
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, headers);
+    return Response.json({ error: "Не удалось распознать ведомость." }, { status: 500, headers });
   }
 });

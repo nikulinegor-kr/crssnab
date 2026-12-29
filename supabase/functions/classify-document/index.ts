@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   authorizeStatement, bearerToken, errorResponse, findScopedFolder, loadScopedSections, loadStatementPdf, PREPARE_FLAGS,
-} from "../_shared/materialStatementAccess.ts";
+} from "../_shared/legacyStatementAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

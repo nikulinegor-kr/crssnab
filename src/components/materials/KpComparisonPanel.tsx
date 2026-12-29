@@ -151,7 +151,7 @@ export function KpComparisonPanel({ orgId, folderId, allItems }: Props) {
         if (csv.trim()) sheetsText.push(`=== Лист: ${sheetName} ===\n${csv}`);
       }
       const { data: result, error } = await supabase.functions.invoke("recognize-kp", {
-        body: { textContent: sheetsText.join("\n\n"), fileType: "xlsx" },
+        body: { organizationId: orgId, textContent: sheetsText.join("\n\n"), fileType: "xlsx" },
       });
       if (error) throw error;
       return { supplier: result?.supplier || null, items: result?.items || [] };
@@ -163,7 +163,7 @@ export function KpComparisonPanel({ orgId, folderId, allItems }: Props) {
     if (uploadError) throw uploadError;
     const { data: urlData } = supabase.storage.from("material-statements").getPublicUrl(path);
     const { data: result, error } = await supabase.functions.invoke("recognize-kp", {
-      body: { fileUrl: urlData.publicUrl, fileType: "pdf" },
+      body: { organizationId: orgId, fileUrl: urlData.publicUrl, fileType: "pdf" },
     });
     if (error) throw error;
     return { supplier: result?.supplier || null, items: result?.items || [] };

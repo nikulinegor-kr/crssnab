@@ -1,3 +1,6 @@
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
+import { materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 // Planner daily brief — short AI plan of the day
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,16 +17,18 @@ Deno.serve(async (req) => {
   if (!LOVABLE_API_KEY)
     return new Response(JSON.stringify({ error: "LOVABLE_API_KEY not configured" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-  const auth = req.headers.get("Authorization");
-  if (!auth)
-    return new Response(JSON.stringify({ error: "Missing authorization" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-
   let body: { snapshot?: unknown; organization_id?: string };
   try {
     body = await req.json();
   } catch {
     return new Response(JSON.stringify({ error: "Invalid JSON" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   }
+  try {
+    const { db, userId } = await materialUserClient(req);
+    await requireAiOrganization(db, userId, body.organization_id, "planner.access");
+  } catch (error) { return materialErrorResponse(error, corsHeaders); }
+  if (JSON.stringify(body.snapshot ?? null).length > 100000)
+    return new Response(JSON.stringify({ error: "Снимок слишком большой" }), { status: 413, headers: corsHeaders });
   if (!body.snapshot)
     return new Response(JSON.stringify({ error: "snapshot required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 

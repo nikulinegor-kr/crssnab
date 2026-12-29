@@ -1,6 +1,8 @@
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.81.1';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,12 +24,8 @@ serve(async (req) => {
       );
     }
 
-    const authHeader = req.headers.get('Authorization')!;
-    const supabaseClient = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      { global: { headers: { Authorization: authHeader } } }
-    );
+    const { db: supabaseClient, userId } = await materialUserClient(req);
+    await requireAiOrganization(supabaseClient, userId, organizationId, "analytics.dashboard");
 
     // Получаем заявки за последние 12 месяцев
     const twelveMonthsAgo = new Date();
@@ -166,6 +164,7 @@ serve(async (req) => {
     );
 
   } catch (error) {
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error('Error in ai-analytics function:', error);
     return new Response(
       JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),

@@ -1,5 +1,6 @@
-import { authenticateUser, downloadAsUser, parseProjectStorageUrl } from "../_shared/callerAuth.ts";
-
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { requireAiOrganization, receiptStoragePath } from "../_shared/aiOrganizationAccess.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -28,14 +29,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const caller = await authenticateUser(req);
-    if (!caller) {
-      return new Response(JSON.stringify({ error: "Требуется вход" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    const { fileUrl, fileName, fileType } = await req.json();
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId, url } = await materialUserClient(req);
+    const { fileUrl, fileName, fileType, organizationId } = await req.json();
+    await requireAiOrganization(db, userId, organizationId, "analytics.reports");
 
     if (!fileUrl) {
       return new Response(JSON.stringify({ error: "fileUrl is required" }), {
@@ -52,21 +49,20 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Fetch file
-    // Только файл хранилища проекта, доступный вызывающему; произвольные адреса не загружаются.
-    const ref = parseProjectStorageUrl(fileUrl);
-    const fileBuffer = ref ? await downloadAsUser(caller, ref) : null;
-    if (!fileBuffer) {
-      return new Response(JSON.stringify({ error: "Failed to fetch file" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const base64 = btoa(new Uint8Array(fileBuffer).reduce((d, b) => d + String.fromCharCode(b), ""));
-
-    const isPdf = fileType === "application/pdf" || (fileName || "").toLowerCase().endsWith(".pdf");
-    const mimeType = isPdf ? "application/pdf" : (fileType || "image/jpeg");
+    const path = receiptStoragePath(fileUrl, url, organizationId);
+    const { data: file, error } = await db.storage.from("request-documents").download(path);
+    if (error || !file) throw new MaterialAccessError(404, "Квитанция недоступна.");
+    if (file.size > 20 * 1024 * 1024) throw new MaterialAccessError(413, "Файл слишком большой.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const pdf = bytes[0] === 37 && bytes[1] === 80 && bytes[2] === 68 && bytes[3] === 70;
+    const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    const png = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+    if (!pdf && !jpeg && !png) throw new MaterialAccessError(422, "Формат квитанции не поддерживается.");
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    const base64 = btoa(binary);
+    const isPdf = pdf;
+    const mimeType = pdf ? "application/pdf" : png ? "image/png" : "image/jpeg";
 
     const prompt = `Это фото/скан чека или квитанции. Извлеки:
 1. Общую сумму (итого к оплате)
@@ -136,6 +132,7 @@ Deno.serve(async (req) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error("recognize-receipt error:", error);
     return new Response(
       JSON.stringify({ error: (error as Error).message }),

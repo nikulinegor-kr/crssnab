@@ -3,7 +3,7 @@ import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import {
   authorizeStatement, bearerToken, errorResponse, loadStatementPdf, PREPARE_FLAGS,
-} from "../_shared/materialStatementAccess.ts";
+} from "../_shared/legacyStatementAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
