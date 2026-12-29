@@ -1,3 +1,4 @@
+import { reviewMaterialStatement } from "@/lib/materialStatementReview";
 import { WorkspaceTableDensity, useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import { downloadStoredFile, extractStoragePath } from "@/lib/storageUrl";
+import { saveStatementFile, statementPath } from "@/lib/materialFile";
 
 type Project = { id: string; name: string; year: number; archived_at: string | null };
 type Statement = { id: string; file_name: string; file_url: string; is_recognized: boolean };
@@ -64,6 +65,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   const [collapsed, setCollapsed] = useState(false);
   const [archiveObject, setArchiveObject] = useState<Project | null>(null);
   const [removeObject, setRemoveObject] = useState<Project | null>(null);
+  const [showUnlinked, setShowUnlinked] = useState(false);
+  const [reviewFile, setReviewFile] = useState<string | null>(null);
   const [view, setView] = useState<"rows" | "files">("rows");
   const [group, setGroup] = useState<keyof typeof groups>("material");
   const [search, setSearch] = useState("");
@@ -90,6 +93,13 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
     queryFn: () => readPages<Statement>(from => supabase.from("material_statements" as any)
       .select("id,file_name,file_url,is_recognized").eq("organization_id", org!).eq("object_id", project!.id)
       .order("created_at", { ascending: false }).order("id").range(from, from + 499) as any),
+  });
+  const unlinked = useQuery({
+    queryKey: ["material-workspace-unlinked", org],
+    enabled: Boolean(org && showUnlinked),
+    queryFn: () => readPages<Statement>(from => supabase.from("material_statements")
+      .select("id,file_name,file_url,is_recognized").eq("organization_id", org!).is("object_id", null)
+      .order("created_at", { ascending: false }).order("id").range(from, from + 499)),
   });
   const positions = useQuery({
     queryKey: ["material-workspace-rows", org, project?.id], enabled: !!project && !!org,
@@ -152,6 +162,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   }, [purchase, project, requestObjects.data, objectLinkKey]);
 
   const rows = positions.data ?? [];
+  const reviewedFile = statements.data?.find(file => file.id === reviewFile);
+  const materialReview = reviewedFile ? reviewMaterialStatement(rows.filter(row => row.statement_id === reviewedFile.id)) : null;
   const chosen = rows.filter(row => selected.has(row.id) && (!row.item_type || row.item_type === "material"));
   const availableForPurchase = chosen.filter(row => !row.procurement_request_id);
   const alreadyInPurchase = chosen.length - availableForPurchase.length;
@@ -177,14 +189,13 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
   };
 
   async function recognize(statement: Statement, original?: File) {
-    const location = extractStoragePath(statement.file_url);
-    if (!location || location.bucket !== bucket) throw new Error("Исходный файл недоступен");
+    const path = statementPath(supabase, statement.file_url, org!, project!.id);
     const extension = statement.file_name.split(".").pop()?.toLowerCase() || "";
     let extracted: Array<Partial<Row>>;
     if (["xls", "xlsx"].includes(extension)) {
       let source: Blob | undefined = original;
       if (!source) {
-        const { data, error } = await supabase.storage.from(bucket).download(location.path);
+        const { data, error } = await supabase.storage.from(bucket).download(path);
         if (error) throw error;
         source = data;
       }
@@ -192,7 +203,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
       extracted = parseMaterialsWorkbook(new Uint8Array(await source.arrayBuffer()), true);
     } else {
       const { data, error } = await supabase.functions.invoke("extract-material-statement", {
-        body: { path: location.path, mime: mimeByExtension[extension] },
+        body: { statementId: statement.id, path, mime: mimeByExtension[extension] },
       });
       if (error) {
         const body = await error.context?.json?.().catch(() => null);
@@ -347,6 +358,7 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
 
   const selectObject = (id: string, nextView: typeof view = "rows") => {
     setCollapsed(false);
+    setShowUnlinked(false);
     setSelectedOnly(false);
     setObjectId(id);
     setSelected(new Set());
@@ -357,7 +369,27 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1800px] flex-col gap-4 pb-6">
-      <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold tracking-tight">Ведомости материалов</h1>
+        <Button variant="outline" disabled={!org} onClick={() => setShowUnlinked(true)}>Файлы без объекта</Button>
+      </div>
+      <Dialog open={showUnlinked} onOpenChange={setShowUnlinked}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Файлы без объекта</DialogTitle></DialogHeader>
+          {unlinked.isLoading && <p role="status">Загружаю файлы…</p>}
+          {unlinked.isError && <WorkspaceLoadError title="Не удалось загрузить файлы" onRetry={() => void unlinked.refetch()} />}
+          {unlinked.isSuccess && !unlinked.data.length && <p className="text-sm">Файлов без объекта нет.</p>}
+          <ul className="divide-y">
+            {unlinked.data?.map(file => <li key={file.id} className="flex items-center gap-2 py-2">
+              <span className="min-w-0 flex-1 break-words text-sm">{file.file_name}</span>
+              <Button variant="outline" aria-label={`Скачать ${file.file_name}`}
+                onClick={() => void saveStatementFile(supabase, file.file_url, org!, null, file.file_name).catch(reportError)}>
+                <Download className="size-4" />Скачать
+              </Button>
+            </li>)}
+          </ul>
+        </DialogContent>
+      </Dialog>
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
         <nav aria-label="Объекты ведомостей" className="min-w-0 rounded-xl border bg-card">
           <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
@@ -433,6 +465,22 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
             <input ref={fileInput} type="file" hidden multiple accept=".xlsx,.xls,.pdf,.jpg,.jpeg,.png,.webp"
               onChange={e => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
           </div>
+          <Dialog open={!!reviewedFile} onOpenChange={open => { if (!open) setReviewFile(null); }}>
+            <DialogContent className="max-h-[85dvh] overflow-y-auto">
+              <DialogHeader><DialogTitle>Проверка ведомости</DialogTitle></DialogHeader>
+              <p className="break-words text-sm">{reviewedFile?.file_name}</p>
+              {materialReview && <>
+                <p className="text-sm text-muted-foreground">Проверено позиций: {materialReview.count}. Проверка охватывает наименования, количество и единицы измерения.</p>
+                {materialReview.issues.length ? <ul className="space-y-2 text-sm">
+                  {materialReview.issues.map(issue => <li key={issue.index} className="rounded-md border p-2">
+                    <p className="break-words font-medium">{issue.name || `Строка ${issue.index + 1}`}</p>
+                    <p>{issue.messages.join(" ")}</p>
+                  </li>)}
+                </ul> : <p className="text-sm">Замечаний по этим полям нет.</p>}
+              </>}
+              <Button variant="outline" onClick={() => setReviewFile(null)}>Закрыть</Button>
+            </DialogContent>
+          </Dialog>
           {view === "files" ? (
             <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!showArchive) upload(e.dataTransfer.files); }} className="divide-y" aria-label="Исходные файлы ведомостей">
               {statements.isError && <WorkspaceLoadError title="Не удалось загрузить файлы" onRetry={() => void statements.refetch()} />}
@@ -445,7 +493,8 @@ function MaterialsWorkspace({ org }: { org: string | null | undefined }) {
                   <div className="min-w-0 flex-1 break-words text-sm">{file.file_name}<p className="text-muted-foreground">{positions.isLoading ? "Загружаем позиции…" : count ? `Распознано позиций: ${count}` : recognitionFailures.has(file.id) ? "Не удалось распознать позиции" : file.is_recognized ? "В файле не найдено позиций" : "Ведомость ещё не распознана"}</p></div>
                   {count > 0 ? <Button variant="ghost" onClick={() => { setFileFilter(file.id); setSearch(""); setGroup((rows.find(row => row.statement_id === file.id)?.item_type || "material") as keyof typeof groups); setView("rows"); }}>Позиции</Button>
                     : !showArchive && <Button variant="outline" disabled={!!busy} onClick={() => void run("Распознаю…", async () => { await recognizeSavedFile(file); await refresh(); })}>{recognitionFailures.has(file.id) ? "Распознать повторно" : "Распознать"}</Button>}
-                  <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void downloadStoredFile(file.file_url, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
+                  {count > 0 && !positions.isFetching && !positions.isError && <Button variant="outline" onClick={() => setReviewFile(file.id)}>Проверить ведомость</Button>}
+                  <Button variant="ghost" aria-label={`Скачать ${file.file_name}`} onClick={() => void saveStatementFile(supabase, file.file_url, org!, project!.id, file.file_name).catch(reportError)}><Download className="size-4" /></Button>
                 </div>;
               })}
             </div>

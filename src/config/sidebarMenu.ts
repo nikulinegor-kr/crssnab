@@ -15,6 +15,7 @@ import {
   Gauge,
   ListChecks,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 
 export type MenuItem = {
@@ -48,6 +49,7 @@ export const menuGroups: MenuGroup[] = [
     label: "Работа",
     icon: FileText,
     items: [
+      { id: "intelligence", title: "AI-помощник", url: "/intelligence", icon: Sparkles },
       { id: "requests", title: "Заявки", url: "/requests", icon: FileText },
       { id: "tasks", title: "Задачи", url: "/tasks", icon: ListChecks },
     ],

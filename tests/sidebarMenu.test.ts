@@ -9,8 +9,9 @@ const removedUrls = ["/dashboard", "/agent-act-report", "/analytics/day-prep", "
 describe("sidebar structure", () => {
   test("uses the approved work order", () => {
     expect(menuGroups.find((group) => group.key === "work")?.items.map((item) => item.title)).toEqual([
-      "Заявки", "Задачи", "Поставки", "Склад",
+      "AI-помощник", "Заявки", "Задачи",
     ]);
+    expect(menuGroups.find((group) => group.key === "logistics")?.items.map((item) => item.title)).toEqual(["Поставки", "Склад"]);
   });
 
   test("contains none of the removed screens", () => {

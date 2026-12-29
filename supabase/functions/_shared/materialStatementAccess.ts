@@ -6,9 +6,9 @@ export class MaterialAccessError extends Error {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (value: unknown): value is string => typeof value === "string" && uuid.test(value);
 
-export function materialStoragePath(fileUrl: unknown, baseUrl: string, org: string, object: string): string {
+export function materialStoragePath(fileUrl: unknown, baseUrl: string, org: string, object: string | null): string {
   const invalid = () => { throw new MaterialAccessError(422, "Некорректный путь исходного файла."); };
-  if (typeof fileUrl !== "string" || !isUuid(org) || !isUuid(object)) return invalid();
+  if (typeof fileUrl !== "string" || !isUuid(org) || (object !== null && !isUuid(object))) return invalid();
   // Reject traversal before URL parsing can normalize it away.
   if (/(?:^|\/)(?:\.|%2e)(?:\.|%2e)?(?:\/|\?|#|$)/i.test(fileUrl) || /%2f|%5c|\\/i.test(fileUrl)) return invalid();
   let url: URL;
@@ -19,7 +19,8 @@ export function materialStoragePath(fileUrl: unknown, baseUrl: string, org: stri
   let parts: string[];
   try { parts = match[1].split("/").map(decodeURIComponent); } catch { return invalid(); }
   if (parts.length < 4 || parts.some(p => !p || p === "." || p === ".." || /[\/\\\u0000-\u001f]/.test(p)) ||
-      parts[0].toLowerCase() !== org.toLowerCase() || parts[2].toLowerCase() !== object.toLowerCase()) return invalid();
+      parts[0].toLowerCase() !== org.toLowerCase() || (object === null ? !/^\d{4}$/.test(parts[1]) || !isUuid(parts[2])
+        : parts[2].toLowerCase() !== object.toLowerCase())) return invalid();
   return parts.join("/");
 }
 

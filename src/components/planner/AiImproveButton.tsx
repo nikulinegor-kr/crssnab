@@ -1,3 +1,4 @@
+import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sparkles, Loader2 } from "lucide-react";
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function AiImproveButton({ value, onResult, title = "Улучшить с помощью AI" }: Props) {
+  const { currentOrgId } = useCurrentOrganization();
   const [loading, setLoading] = useState(false);
 
   const handleClick = async () => {
@@ -22,7 +24,7 @@ export function AiImproveButton({ value, onResult, title = "Улучшить с 
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("improve-description", {
-        body: { description: text },
+        body: { description: text, field: "planner", organizationId: currentOrgId },
       });
       if (error) throw error;
       if (data?.improved) {

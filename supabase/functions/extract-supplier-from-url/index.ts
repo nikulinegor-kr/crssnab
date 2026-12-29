@@ -1,6 +1,11 @@
+import { parsePublicHttpUrl } from "../_shared/publicUrl.ts";
+import { legacyAiGateway } from "../_shared/legacyAiGateway.ts";
+import { supplierUrl, supplierHosts } from "../_shared/supplierUrl.ts";
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { generalAiOrganization } from "../_shared/generalAiAccess.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-import { fetchPublicPage, parsePublicHttpUrl } from "../_shared/publicUrl.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -25,164 +30,26 @@ function stripHtml(html: string): string {
   return s.slice(0, 18000);
 }
 
-function normalizeUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  const withProtocol = /^[a-z][a-z\d+\-.]*:\/\//i.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
-
-  const parsed = parsePublicHttpUrl(withProtocol);
-  return parsed ? parsed.toString() : null;
-}
-
-function buildCandidateUrls(raw: string): string[] {
-  const normalized = normalizeUrl(raw);
-  if (!normalized) return [];
-
-  const base = new URL(normalized);
-  const protocols = base.protocol === "https:" ? ["https:", "http:"] : [base.protocol];
-  const hostVariants = base.hostname.startsWith("www.")
-    ? [base.hostname, base.hostname.replace(/^www\./, "")]
-    : [base.hostname, `www.${base.hostname}`];
-  const suffix = `${base.pathname}${base.search}`;
-
-  return Array.from(new Set(
-    protocols.flatMap((protocol) => hostVariants.map((host) => `${protocol}//${host}${suffix}`)),
-  ));
-}
-
-function extractRelevantLinks(html: string, baseUrl: string): string[] {
-  const matches = html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi);
-  const links = new Set<string>();
-  const keywords = /(контакт|реквизит|о\s*компан|about|contact|company)/i;
-
-  for (const match of matches) {
-    const href = match[1]?.trim();
-    const label = match[2]?.replace(/<[^>]+>/g, " ").trim() || "";
-    if (!href || href.startsWith("mailto:") || href.startsWith("tel:") || href.startsWith("javascript:")) continue;
-    if (!keywords.test(`${href} ${label}`)) continue;
-
-    try {
-      links.add(new URL(href, baseUrl).toString());
-      if (links.size >= 3) break;
-    } catch {
-      continue;
-    }
-  }
-
-  return Array.from(links);
-}
-
-async function fetchPageHtml(url: string): Promise<{ html: string; finalUrl: string } | null> {
-  // Только публичные сайты; каждое перенаправление проверяется заново.
-  const response = await fetchPublicPage(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; CRSSnabBot/1.0; +https://crssnab.ru)",
-      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
-      "Cache-Control": "no-cache",
-    },
-    timeoutMs: 5000,
+async function fetchSiteText(raw: string) {
+  const normalizedUrl = supplierUrl(raw, supplierHosts());
+  if (!normalizedUrl || !parsePublicHttpUrl(normalizedUrl)) throw new MaterialAccessError(422, "Домен сайта не разрешён в настройках сервера.");
+  const response = await fetch(`https://r.jina.ai/${normalizedUrl}`, {
+    headers: { Accept: "text/plain, text/markdown;q=0.9" },
+    redirect: "error", signal: AbortSignal.timeout(12000),
   });
-
-  if (!response || !response.ok) return null;
-  const html = (await response.text()).slice(0, 2_000_000);
-  return html ? { html, finalUrl: response.url || url } : null;
-}
-
-async function fetchViaJina(rawUrl: string): Promise<string> {
-  const normalized = normalizeUrl(rawUrl);
-  if (!normalized) return "";
-
-  try {
-    const response = await fetch(`https://r.jina.ai/http://${new URL(normalized).host}${new URL(normalized).pathname}${new URL(normalized).search}`, {
-      headers: {
-        "Accept": "text/plain, text/markdown;q=0.9, */*;q=0.8",
-        "User-Agent": "Mozilla/5.0 (compatible; CRSSnabBot/1.0; +https://crssnab.ru)",
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) return "";
-    const text = await response.text();
-    return text.slice(0, 18000).trim();
-  } catch (e) {
-    console.warn("jina fallback failed", normalized, e);
-    return "";
-  }
-}
-
-async function fetchSiteText(rawUrl: string): Promise<{ pageText: string; normalizedUrl: string | null; fetched: boolean }> {
-  const candidates = buildCandidateUrls(rawUrl);
-  if (!candidates.length) {
-    return { pageText: "", normalizedUrl: null, fetched: false };
-  }
-
-  for (const candidate of candidates.slice(0, 2)) {
-    try {
-      const homePage = await fetchPageHtml(candidate);
-      if (!homePage) continue;
-
-      const chunks = [stripHtml(homePage.html)];
-      const contactLinks = extractRelevantLinks(homePage.html, homePage.finalUrl);
-
-      for (const link of contactLinks.slice(0, 2)) {
-        try {
-          const contactPage = await fetchPageHtml(link);
-          if (contactPage?.html) {
-            chunks.push(stripHtml(contactPage.html));
-          }
-        } catch (e) {
-          console.warn("contact page fetch failed", link, e);
-        }
-      }
-
-      return {
-        pageText: chunks.filter(Boolean).join("\n\n").slice(0, 18000),
-        normalizedUrl: homePage.finalUrl || candidate,
-        fetched: true,
-      };
-    } catch (e) {
-      console.warn("fetch failed", candidate, e);
-    }
-  }
-
-  const fallbackText = await fetchViaJina(candidates[0]);
-  if (fallbackText) {
-    return {
-      pageText: fallbackText,
-      normalizedUrl: candidates[0],
-      fetched: true,
-    };
-  }
-
-  return { pageText: "", normalizedUrl: candidates[0] ?? null, fetched: false };
+  if (!response.ok) throw new MaterialAccessError(502, "Не удалось прочитать сайт поставщика.");
+  const pageText = (await response.text()).slice(0, 18000);
+  return { pageText, normalizedUrl, fetched: true };
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } }
-    );
-    const { data: claims } = await supabase.auth.getClaims(authHeader.replace("Bearer ", ""));
-    if (!claims?.claims) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { url } = await req.json();
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId } = await materialUserClient(req);
+    const { url, organizationId: requestedOrg } = await req.json();
+    const organizationId = await generalAiOrganization(db, userId, requestedOrg, "project.material_statements");
     if (!url || typeof url !== "string") {
       return new Response(JSON.stringify({ error: "url is required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -200,7 +67,7 @@ Deno.serve(async (req) => {
       ? `Извлеки данные о компании-поставщике из текста сайта. URL: ${normalizedUrl}\n\nТЕКСТ САЙТА:\n${pageText}`
       : `Не удалось получить страницу. URL: ${normalizedUrl}. Верни пустые поля, кроме website_url.`;
 
-    const aiResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const aiInit: RequestInit = {
       method: "POST",
       headers: {
         Authorization: `Bearer ${LOVABLE_API_KEY}`,
@@ -238,11 +105,12 @@ Deno.serve(async (req) => {
         }],
         tool_choice: { type: "function", function: { name: "supplier_info" } },
       }),
-    });
+    };
+    const aiResp = await legacyAiGateway({ organizationId, userId, domain: "procurement" }, aiInit, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", aiInit));
 
     if (!aiResp.ok) {
       const t = await aiResp.text();
-      console.error("AI error", aiResp.status, t);
+      console.error("AI error", aiResp.status);
       if (aiResp.status === 429) {
         return new Response(JSON.stringify({ error: "Превышен лимит запросов, попробуйте позже" }), {
           status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },

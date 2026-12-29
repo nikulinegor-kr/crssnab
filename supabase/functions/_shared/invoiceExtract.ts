@@ -18,20 +18,38 @@ export function attachedInvoice(request:Record<string,any>, filePath:string) {
  const slash=filePath.indexOf("/");const bucket=filePath.slice(0,slash);const path=filePath.slice(slash+1);
  return urls.some(url=>{const match=url.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);if(!match)return false;try{return match[1]===bucket&&decodeURIComponent(match[2])===path;}catch{return false;}})?{bucket,path}:null;
 }
-export async function extractAttachedInvoice(db:any,request:any,userId:string,filePath:string,force:boolean,apiKey:string,call:(key:string,body:Record<string,unknown>)=>Promise<any>) {
- const source=attachedInvoice(request,filePath);if(!source)throw new Error("Файл не прикреплён к этой заявке");
- if(!force){const {data,error}=await db.from("request_invoice_extracts").select("extracted").eq("request_id",request.id).eq("file_path",filePath).maybeSingle();if(error)throw error;if(data)return {extracted:invoiceExtractSchema.parse(data.extracted),cached:true,usage:null};}
- const {data:blob,error}=await db.storage.from(source.bucket).download(source.path);if(error||!blob)throw new Error("Не удалось скачать прикреплённый счёт");
+export const INVOICE_EXTRACTION_VERSION = "1.1.0";
+export async function invoiceSourceHash(bytes: ArrayBuffer) {
+ const digest = await crypto.subtle.digest("SHA-256", bytes);
+ return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+export async function extractAttachedInvoice(db:any,request:any,userId:string,filePath:string,force:boolean,apiKey:string,
+ call:(key:string,body:Record<string,unknown>)=>Promise<any>,
+ save:(row:Record<string,unknown>)=>Promise<void>) {
+ const source=attachedInvoice(request,filePath);
+ if(!source)throw new Error("Файл не прикреплён к этой заявке");
+ const {data:blob,error}=await db.storage.from(source.bucket).download(source.path);
+ if(error||!blob)throw new Error("Не удалось скачать прикреплённый счёт");
  if(blob.size>15*1024*1024)throw new Error("Счёт слишком большой (максимум 15 МБ)");
- const ext=source.path.split('.').at(-1)?.toLowerCase();const type=ext==="pdf"?"application/pdf":ext==="png"?"image/png":["jpg","jpeg"].includes(ext??"")?"image/jpeg":ext==="webp"?"image/webp":null;
+ const ext=source.path.split('.').at(-1)?.toLowerCase();
+ const type=ext==="pdf"?"application/pdf":ext==="png"?"image/png":["jpg","jpeg"].includes(ext??"")?"image/jpeg":ext==="webp"?"image/webp":null;
  if(!type)throw new Error("Выберите счёт в PDF, PNG, JPEG или WebP");
- const bytes=new Uint8Array(await blob.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ const buffer=await blob.arrayBuffer();
+ const sourceHash=await invoiceSourceHash(buffer);
+ if(!force){
+  const {data,error:cacheError}=await db.from("request_invoice_extracts")
+   .select("extracted,source_hash,extraction_version").eq("request_id",request.id).eq("file_path",filePath).maybeSingle();
+  if(cacheError)throw cacheError;
+  if(data?.source_hash===sourceHash && data.extraction_version===INVOICE_EXTRACTION_VERSION)
+   return {extracted:invoiceExtractSchema.parse(data.extracted),cached:true,usage:null};
+ }
+ const bytes=new Uint8Array(buffer);let binary="";
+ for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
  const response=await call(apiKey,{system:INVOICE_PROMPT,max_tokens:8000,messages:[{role:"user",content:[{type:type==="application/pdf"?"document":"image",source:{type:"base64",media_type:type,data:btoa(binary)}},{type:"text",text:"Извлеки данные счета по заданной JSON-схеме."}]}]});
+ if(response.stop_reason==="max_tokens")throw new Error("Ответ AI обрезан. Разделите счёт на части.");
  const extracted=parseInvoiceJson(response.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join(""));
- const {error:saveError}=await db.from("request_invoice_extracts").upsert({request_id:request.id,file_path:filePath,extracted,created_by:userId,created_at:new Date().toISOString()},{onConflict:"request_id,file_path"});if(saveError)throw new Error("Не удалось сохранить распознавание");
- let supplier=null;
- if(extracted.supplier_inn){const {data,error}=await db.from("suppliers").select("id,name").eq("organization_id",request.organization_id).eq("inn",extracted.supplier_inn).limit(2);if(error)throw error;if(data?.length===1)supplier=data[0];}
- if(!supplier&&extracted.supplier_name){const name=extracted.supplier_name.replace(/[%_]/g,"");const {data,error}=await db.from("suppliers").select("id,name").eq("organization_id",request.organization_id).ilike("name",name).limit(2);if(error)throw error;if(data?.length===1)supplier=data[0];}
- if(supplier){const fields:Record<string,string>={};for(const key of ["director_position","director_name","director_name_dative"] as const){if(extracted[key])fields[key]=extracted[key];}if(Object.keys(fields).length){const {error}=await db.from("suppliers").update(fields).eq("id",supplier.id).eq("organization_id",request.organization_id);if(error)throw new Error("Счёт распознан, но директор поставщика не сохранён");}}
+ // Extracted director details are evidence only. Supplier records are never modified here.
+ await save({request_id:request.id,file_path:filePath,extracted,created_by:userId,created_at:new Date().toISOString(),
+   source_hash:sourceHash,extraction_version:INVOICE_EXTRACTION_VERSION,extraction_provider:"anthropic"});
  return {extracted,cached:false,usage:response.usage};
 }

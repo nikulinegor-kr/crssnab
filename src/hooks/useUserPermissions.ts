@@ -5,6 +5,9 @@ import { useUserRole } from "./useUserRole";
 
 // All permission keys matching sidebar structure
 export const ALL_PERMISSION_KEYS = [
+  "ai",
+  "ai.use",
+  "ai.confirm",
   "crm",
   "crm.requests",
   "crm.objects",
@@ -29,6 +32,10 @@ export type PermissionKey = typeof ALL_PERMISSION_KEYS[number];
 
 // Tree structure for UI
 export const PERMISSION_TREE = [
+  { key: "ai" as PermissionKey, label: "Искусственный интеллект", children: [
+    { key: "ai.use" as PermissionKey, label: "AI-помощник" },
+    { key: "ai.confirm" as PermissionKey, label: "Подтверждение предложений AI" },
+  ] },
   {
     key: "crm" as PermissionKey,
     label: "CRM",
@@ -69,6 +76,8 @@ export const PERMISSION_TREE = [
 
 // Map routes to permission keys
 export const ROUTE_PERMISSION_MAP: Record<string, PermissionKey> = {
+  "/intelligence": "ai.use",
+  "/tasks": "planner.access",
   "/requests": "crm.requests",
   "/objects": "crm.objects",
   "/material-statements": "project.material_statements",
