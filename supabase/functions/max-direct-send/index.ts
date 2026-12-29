@@ -225,6 +225,18 @@ Deno.serve(async (req) => {
         });
       }
 
+      // Отправляются только файлы из хранилища документов заявок этого проекта;
+      // по любому другому адресу сервер не ходит.
+      try {
+        const projectHost = new URL(Deno.env.get("SUPABASE_URL")!).host;
+        const candidate = new URL(document_url);
+        if (candidate.host !== projectHost || !candidate.pathname.includes("/request-documents/")) throw new Error("foreign");
+      } catch {
+        return new Response(JSON.stringify({ ok: false, error: "Invoice is not attached to an accessible request" }), {
+          status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
       const { data: ownedRequest, error: requestAccessError } = await supabase
         .from("requests")
         .select("id, description, organization_id, document_url, document_urls")
@@ -258,6 +270,7 @@ Deno.serve(async (req) => {
           if (signError) throw signError;
           if (signed?.signedUrl) finalUrl = signed.signedUrl;
         }
+        if (finalUrl === document_url) throw new Error("signed link was not created");
       } catch (signingError: any) {
         return new Response(JSON.stringify({ ok: false, error: `Could not prepare invoice: ${signingError?.message || signingError}` }), {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
