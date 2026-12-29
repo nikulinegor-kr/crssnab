@@ -5,7 +5,7 @@ import { SubscriptionBanner } from "./SubscriptionBanner";
 import { NotificationBell } from "./NotificationBell";
 import { GlobalSearch } from "./GlobalSearch";
 import { PermissionRoute } from "./PermissionRoute";
-// FloatingAiChat is intentionally not rendered by default — accessible via specific pages/dialogs when needed.
+
 import { MobileBottomNav } from "./MobileBottomNav";
 import { QuickRequestFab } from "./quick-request/QuickRequestFab";
 import { TaskAssignmentNotice } from "./tasks/TaskAssignmentNotice";
@@ -77,6 +77,7 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
               <GlobalSearch />
             </div>
             <div className="flex shrink-0 items-center gap-1">
+
               <NotificationBell />
             </div>
           </header>
@@ -103,7 +104,6 @@ export function AppLayout({ children, fullBleed, hideSubscriptionBanner }: AppLa
           </main>
 
         </div>
-        {/* AI chat panel removed from default layout per user preference. */}
         {!isMobile && pathname !== "/requests" && pathname !== "/executive" && pathname !== "/tasks" && !pathname.startsWith("/me") && <QuickRequestFab className="hidden md:flex" />}
         <MobileBottomNav />
         <TaskAssignmentNotice />

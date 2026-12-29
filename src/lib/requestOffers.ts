@@ -1,9 +1,10 @@
+import { extractOfferPricing, type RequestOfferPricing } from "./requestOfferPricing";
 import { supabase } from "@/integrations/supabase/client";
 import { requestAttachmentPath, isRequestImage } from "./requestAttachment";
 
 export const isOfferStatus = (status?: string | null) => status?.trim().toUpperCase() === "КП";
 
-export interface RequestOffer {
+export interface RequestOffer extends RequestOfferPricing {
   id: string;
   supplier: string;
   total: number | null;
@@ -47,7 +48,7 @@ export async function recognizeRequestOffer(file: File) {
       reader.readAsDataURL(file);
     });
   }
-  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body });
+  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body: { ...body, organizationId: localStorage.getItem("currentOrganizationId") } });
   if (error || data?.error) throw new Error("Не удалось распознать КП. Заполните поля вручную.");
   const items = Array.isArray(data?.items) ? data.items : [];
   const basket = items.length > 0 && items.every(item => item.article && Number(item.quantity) > 0)
@@ -59,5 +60,6 @@ export async function recognizeRequestOffer(file: File) {
     destination: typeof data?.destination === "string" ? data.destination : "",
     terms: typeof data?.terms === "string" ? data.terms : "",
     basket,
+    ...extractOfferPricing(data),
   };
 }

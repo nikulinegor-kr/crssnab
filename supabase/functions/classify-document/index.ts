@@ -2,6 +2,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   authorizeStatement, bearerToken, errorResponse, findScopedFolder, loadScopedSections, loadStatementPdf, PREPARE_FLAGS,
 } from "../_shared/legacyStatementAccess.ts";
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
+import { materialErrorResponse, MaterialAccessError } from "../_shared/materialStatementAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -104,6 +106,7 @@ Deno.serve(async (req) => {
     });
     const rawBody = await req.json().catch(() => null);
     const access = await authorizeStatement(supabase, token, rawBody, ["pdf", "xlsx"]);
+    const userId = access.userId;
     const statementId = access.statement.id;
     const organizationId = access.statement.organization_id;
     const fileName = typeof rawBody?.fileName === "string" ? rawBody.fileName.slice(0, 500) : "";
@@ -197,10 +200,14 @@ Deno.serve(async (req) => {
 Если не можешь определить раздел, поставь section_name: null.
 Не добавляй текст кроме JSON.`;
 
-            const aiResponse = await fetch(
+            const aiResponse = await documentAiResponse({
+              organizationId, userId, domain: "materials", prompt,
+              dataUrl: `data:application/pdf;base64,${pdfBase64}`, maxOutput: 500,
+            }, () => fetch(
               "https://ai.gateway.lovable.dev/v1/chat/completions",
               {
                 method: "POST",
+                signal: AbortSignal.timeout(30000),
                 headers: {
                   "Content-Type": "application/json",
                   Authorization: `Bearer ${lovableApiKey}`,
@@ -223,7 +230,7 @@ Deno.serve(async (req) => {
                   max_tokens: 500,
                 }),
               }
-            );
+            ));
 
             if (aiResponse.ok) {
               const aiData = await aiResponse.json();
@@ -247,15 +254,15 @@ Deno.serve(async (req) => {
                   method = "ai";
                 }
               } catch (parseErr) {
-                console.error("[classify-document] Failed to parse AI response:", content, parseErr);
+                console.error("[classify-document] Failed to parse AI response");
               }
             } else {
-              const errText = await aiResponse.text();
-              console.error(`[classify-document] AI request failed: ${aiResponse.status} ${errText}`);
+              console.error(`[classify-document] AI request failed: ${aiResponse.status}`);
             }
           }
         } catch (aiErr) {
-          console.error("[classify-document] AI classification error:", aiErr);
+          if (aiErr instanceof MaterialAccessError) throw aiErr;
+          console.error("[classify-document] AI classification error");
         }
       } else {
         console.warn("[classify-document] No LOVABLE_API_KEY, skipping AI");
@@ -293,6 +300,7 @@ Deno.serve(async (req) => {
     );
   } catch (error) {
     console.error("[classify-document] Fatal error:", error);
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     return errorResponse(error, corsHeaders);
   }
 });

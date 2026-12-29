@@ -1,18 +1,22 @@
+import { readIntelligenceResponse } from "@/lib/intelligenceResponse";
 import { useState, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 
+export type IntelligenceDraft = { description: string; quantity: number; unit: string; priority?: string; object_id?: string; comments?: string; duplicates?: Array<{ id: string; description: string; status: string }> };
 export type AiMessage = { role: "user" | "assistant"; content: string };
 
 export interface PageContext {
   pageName: string;
   url: string;
   summary?: string;
+  requestIds?: string[];
 }
 
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/claude-chat`;
+const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/crss-intelligence`;
 
 export function useAiChat() {
+  const [drafts, setDrafts] = useState<IntelligenceDraft[]>([]);
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -30,6 +34,7 @@ export function useAiChat() {
       console.error("Failed to load messages:", error);
       return;
     }
+    setDrafts([]);
     setMessages((data || []) as AiMessage[]);
     setConversationId(convId);
   }, []);
@@ -56,27 +61,32 @@ export function useAiChat() {
   }, [conversationId]);
 
   const sendMessage = useCallback(async (text: string, orgId: string, pageContext?: PageContext) => {
-    if (!text.trim() || isLoading) return;
+    if (!text.trim() || isLoading || abortRef.current) return false;
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     const userMsg: AiMessage = { role: "user", content: text.trim() };
-    const allMessages = [...messages, userMsg];
+    const last = messages.at(-1);
+    const retry = last?.role === "user" && last.content === userMsg.content;
+    const allMessages = retry ? messages : [...messages, userMsg];
+    let saved = retry;
+    setDrafts([]);
     setMessages(allMessages);
     setIsLoading(true);
 
-    let assistantContent = "";
+
     let convId: string;
 
     try {
       convId = await ensureConversation(orgId, messages.length === 0 ? text.trim() : undefined);
 
-      // Save user message
-      await supabase.from("ai_messages").insert({
-        conversation_id: convId,
-        role: "user",
-        content: text.trim(),
-      });
-
-      abortRef.current = new AbortController();
+      if (!retry) {
+        const { error } = await supabase.from("ai_messages").insert({
+          conversation_id: convId, role: "user", content: userMsg.content,
+        });
+        if (error) throw new Error("Не удалось сохранить вопрос.");
+        saved = true;
+      }
 
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error("Войдите в CRSS");
@@ -86,8 +96,8 @@ export function useAiChat() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ messages: allMessages, pageContext }),
-        signal: abortRef.current.signal,
+        body: JSON.stringify({ organizationId: orgId, messages: allMessages.slice(-20), page: pageContext?.url, requestIds: pageContext?.requestIds, conversationId: convId }),
+        signal: controller.signal,
       });
 
       if (!resp.ok) {
@@ -95,66 +105,20 @@ export function useAiChat() {
         throw new Error(err.error || `HTTP ${resp.status}`);
       }
 
-      if (!resp.body) throw new Error("No stream body");
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        let newlineIdx: number;
-        while ((newlineIdx = buffer.indexOf("\n")) !== -1) {
-          let line = buffer.slice(0, newlineIdx);
-          buffer = buffer.slice(newlineIdx + 1);
-          if (line.endsWith("\r")) line = line.slice(0, -1);
-          if (!line.startsWith("data: ")) continue;
-
-          const jsonStr = line.slice(6).trim();
-          if (jsonStr === "[DONE]") break;
-
-          try {
-            const parsed = JSON.parse(jsonStr);
-            const delta = parsed.choices?.[0]?.delta?.content;
-            if (delta) {
-              assistantContent += delta;
-              setMessages((prev) => {
-                const last = prev[prev.length - 1];
-                if (last?.role === "assistant") {
-                  return prev.map((m, i) =>
-                    i === prev.length - 1 ? { ...m, content: assistantContent } : m
-                  );
-                }
-                return [...prev, { role: "assistant", content: assistantContent }];
-              });
-            }
-          } catch {
-            // partial JSON
-          }
-        }
-      }
-
-      // Save assistant message
-      if (assistantContent) {
-        await supabase.from("ai_messages").insert({
-          conversation_id: convId,
-          role: "assistant",
-          content: assistantContent,
-        });
-      }
+      if (!resp.body) throw new Error("Не удалось получить ответ AI.");
+      const result = await readIntelligenceResponse(resp.body);
+      setMessages([...allMessages, { role: "assistant", content: result.content }]);
+      setDrafts(result.drafts as IntelligenceDraft[]);
+      return true;
     } catch (e: any) {
-      if (e.name === "AbortError") return;
+      if (!saved) setMessages(messages);
+      if (e.name === "AbortError") return false;
       toast({
         title: "Ошибка",
         description: e.message || "Не удалось получить ответ от AI",
         variant: "destructive",
       });
-      if (!assistantContent) {
-        setMessages((prev) => prev.slice(0, -1));
-      }
+      return false;
     } finally {
       setIsLoading(false);
       abortRef.current = null;
@@ -163,6 +127,7 @@ export function useAiChat() {
 
   const startNewConversation = useCallback(() => {
     setMessages([]);
+    setDrafts([]);
     setConversationId(null);
   }, []);
 
@@ -173,6 +138,7 @@ export function useAiChat() {
 
   return {
     messages,
+    drafts,
     isLoading,
     conversationId,
     sendMessage,

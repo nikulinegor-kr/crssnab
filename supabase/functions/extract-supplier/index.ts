@@ -1,5 +1,9 @@
+import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { generalAiOrganization } from "../_shared/generalAiAccess.ts";
+import { invoiceInput } from "../_shared/invoiceInput.ts";
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
+import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,31 +20,12 @@ Deno.serve(async (req) => {
 
   try {
     // Auth check
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } }
-    );
-
-    const token = authHeader.replace("Bearer ", "");
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
-    if (claimsError || !claimsData?.claims) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { file, fileName, fileType } = await req.json();
-
+    if (req.method !== "POST") throw new MaterialAccessError(405, "Метод не поддерживается.");
+    const { db, userId } = await materialUserClient(req);
+    const body = await req.json().catch(() => null);
+    const organizationId = await generalAiOrganization(db, userId, body?.organizationId, "erp.suppliers");
+    const { file, fileName, fileType } = body;
+    invoiceInput({ file });
     if (!file) {
       return new Response(JSON.stringify({ error: "No file provided" }), {
         status: 400,
@@ -91,7 +76,11 @@ Rules:
       },
     ];
 
-    const response = await fetch(
+    const response = await documentAiResponse({
+      organizationId, userId, domain: "procurement", prompt: String(messages[0].content) + "\n" +
+      (Array.isArray(messages[1].content) ? messages[1].content[0].text : ""),
+      dataUrl: file, maxOutput: 4000,
+    }, () => fetch(
       "https://ai.gateway.lovable.dev/v1/chat/completions",
       {
         method: "POST",
@@ -105,14 +94,15 @@ Rules:
           temperature: 0.1,
         }),
       }
-    );
+    ));
 
     if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`AI API error: ${response.status} ${errText}`);
+      throw new Error(`AI API error: ${response.status}`);
     }
 
     const result = await response.json();
+    if (result.choices?.[0]?.finish_reason === "length")
+      throw new MaterialAccessError(422, "Ответ AI обрезан. Разделите документ на части.");
     const content = result.choices?.[0]?.message?.content || "";
 
     let parsed;
@@ -127,6 +117,7 @@ Rules:
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error: any) {
+    if (error instanceof MaterialAccessError) return materialErrorResponse(error, corsHeaders);
     console.error("Error in extract-supplier:", error);
     return new Response(JSON.stringify({ error: error.message }), {
       status: 500,

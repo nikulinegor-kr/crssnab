@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HighlightText } from "@/components/HighlightText";
 import { matchesMaterialSearch } from "@/lib/materialSearch";
-import { resolveSignedUrl } from "@/lib/storageUrl";
+import { readStatementFile } from "@/lib/materialFile";
 import { findBestParametricMatch } from "@/lib/materialParametricMatch";
 import { parseMaterialsExcelFile, parseMaterialsWorkbook } from "@/lib/parseMaterialsExcel";
 
@@ -349,7 +349,7 @@ export function IncomingUploads({
         // PDF — call recognize-materials edge function
         try {
           const { data: recData, error: recError } = await supabase.functions.invoke("recognize-materials", {
-            body: { fileUrl: await resolveSignedUrl(fileUrl, 60 * 30), statementId, organizationId: orgId },
+            body: { objectId, statementId, organizationId: orgId },
           });
           if (recError) throw recError;
           // Convert recognized materials to ExtractedRow format
@@ -393,7 +393,6 @@ export function IncomingUploads({
             organizationId: orgId,
             objectId,
             fileName: file.name,
-            fileUrl,
             fileType,
           },
         });
@@ -523,14 +522,13 @@ export function IncomingUploads({
 
       if (file.fileType === "xlsx") {
         // Re-fetch file and parse
-        const response = await fetch(await resolveSignedUrl(file.fileUrl, 60 * 30));
-        if (!response.ok) throw new Error(`Не удалось скачать файл (HTTP ${response.status})`);
+        const response = await readStatementFile(supabase, file.fileUrl, orgId, objectId);
         const arrayBuffer = await response.arrayBuffer();
         extractedRows = parseMaterialsWorkbook(new Uint8Array(arrayBuffer));
         console.log(`[IncomingUploads] Excel re-parsed: ${extractedRows.length} rows from "${file.fileName}"`);
       } else {
         const { data: recData, error: recError } = await supabase.functions.invoke("recognize-materials", {
-          body: { fileUrl: await resolveSignedUrl(file.fileUrl, 60 * 30), statementId: file.id, organizationId: orgId },
+          body: { objectId, statementId: file.id, organizationId: orgId },
         });
         if (recError) throw recError;
         const materials = recData?.materials || [];

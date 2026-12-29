@@ -9,6 +9,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Loader2, Check } from "lucide-react";
+import { RequestAiFill } from "./RequestAiFill";
 import { RequestTextPolish } from "./RequestTextPolish";
 
 interface ContextSectionProps {
@@ -18,10 +19,12 @@ interface ContextSectionProps {
   justificationRequired?: boolean;
   autoFocus?: boolean;
   disabled?: boolean;
+  organizationId?: string | null;
+  objectNames?: Record<string, string>;
 }
 
 export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProps>(
-  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false }, descriptionRef) => {
+  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false, organizationId, objectNames }, descriptionRef) => {
     const [showCommentField, setShowCommentField] = useState(false);
 
     // Show comment field if there's existing content
@@ -80,6 +83,7 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
                     {...field}
                   />
                 </FormControl>
+                <RequestAiFill form={form} organizationId={organizationId} objectNames={objectNames} disabled={disabled} />
                 <RequestTextPolish field="description" value={field.value ?? ""} disabled={disabled} onChange={field.onChange} />
                 <FormMessage />
               </FormItem>

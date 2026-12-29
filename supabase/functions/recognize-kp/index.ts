@@ -1,3 +1,4 @@
+import { documentAiResponse } from "../_shared/documentAiResponse.ts";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { MaterialAccessError, materialErrorResponse, downloadMaterialPdf } from "../_shared/materialStatementAccess.ts";
 import { requireAiOrganization, kpStoragePath } from "../_shared/aiOrganizationAccess.ts";
@@ -67,6 +68,7 @@ Deno.serve(async (req) => {
 Не добавляй никакого текста кроме JSON. Не оборачивай в markdown.`;
 
     let messages: any[];
+    let dataUrl: string | undefined;
 
     if (textContent) {
       // Excel was parsed client-side, send as text
@@ -85,6 +87,7 @@ Deno.serve(async (req) => {
       const fileBase64 = btoa(binary);
 
       const mimeType = "application/pdf";
+      dataUrl = `data:${mimeType};base64,${fileBase64}`;
 
       messages = [
         {
@@ -100,7 +103,10 @@ Deno.serve(async (req) => {
       ];
     }
 
-    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    const aiResponse = await documentAiResponse({
+      organizationId, userId, domain: "procurement",
+      prompt: prompt + (textContent ? "\n" + textContent : ""), dataUrl, maxOutput: 16000,
+    }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -112,18 +118,19 @@ Deno.serve(async (req) => {
         temperature: 0.1,
         max_tokens: 32000,
       }),
-    });
+    }));
 
     if (!aiResponse.ok) {
-      const errText = await aiResponse.text();
-      console.error("AI API error:", errText);
+      console.error("AI API error:", aiResponse.status);
       return new Response(
-        JSON.stringify({ error: "AI recognition failed", details: errText }),
+        JSON.stringify({ error: "AI recognition failed", status: aiResponse.status }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
     const aiData = await aiResponse.json();
+    if (aiData.choices?.[0]?.finish_reason === "length")
+      throw new MaterialAccessError(422, "Ответ AI обрезан. Разделите документ на части.");
     let content = aiData.choices?.[0]?.message?.content || "{}";
     content = content.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
 
@@ -138,9 +145,9 @@ Deno.serve(async (req) => {
     try {
       parsed = JSON.parse(content);
     } catch {
-      console.error("Failed to parse KP response:", content.substring(0, 500));
+      console.error("Failed to parse KP response");
       return new Response(
-        JSON.stringify({ error: "Failed to parse AI response", raw: content.substring(0, 1000) }),
+        JSON.stringify({ error: "Failed to parse AI response" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }

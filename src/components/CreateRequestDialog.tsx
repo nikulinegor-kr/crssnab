@@ -153,6 +153,8 @@ const requestSchema = z.object({
 type RequestFormData = z.infer<typeof requestSchema>;
 
 interface InitialRequestData {
+  quantity?: number;
+  unit?: string;
   description?: string;
   applicant_justification?: string | null;
   status?: string;
@@ -389,8 +391,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       comments: initialData?.comments || "",
       product_id: "",
       warehouse_id: "",
-      quantity: 1,
-      unit: "шт",
+      quantity: initialData?.quantity ?? 1,
+      unit: initialData?.unit || "шт",
       operation_type: "",
       planned_delivery_date: "",
       reserve_on_warehouse: false,
@@ -730,7 +732,9 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         
         
         <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
-        <ContextSection 
+        <ContextSection
+              organizationId={currentOrgId}
+              objectNames={Object.fromEntries((objectsData || []).map(o => [o.id, o.name]))}
           ref={descriptionRef}
           form={form} 
           draftSaveState={draftSaveState}
