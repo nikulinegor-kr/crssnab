@@ -359,6 +359,77 @@ export type Database = {
           },
         ]
       }
+      ai_action_proposals: {
+        Row: {
+          canonical_hash: string | null
+          confirmed_at: string | null
+          confirmed_by: string | null
+          confirmed_payload: Json | null
+          created_at: string
+          expires_at: string
+          id: string
+          organization_id: string
+          payload: NonNullable<Json>
+          request_id: string
+          request_updated_at: string | null
+          task_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          canonical_hash?: never
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          confirmed_payload?: Json | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          organization_id: string
+          payload: NonNullable<Json>
+          request_id: string
+          request_updated_at?: string | null
+          task_id?: string | null
+          user_id: string
+        }
+        Update: {
+          canonical_hash?: never
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          confirmed_payload?: Json | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          organization_id?: string
+          payload?: NonNullable<Json>
+          request_id?: string
+          request_updated_at?: string | null
+          task_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_action_proposals_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_action_proposals_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_action_proposals_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "planner_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_analytics_reports: {
         Row: {
           content: string
@@ -398,32 +469,32 @@ export type Database = {
       }
       ai_conversations: {
         Row: {
-          request_scoped: boolean
-          request_id: string | null
           created_at: string
           id: string
           organization_id: string
+          request_id: string | null
+          request_scoped: boolean
           title: string
           updated_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
-          request_scoped?: boolean
-          request_id?: string | null
           created_at?: string
           id?: string
           organization_id: string
+          request_id?: string | null
+          request_scoped?: boolean
           title?: string
           updated_at?: string
           user_id: string
         }
         Update: {
-          request_scoped?: boolean
-          request_id?: string | null
           created_at?: string
           id?: string
           organization_id?: string
+          request_id?: string | null
+          request_scoped?: boolean
           title?: string
           updated_at?: string
           user_id?: string
@@ -434,6 +505,13 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_conversations_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "requests"
             referencedColumns: ["id"]
           },
         ]
@@ -482,6 +560,325 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_access: {
+        Row: {
+          allowed: boolean
+          domain: string
+          organization_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          allowed: boolean
+          domain: string
+          organization_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          allowed?: boolean
+          domain?: string
+          organization_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_access_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_features: {
+        Row: {
+          domain: string
+          enabled: boolean
+          organization_id: string
+          updated_at: string
+          updated_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          domain: string
+          enabled: boolean
+          organization_id: string
+          updated_at?: string
+          updated_by: string
+        }
+        Update: {
+          domain?: string
+          enabled?: boolean
+          organization_id?: string
+          updated_at?: string
+          updated_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_features_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_instructions: {
+        Row: {
+          content: string
+          created_at: string
+          created_by: string
+          domain: string
+          organization_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          content: string
+          created_at?: string
+          created_by: string
+          domain: string
+          organization_id: string
+          version: number
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          created_by?: string
+          domain?: string
+          organization_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_instructions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_knowledge: {
+        Row: {
+          content: string
+          created_at: string
+          created_by: string
+          id: string
+          organization_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          content: string
+          created_at?: string
+          created_by: string
+          id?: string
+          organization_id: string
+          title: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          organization_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_knowledge_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_limits: {
+        Row: {
+          monthly_budget_micro_usd: number
+          organization_id: string
+          updated_at: string
+          user_budget_micro_usd: number
+        }
+        ComputedFields: never
+        Insert: {
+          monthly_budget_micro_usd: number
+          organization_id: string
+          updated_at?: string
+          user_budget_micro_usd: number
+        }
+        Update: {
+          monthly_budget_micro_usd?: number
+          organization_id?: string
+          updated_at?: string
+          user_budget_micro_usd?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_limits_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_profiles: {
+        Row: {
+          input_micro_usd_per_million: number
+          max_output_tokens: number
+          model: string
+          organization_id: string
+          output_micro_usd_per_million: number
+          profile: string
+          provider: string
+        }
+        ComputedFields: never
+        Insert: {
+          input_micro_usd_per_million: number
+          max_output_tokens: number
+          model: string
+          organization_id: string
+          output_micro_usd_per_million: number
+          profile: string
+          provider: string
+        }
+        Update: {
+          input_micro_usd_per_million?: number
+          max_output_tokens?: number
+          model?: string
+          organization_id?: string
+          output_micro_usd_per_million?: number
+          profile?: string
+          provider?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_profiles_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_intelligence_usage: {
+        Row: {
+          charged_micro_usd: number
+          created_at: string
+          finished_at: string | null
+          id: string
+          input_rate: number
+          input_tokens: number | null
+          model: string
+          organization_id: string
+          output_rate: number
+          output_tokens: number | null
+          period_start: string
+          profile: string
+          provider: string
+          reserved_micro_usd: number
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          charged_micro_usd: number
+          created_at?: string
+          finished_at?: string | null
+          id?: string
+          input_rate: number
+          input_tokens?: number | null
+          model: string
+          organization_id: string
+          output_rate: number
+          output_tokens?: number | null
+          period_start: string
+          profile: string
+          provider: string
+          reserved_micro_usd: number
+          status: string
+          user_id: string
+        }
+        Update: {
+          charged_micro_usd?: number
+          created_at?: string
+          finished_at?: string | null
+          id?: string
+          input_rate?: number
+          input_tokens?: number | null
+          model?: string
+          organization_id?: string
+          output_rate?: number
+          output_tokens?: number | null
+          period_start?: string
+          profile?: string
+          provider?: string
+          reserved_micro_usd?: number
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_intelligence_usage_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_invoice_validation_cache: {
+        Row: {
+          created_at: string
+          created_by: string
+          extracted: NonNullable<Json>
+          extraction_version: string
+          organization_id: string
+          request_id: string
+          source_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          extracted: NonNullable<Json>
+          extraction_version: string
+          organization_id: string
+          request_id: string
+          source_hash: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          extracted?: NonNullable<Json>
+          extraction_version?: string
+          organization_id?: string
+          request_id?: string
+          source_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_invoice_validation_cache_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_invoice_validation_cache_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "requests"
             referencedColumns: ["id"]
           },
         ]
@@ -3428,26 +3825,35 @@ export type Database = {
           created_at: string
           created_by: string
           extracted: NonNullable<Json>
+          extraction_provider: string | null
+          extraction_version: string | null
           file_path: string
           id: string
           request_id: string
+          source_hash: string | null
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
           extracted: NonNullable<Json>
+          extraction_provider?: string | null
+          extraction_version?: string | null
           file_path: string
           id?: string
           request_id: string
+          source_hash?: string | null
         }
         Update: {
           created_at?: string
           created_by?: string
           extracted?: NonNullable<Json>
+          extraction_provider?: string | null
+          extraction_version?: string | null
           file_path?: string
           id?: string
           request_id?: string
+          source_hash?: string | null
         }
         Relationships: [
           {
@@ -6568,6 +6974,15 @@ export type Database = {
     Functions: {
       _priority_emoji: { Args: { _p: string }; Returns: string }
       _status_emoji: { Args: { _s: string }; Returns: string }
+      append_intelligence_instruction: {
+        Args: {
+          p_content: string
+          p_domain: string
+          p_org: string
+          p_user: string
+        }
+        Returns: number
+      }
       build_assigned_message: {
         Args: {
           r: Omit<
@@ -6650,6 +7065,19 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      configure_intelligence: {
+        Args: {
+          p_monthly: number
+          p_org: string
+          p_profiles: Json
+          p_user: number
+        }
+        Returns: undefined
+      }
+      confirm_intelligence_task: {
+        Args: { p_hash: string; p_id: string; p_patch?: Json }
+        Returns: string
+      }
       confirm_issue_received: { Args: { _issue_id: string }; Returns: Json }
       confirm_request_qr_logistics: {
         Args: {
@@ -6682,6 +7110,7 @@ export type Database = {
         }
         Returns: string
       }
+      crss_report_access: { Args: { org: string }; Returns: boolean }
       decide_crss_invoice: {
         Args: {
           decision: string
@@ -6825,6 +7254,24 @@ export type Database = {
       }
       hard_delete_requests: { Args: { _ids: string[] }; Returns: number }
       has_active_subscription: { Args: { _org_id: string }; Returns: boolean }
+      intelligence_current_user_allowed: {
+        Args: { p_domain: string; p_org: string }
+        Returns: boolean
+      }
+      intelligence_domain_allowed: {
+        Args: { p_domain: string; p_org: string; p_user: string }
+        Returns: boolean
+      }
+      intelligence_monthly_usage: {
+        Args: { p_org: string }
+        Returns: {
+          charged_micro_usd: number
+          input_tokens: number
+          output_tokens: number
+          profile: string
+          requests: number
+        }[]
+      }
       is_client: { Args: { _user_id: string }; Returns: boolean }
       is_telegram_configured: { Args: { _org_id: string }; Returns: boolean }
       log_audit_event: {
@@ -6897,6 +7344,21 @@ export type Database = {
         Args: { _inventory_id: string }
         Returns: Json
       }
+      reserve_intelligence_usage: {
+        Args: {
+          p_input: number
+          p_org: string
+          p_output: number
+          p_profile: string
+          p_user: string
+        }
+        Returns: {
+          max_output_tokens: number
+          model: string
+          provider: string
+          reservation_id: string
+        }[]
+      }
       save_material_statement_rows: {
         Args: { p_organization: string; p_rows: Json; p_statement: string }
         Returns: undefined
@@ -6917,6 +7379,15 @@ export type Database = {
       set_warehouse_archived: {
         Args: { _archived: boolean; _warehouse_id: string }
         Returns: Json
+      }
+      settle_intelligence_usage: {
+        Args: {
+          p_failed: boolean
+          p_id: string
+          p_input: number
+          p_output: number
+        }
+        Returns: undefined
       }
       simple_warehouse_operation:
         | {
