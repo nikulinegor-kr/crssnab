@@ -6,7 +6,7 @@ import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
 import { selectedRequestDetails, executeIntelligenceTool } from "../_shared/intelligenceTools.ts";
 import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
-import { publicProductQuery, searchSources, rfqDraft } from "../_shared/procurementAgent.ts";
+import { publicProductQuery, completedSearch, rfqDraft } from "../_shared/procurementAgent.ts";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Content-Type":"application/json"};
 const input=z.union([
  z.object({action:z.literal("start"),organizationId:z.string().uuid(),requestId:z.string().uuid(),publicQuery:z.string().max(200).default(""),approved:z.boolean().default(false)}),
@@ -131,20 +131,26 @@ async function searchPublic(query:string,ledger:any,org:string,user:string){
    await ledger.rpc("settle_intelligence_usage",{p_id:r.reservation_id,p_input:null,p_output:null,p_failed:true});
    throw new IntelligenceGatewayError(503,"Для поиска нужен профиль OpenAI.");
  }
+ let settledUsage=false;
  try{
   const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
    signal:AbortSignal.timeout(100000),body:JSON.stringify({model:r.model,store:false,max_output_tokens:Math.min(1500,r.max_output_tokens),max_tool_calls:1,
-    tools:[{type:"web_search"}],input:`Найди до пяти публичных предложений поставщиков по запросу: ${query}. Сравни подтверждённые характеристики, цены, наличие и сроки. Для каждого укажи источник, контакты и условия только если опубликованы. Остальное обозначь как неизвестное. Не утверждай, что предложение проверено человеком.`})});
+    ...(r.model==="gpt-6-luna" ? {reasoning:{effort:"none"}} : {reasoning:{effort:"low"}}),
+    tools:[{type:"web_search",search_context_size:"low"}],input:`Найди до пяти публичных предложений поставщиков по запросу: ${query}. Сравни подтверждённые характеристики, цены, наличие и сроки. Для каждого укажи источник, контакты и условия только если опубликованы. Остальное обозначь как неизвестное. Не утверждай, что предложение проверено человеком.`})});
   if(!response.ok) throw new Error("provider");
   const body=await response.json();
   if(!Number.isSafeInteger(body.usage?.input_tokens)||!Number.isSafeInteger(body.usage?.output_tokens)) throw new Error("usage");
   const settled=await ledger.rpc("settle_intelligence_search",{p_id:r.reservation_id,p_input:body.usage.input_tokens,p_output:body.usage.output_tokens});
   if(settled.error) throw new Error("settlement");
-  const text=(body.output??[]).filter((o:any)=>o.type==="message").flatMap((o:any)=>o.content??[]).filter((p:any)=>p.type==="output_text").map((p:any)=>p.text).join("\n");
-  return {text,sources:searchSources(body.output),checkedAt:new Date().toISOString(),verified:false};
- }catch{
+  settledUsage=true;
+  const result=completedSearch(body.status,body.output);
+  if(!result)
+    throw new IntelligenceGatewayError(502,"Поиск не вернул подтверждаемых источников. Уточните запрос и повторите позже.");
+  return {...result,checkedAt:new Date().toISOString(),verified:false};
+ }catch(e){
   // Retain the reservation on unknown provider usage to prevent overspending.
-  await ledger.rpc("settle_intelligence_usage",{p_id:r.reservation_id,p_input:null,p_output:null,p_failed:true});
+  if(!settledUsage) await ledger.rpc("settle_intelligence_usage",{p_id:r.reservation_id,p_input:null,p_output:null,p_failed:true});
+  if(e instanceof IntelligenceGatewayError) throw e;
   throw new IntelligenceGatewayError(502,"Поиск OpenAI недоступен.");
  }
 }

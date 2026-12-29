@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { publicProductQuery, searchSources, rfqDraft } from "../supabase/functions/_shared/procurementAgent";
+import { publicProductQuery, searchSources, completedSearch, rfqDraft } from "../supabase/functions/_shared/procurementAgent";
 import { validProcurementWav } from "../supabase/functions/_shared/procurementAudio";
 test("public search rejects obvious private identifiers and links",()=>{
  expect(publicProductQuery("Цепи противоскольжения CAT160")).toBe("Цепи противоскольжения CAT160");
@@ -12,6 +12,13 @@ test("only HTTPS citations from actual output messages are shown",()=>{
   {type:"url_citation",url:"https://supplier.example/catalog",title:"Каталог"}
  ]}]}])).toEqual([{url:"https://supplier.example/catalog",title:"Каталог"}]);
  expect(searchSources([{type:"text",url:"https://fake.example"}])).toEqual([]);
+});
+test("search requires completed text and citations",()=>{
+ const output=[{type:"message",content:[{type:"output_text",text:"Каталог",annotations:[{type:"url_citation",url:"https://supplier.example/catalog",title:"Каталог"}]}]}];
+ expect(completedSearch("incomplete",output)).toBeNull();
+ expect(completedSearch("completed",[])).toBeNull();
+ expect(completedSearch("completed",[{type:"message",content:[{type:"output_text",text:"Без источника"}]}])).toBeNull();
+ expect(completedSearch("completed",output)).toEqual({text:"Каталог",sources:[{url:"https://supplier.example/catalog",title:"Каталог"}]});
 });
 test("RFQ is a draft with no sending action",()=>{
  expect(rfqDraft("Цепи",2,"шт.")).toContain("Цепи в количестве 2 шт.");
