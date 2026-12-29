@@ -1,4 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  authorizeStatement, bearerToken, errorResponse, findScopedFolder, loadScopedSections, loadStatementPdf, PREPARE_FLAGS,
+} from "../_shared/materialStatementAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -92,26 +95,23 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { statementId, organizationId, objectId, fileName, fileUrl, fileType } = await req.json();
+    // Stage 1A: every read uses the caller's token; scope comes from the stored
+    // statement, never from the request body. `fileUrl` is ignored.
+    const token = bearerToken(req.headers.get("Authorization"));
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const rawBody = await req.json().catch(() => null);
+    const access = await authorizeStatement(supabase, token, rawBody, ["pdf", "xlsx"]);
+    const statementId = access.statement.id;
+    const organizationId = access.statement.organization_id;
+    const fileName = typeof rawBody?.fileName === "string" ? rawBody.fileName.slice(0, 500) : "";
+    const fileType = access.statement.file_type;
 
-    if (!statementId || !organizationId || !objectId) {
-      return new Response(
-        JSON.stringify({ error: "statementId, organizationId, objectId required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    console.log(`[classify-document] Start: type="${fileType}", id=${statementId}`);
 
-    console.log(`[classify-document] Start: file="${fileName}", type="${fileType}", id=${statementId}`);
-
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
-
-    const { data: sectionsData } = await supabase
-      .from("material_sections")
-      .select("id, name")
-      .eq("object_id", objectId);
-
+    const sectionsData = await loadScopedSections(supabase, access.statement);
     const existingSections: ExistingSection[] = (sectionsData || []) as ExistingSection[];
 
     // Check learned rules
@@ -129,7 +129,7 @@ Deno.serve(async (req) => {
     let confidence = 0;
     let method = "none";
 
-    const isExcel = fileType === "xlsx" || (fileName || "").toLowerCase().endsWith(".xlsx") || (fileName || "").toLowerCase().endsWith(".xls");
+    const isExcel = fileType !== "pdf";
 
     // For Excel files, default doc type to "statement" (most common for xlsx in this context)
     if (isExcel && docType === "statement") {
@@ -167,17 +167,14 @@ Deno.serve(async (req) => {
     }
 
     // Step 2: AI classification — ONLY for PDFs with low confidence
-    if (confidence < 0.5 && fileUrl && !isExcel) {
+    if (confidence < 0.5 && !isExcel) {
       const lovableApiKey = Deno.env.get("LOVABLE_API_KEY");
       if (lovableApiKey) {
         try {
           console.log(`[classify-document] Attempting AI classification for PDF`);
-          const pdfResponse = await fetch(fileUrl, {
-            headers: { Range: "bytes=0-524288" },
-          });
-
-          if (pdfResponse.ok) {
-            const pdfArrayBuffer = await pdfResponse.arrayBuffer();
+          const pdfHead = (await loadStatementPdf(supabase, access.path)).subarray(0, 524288);
+          {
+            const pdfArrayBuffer = pdfHead;
             const pdfBase64 = btoa(
               new Uint8Array(pdfArrayBuffer).reduce(
                 (data, byte) => data + String.fromCharCode(byte), ""
@@ -256,8 +253,6 @@ Deno.serve(async (req) => {
               const errText = await aiResponse.text();
               console.error(`[classify-document] AI request failed: ${aiResponse.status} ${errText}`);
             }
-          } else {
-            console.error(`[classify-document] Failed to fetch PDF: ${pdfResponse.status}`);
           }
         } catch (aiErr) {
           console.error("[classify-document] AI classification error:", aiErr);
@@ -275,29 +270,10 @@ Deno.serve(async (req) => {
     if (sectionId && confidence >= 0.5) {
       const folderType = docType === "statement" || docType === "kp" ? "materials" : "general_docs";
 
-      const { data: foldersData } = await supabase
-        .from("material_folders")
-        .select("id")
-        .eq("section_id", sectionId)
-        .eq("type", folderType)
-        .limit(1);
-
-      if (foldersData && foldersData.length > 0) {
-        targetFolderId = (foldersData[0] as any).id;
-      }
+      targetFolderId = await findScopedFolder(supabase, access.statement, sectionId, folderType);
     }
 
-    const updateData: Record<string, any> = {
-      classification_status: classificationStatus,
-      detected_doc_type: docType,
-    };
-
-    if (targetFolderId && targetSectionId) {
-      updateData.folder_id = targetFolderId;
-      updateData.section_id = targetSectionId;
-    }
-
-    await supabase.from("material_statements").update(updateData).eq("id", statementId);
+    // PREPARE only: the statement is not updated here.
 
     console.log(`[classify-document] Done: status="${classificationStatus}", section="${sectionName}", method="${method}", confidence=${confidence}`);
 
@@ -311,14 +287,12 @@ Deno.serve(async (req) => {
         confidence,
         method,
         classificationStatus,
+        ...PREPARE_FLAGS,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
     console.error("[classify-document] Fatal error:", error);
-    return new Response(
-      JSON.stringify({ error: (error as Error).message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return errorResponse(error, corsHeaders);
   }
 });

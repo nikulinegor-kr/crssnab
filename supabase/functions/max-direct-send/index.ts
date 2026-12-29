@@ -152,6 +152,41 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Получатель — только группа MAX, привязанная к организации вызывающего, и только
+    // для сотрудников с правом работы с заявками. Ещё не привязанную группу может
+    // проверять лишь администратор указанной организации.
+    {
+      const forbidden = () => new Response(JSON.stringify({ ok: false, error: "Нет доступа к этой группе MAX" }), {
+        status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      const accessAdmin = createClient(
+        Deno.env.get("SUPABASE_URL")!,
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      );
+      const { data: groupRows, error: groupError } = await supabase
+        .from("max_groups")
+        .select("organization_id")
+        .eq("group_id", String(chat_id));
+      if (groupError || !groupRows || groupRows.length === 0) return forbidden();
+      const groupOrgIds = [...new Set(groupRows.map((row: any) => row.organization_id).filter(Boolean))] as string[];
+      let chatAllowed = false;
+      if (groupOrgIds.length > 0) {
+        if (organization_id && !groupOrgIds.includes(organization_id)) return forbidden();
+        for (const orgId of organization_id ? [organization_id as string] : groupOrgIds) {
+          const { data: canSend, error } = await accessAdmin.rpc("user_can_edit_requests", {
+            _user_id: claims.claims.sub, _org_id: orgId,
+          });
+          if (!error && canSend === true) { chatAllowed = true; break; }
+        }
+      } else if (typeof organization_id === "string") {
+        const { data: isAdmin, error } = await accessAdmin.rpc("user_is_org_admin", {
+          _user_id: claims.claims.sub, _org_id: organization_id,
+        });
+        chatAllowed = !error && isAdmin === true;
+      }
+      if (!chatAllowed) return forbidden();
+    }
+
     // Build attachments (inline_keyboard) if buttons provided
     // buttons: [{ text: string, payload: string }, ...] => 1 button per row
     let attachments: any[] | undefined;
@@ -336,22 +371,30 @@ Deno.serve(async (req) => {
           Deno.env.get("SUPABASE_URL")!,
           Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
         );
-        const { data: reqRow } = await admin
+        // Заявка читается с токеном пользователя: недоступная ему заявка не вернётся, файлы не уйдут.
+        const { data: reqRow } = await supabase
           .from("requests")
           .select("description, status, document_url, document_urls")
           .eq("id", request_id)
           .maybeSingle();
+        if (!reqRow) return finish(last, attempts, chatIdStr, organization_id, messageText);
         const status = String((reqRow as any)?.status ?? "").toLowerCase();
         const isInvoiceStatus = status === "счёт в бухгалтерии" || status === "счет в бухгалтерии";
         const docUrls: string[] = !isInvoiceStatus ? [] : (
           Array.isArray((reqRow as any)?.document_urls) && (reqRow as any).document_urls.length > 0
             ? (reqRow as any).document_urls
-            : ((reqRow as any)?.document_url ? [(reqRow as any).document_url] : (document_url ? [document_url] : []))
+            : ((reqRow as any)?.document_url ? [(reqRow as any).document_url] : [])
         );
         for (const docUrl of docUrls) {
           if (!docUrl || !(docUrl.startsWith("http://") || docUrl.startsWith("https://"))) continue;
           let finalUrl = docUrl;
           let fileName = "document.pdf";
+          // Пересылаются только файлы из хранилища документов заявок этого проекта.
+          try {
+            const projectHost = new URL(Deno.env.get("SUPABASE_URL")!).host;
+            const candidate = new URL(docUrl);
+            if (candidate.host !== projectHost || !candidate.pathname.includes("/request-documents/")) continue;
+          } catch { continue; }
           try {
             const u = new URL(docUrl);
             const parts = u.pathname.split("/");

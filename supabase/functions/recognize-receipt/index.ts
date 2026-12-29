@@ -1,3 +1,5 @@
+import { authenticateUser, downloadAsUser, parseProjectStorageUrl } from "../_shared/callerAuth.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -26,6 +28,13 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await authenticateUser(req);
+    if (!caller) {
+      return new Response(JSON.stringify({ error: "Требуется вход" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const { fileUrl, fileName, fileType } = await req.json();
 
     if (!fileUrl) {
@@ -44,15 +53,16 @@ Deno.serve(async (req) => {
     }
 
     // Fetch file
-    const fileResponse = await fetch(fileUrl);
-    if (!fileResponse.ok) {
+    // Только файл хранилища проекта, доступный вызывающему; произвольные адреса не загружаются.
+    const ref = parseProjectStorageUrl(fileUrl);
+    const fileBuffer = ref ? await downloadAsUser(caller, ref) : null;
+    if (!fileBuffer) {
       return new Response(JSON.stringify({ error: "Failed to fetch file" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const fileBuffer = await fileResponse.arrayBuffer();
     const base64 = btoa(new Uint8Array(fileBuffer).reduce((d, b) => d + String.fromCharCode(b), ""));
 
     const isPdf = fileType === "application/pdf" || (fileName || "").toLowerCase().endsWith(".pdf");

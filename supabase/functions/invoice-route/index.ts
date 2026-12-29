@@ -5,6 +5,7 @@
 //   invcancel:{request_id}              → back to initial buttons
 // On confirm "pay" → enqueue invoice.pay_now event ("💰 ОПЛАТИТЬ СЧЁТ" + PDF).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isServiceCall } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -111,6 +112,12 @@ function userLabel(u?: Body["user"]) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  // Вызывается только обработчиками кнопок ботов (service-role). Прямые вызовы пользователей запрещены.
+  if (!isServiceCall(req)) {
+    return new Response(JSON.stringify({ error: "forbidden" }), {
+      status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
 
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,

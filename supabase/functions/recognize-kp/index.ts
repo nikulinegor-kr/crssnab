@@ -1,3 +1,5 @@
+import { authenticateUser, downloadAsUser, parseProjectStorageUrl } from "../_shared/callerAuth.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -10,6 +12,13 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await authenticateUser(req);
+    if (!caller) {
+      return new Response(
+        JSON.stringify({ error: "Требуется вход" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
     const { fileUrl, fileType, textContent } = await req.json();
 
     if (!fileUrl && !textContent) {
@@ -70,15 +79,17 @@ Deno.serve(async (req) => {
       ];
     } else {
       // PDF — download and send as image
-      const fileResponse = await fetch(fileUrl);
-      if (!fileResponse.ok) {
+      // Файл читается только из хранилища проекта и только с правами вызывающего;
+      // по произвольному адресу сервер не ходит.
+      const ref = parseProjectStorageUrl(fileUrl);
+      const fileArrayBuffer = ref ? await downloadAsUser(caller, ref) : null;
+      if (!fileArrayBuffer) {
         return new Response(
           JSON.stringify({ error: "Failed to download file" }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
 
-      const fileArrayBuffer = await fileResponse.arrayBuffer();
       const fileBase64 = btoa(
         new Uint8Array(fileArrayBuffer).reduce(
           (data, byte) => data + String.fromCharCode(byte),

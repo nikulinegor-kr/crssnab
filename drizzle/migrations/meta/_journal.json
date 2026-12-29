@@ -358,6 +358,13 @@
       "when": 1797557567360,
       "tag": "0050_request_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798524551712,
+      "tag": "0051_security_findings_request_task_and_function_access",
+      "breakpoints": true
     }
   ]
 }
