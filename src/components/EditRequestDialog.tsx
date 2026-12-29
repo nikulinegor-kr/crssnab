@@ -67,6 +67,7 @@ import { FormSectionCard } from "./create-request/FormSectionCard";
 import { RequestFormNav } from "./create-request/RequestFormNav";
 
 const requestSchema = z.object({
+  ai_intake_used:z.boolean().optional(),
   request_date: z.string()
     .min(1, "Дата заявки обязательна")
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Неверный формат даты"),
@@ -868,7 +869,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         }
 
         // Auto-create nomenclature for items with article
-        for (const item of requestItems) {
+        for (const item of data.ai_intake_used ? [] : requestItems) {
           if (!item.article || !item.name.trim()) continue;
           let existingQuery = supabase
             .from("warehouse_products")
@@ -1116,6 +1117,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         <div className="request-form-stack">
           <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
             <ContextSection
+              items={requestItems} onItemsChange={setRequestItems} onIntakeFile={addDocumentFile}
               organizationId={request?.organization_id}
               objectNames={Object.fromEntries((objectsData || []).map(o => [o.id, o.name]))}
               form={form}

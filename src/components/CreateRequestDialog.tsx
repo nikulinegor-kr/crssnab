@@ -2,6 +2,7 @@ import { RequestOffersSection } from "./create-request/RequestOffersSection";
 import { isOfferStatus, offerRecords, uploadOfferFiles, type RequestOffer } from "@/lib/requestOffers";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { revealRequestErrors, validateAccountingInvoice, validateRequiredZrsFields } from "./create-request/requiredZrsFields";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -66,6 +67,7 @@ import { AdditionalSection } from "./create-request/AdditionalSection";
 import { RequestItemsSection, type RequestItem } from "./create-request/RequestItemsSection";
 
 const requestSchema = z.object({
+  ai_intake_used:z.boolean().optional(),
   request_date: z.string()
     .min(1, "Дата заявки обязательна")
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Неверный формат даты"),
@@ -182,6 +184,8 @@ interface CreateRequestDialogProps {
 }
 
 export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange, initialData }: CreateRequestDialogProps) => {
+  const navigate=useNavigate();
+  const startAiAfterSave=useRef(false);
   const [internalOpen, setInternalOpen] = useState(false);
   const open = externalOpen !== undefined ? externalOpen : internalOpen;
   const isMobile = useIsMobile();
@@ -613,7 +617,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
           }
 
           // Auto-create nomenclature entries for items with article
-          for (const item of requestItems) {
+          for (const item of data.ai_intake_used ? [] : requestItems) {
             if (!item.article || !item.name.trim()) continue;
 
             // Build query to check for existing nomenclature
@@ -642,6 +646,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
           }
           queryClient.invalidateQueries({ queryKey: ["warehouse-products"] });
         } catch (itemsError: any) {
+          attachmentsFailed = true;
           toast({
             title: "Заявка создана, но позиции не сохранены",
             description: "Откройте заявку и добавьте позиции в разделе «Позиции».",
@@ -651,7 +656,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       }
 
       // Auto-add new contractor to suppliers
-      if (data.contractor?.trim() && currentOrgId) {
+      if (!data.ai_intake_used && data.contractor?.trim() && currentOrgId) {
         try {
           const contractorName = data.contractor.trim();
           const { data: existingSupplier } = await supabase
@@ -689,6 +694,18 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       setOffers([]);
       setRequestItems([]);
       clearDraft();
+      if(startAiAfterSave.current && newRequest && !attachmentsFailed){
+        startAiAfterSave.current=false;
+        try{
+          const {error:agentError}=await supabase.functions.invoke("procurement-agent",{
+            body:{action:"start",organizationId:currentOrgId,requestId:newRequest.id,publicQuery:"",approved:false}
+          });
+          if(agentError)throw agentError;
+          navigate("/intelligence",{state:{requestIds:[newRequest.id]}});
+        }catch{
+          toast({title:"Заявка создана",description:"Не удалось запустить AI. Откройте заявку и повторите отработку.",variant:"destructive"});
+        }
+      }
       
       if (onOpenChange) {
         onOpenChange(false);
@@ -733,6 +750,7 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
         
         <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
         <ContextSection
+              items={requestItems} onItemsChange={setRequestItems} onIntakeFile={addDocumentFile}
               organizationId={currentOrgId}
               objectNames={Object.fromEntries((objectsData || []).map(o => [o.id, o.name]))}
           ref={descriptionRef}
@@ -857,7 +875,9 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       >
         Отмена
       </Button>
-      <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting}>
+      <Button type="submit" form={formId} variant="outline" disabled={recognizingOffers || isSubmitting}
+        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать AI-отработку</Button>
+      <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} onClick={()=>{startAiAfterSave.current=false;}}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать заявку
       </Button>
@@ -876,7 +896,9 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       >
         Отмена
       </Button>
-      <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} className="w-full">
+      <Button type="submit" form={formId} variant="outline" disabled={recognizingOffers || isSubmitting}
+        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать AI</Button>
+      <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} className="w-full" onClick={()=>{startAiAfterSave.current=false;}}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать
       </Button>

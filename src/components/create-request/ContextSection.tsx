@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/form";
 import { Loader2, Check } from "lucide-react";
 import { RequestAiFill } from "./RequestAiFill";
+import type { RequestItem } from "@/lib/invoiceAutofill";
 import { RequestTextPolish } from "./RequestTextPolish";
 
 interface ContextSectionProps {
@@ -21,10 +22,13 @@ interface ContextSectionProps {
   disabled?: boolean;
   organizationId?: string | null;
   objectNames?: Record<string, string>;
+  items?:RequestItem[];
+  onItemsChange?:(items:RequestItem[])=>void;
+  onIntakeFile?:(file:File)=>void;
 }
 
 export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProps>(
-  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false, organizationId, objectNames }, descriptionRef) => {
+  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false, organizationId, objectNames, items, onItemsChange, onIntakeFile }, descriptionRef) => {
     const [showCommentField, setShowCommentField] = useState(false);
 
     // Show comment field if there's existing content
@@ -83,7 +87,7 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
                     {...field}
                   />
                 </FormControl>
-                <RequestAiFill form={form} organizationId={organizationId} objectNames={objectNames} disabled={disabled} />
+                <RequestAiFill form={form} organizationId={organizationId} objectNames={objectNames} disabled={disabled} items={items} onItemsChange={onItemsChange} onIntakeFile={onIntakeFile} />
                 <RequestTextPolish field="description" value={field.value ?? ""} disabled={disabled} onChange={field.onChange} />
                 <FormMessage />
               </FormItem>

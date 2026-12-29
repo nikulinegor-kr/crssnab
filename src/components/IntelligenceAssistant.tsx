@@ -1,3 +1,5 @@
+import { ProcurementAgentPanel, ProcurementRequestPicker } from "./ProcurementAgentPanel";
+import { ProcurementVoiceInput } from "./ProcurementVoiceInput";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,9 +30,14 @@ function Assistant({ organizationId }: { organizationId: string }) {
   const [question, setQuestion] = useState("");
   const [draft, setDraft] = useState<IntelligenceDraft | null>(null);
   const location = useLocation();
-  const requestIds: string[] = Array.isArray(location.state?.requestIds) ? location.state.requestIds.slice(0, 20) : [];
+  const [pickedIds,setPickedIds] = useState<string[] | null>(null);
+  const [picking,setPicking] = useState(false);
+  const requestIds: string[] = pickedIds ?? (Array.isArray(location.state?.requestIds) ? location.state.requestIds.slice(0, 20) : []);
   const send = (text: string) => {
     if (!text.trim() || isLoading) return;
+    if (/отработ|где купить|найди.*постав|подбери.*аналог|проверь.*покуп|запрос.*кп/iu.test(text)) {
+      if (!requestIds.length) { setPicking(true); setQuestion(""); return; }
+    }
     const typed = text === question;
     if (typed) setQuestion("");
     void sendMessage(text.trim(), organizationId, { pageName: "", url: location.pathname, requestIds })
@@ -49,6 +56,9 @@ function Assistant({ organizationId }: { organizationId: string }) {
             {history.data?.map(c => <option key={c.id} value={c.id}>{/^Заявка\s+\d/i.test(c.title) ? "Обсуждение заявки" : c.title}</option>)}
           </select><Button variant="outline" size="sm" onClick={startNewConversation} disabled={isLoading}><Plus className="mr-1 h-4 w-4" />Новый диалог</Button></div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto" aria-live="polite">
+          {picking && <ProcurementRequestPicker organizationId={organizationId} onSelect={ids=>{setPickedIds(ids);setPicking(false);}} />}
+          {!requestIds.length&&!picking&&<Button variant="outline" size="sm" onClick={()=>setPicking(true)}>Выбрать заявки для отработки</Button>}
+          {!!requestIds.length && <ProcurementAgentPanel organizationId={organizationId} requestIds={requestIds} />}
           {!!requestIds.length && <div className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">Выбрано заявок: {requestIds.length}</p>
             <div className="flex flex-wrap gap-2">{["Проанализируй выбранные заявки", "Найди возможные дубликаты", "Проверь просрочки и проблемы", "Проверь полноту данных", "Предложи дальнейшие действия"].map(p =>
@@ -72,6 +82,7 @@ function Assistant({ organizationId }: { organizationId: string }) {
           </div>)}
           {isLoading && <p role="status" className="flex gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Помощник готовит ответ…</p>}
         </div>
+        <ProcurementVoiceInput organizationId={organizationId} onText={value=>setQuestion(old=>(old+"\n"+value).trim().slice(0,10000))} />
         <form className="flex items-end gap-2 pb-[env(safe-area-inset-bottom)]" onSubmit={e => { e.preventDefault(); send(question); }}>
           <Textarea aria-label="Вопрос помощнику" value={question} onChange={e => setQuestion(e.target.value)} maxLength={10000} placeholder="Спросите о CRM" rows={2} />
           <Button type="submit" size="icon" className="shrink-0" disabled={isLoading || !question.trim()} aria-label="Отправить"><Send className="h-4 w-4" /></Button>
