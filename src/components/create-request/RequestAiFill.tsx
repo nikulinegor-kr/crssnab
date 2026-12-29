@@ -7,11 +7,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { supabase } from "@/integrations/supabase/client";
+import { ProcurementVoiceInput } from "@/components/ProcurementVoiceInput";
+import { normalizeRecognizedItems, mergeRecognizedItems, type RequestItem } from "@/lib/invoiceAutofill";
 
 const labels = {
   description: "Описание заявки", applicant_justification: "Обоснование",
   comments: "Комментарий", quantity: "Количество", unit: "Единица измерения",
   priority: "Приоритет", object_id: "Объект", applicant: "Заявитель",
+  invoice_number: "Номер счёта", amount: "Сумма счёта",
 } as const;
 type Field = keyof typeof labels;
 type Proposal = { field: Field; value: string; selected: boolean };
@@ -22,8 +25,9 @@ const readDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-export function RequestAiFill({ form, organizationId, disabled, objectNames = {} }: {
+export function RequestAiFill({ form, organizationId, disabled, objectNames = {}, items = [], onItemsChange }: {
   form: UseFormReturn; organizationId: string | null | undefined; disabled?: boolean; objectNames?: Record<string, string>;
+  items?:RequestItem[]; onItemsChange?:(items:RequestItem[])=>void;
 }) {
   const { hasPermission, loading } = useUserPermissions();
   const [open, setOpen] = useState(false);
@@ -34,6 +38,8 @@ export function RequestAiFill({ form, organizationId, disabled, objectNames = {}
   const [rows, setRows] = useState<Proposal[] | null>(null);
   const [duplicates, setDuplicates] = useState<Array<{id:string;description:string;status:string}>>([]);
   const [category, setCategory] = useState("");
+  const [stock,setStock]=useState<Array<{id:string;name:string;balances?:Array<{quantity:number}>}>>([]);
+  const [positions,setPositions]=useState<Array<RequestItem & {selected:boolean}>>([]);
   const generate = async () => {
     if (!organizationId || (!text.trim() && !file)) return;
     setBusy(true); setError("");
@@ -72,6 +78,8 @@ export function RequestAiFill({ form, organizationId, disabled, objectNames = {}
             String(form.getValues(field) ?? "") !== String(value)) next.push({ field, value: String(value), selected: true });
       }
       setRows(next); setDuplicates(Array.isArray(data.duplicates) ? data.duplicates : []);
+      setPositions(normalizeRecognizedItems(data.fields.items).map(item=>({...item,selected:true})));
+      setStock(Array.isArray(data.stock)?data.stock:[]);
       setCategory(typeof data.fields.category === "string" ? data.fields.category : "");
     } catch (e) { setError(e instanceof Error ? e.message : "Ошибка подготовки черновика."); }
     finally { setBusy(false); }
@@ -79,23 +87,28 @@ export function RequestAiFill({ form, organizationId, disabled, objectNames = {}
   const apply = () => {
     for (const row of rows ?? []) {
       if (!row.selected) continue;
-      const value = row.field === "quantity" ? Number(row.value) : row.value;
+      const value = row.field === "quantity" || row.field === "amount" ? Number(row.value) : row.value;
       if (row.field === "quantity" && (!Number.isFinite(value) || Number(value) < 1)) {
         setError("Количество должно быть не меньше 1."); return;
+      }
+      if (row.field === "amount" && (!Number.isFinite(value) || Number(value) < 0)) {
+        setError("Сумма должна быть неотрицательным числом."); return;
       }
       if (row.field === "object_id" && !Object.prototype.hasOwnProperty.call(objectNames, row.value)) {
         setError("Выберите существующий объект."); return;
       }
     }
     for (const row of rows ?? []) if (row.selected)
-      form.setValue(row.field, row.field === "quantity" ? Number(row.value) : row.value, { shouldDirty: true, shouldValidate: true });
+      form.setValue(row.field, row.field === "quantity" || row.field === "amount" ? Number(row.value) : row.value, { shouldDirty: true, shouldValidate: true });
+    if(onItemsChange&&positions.some(p=>p.selected))
+      onItemsChange(mergeRecognizedItems(items,positions.filter(p=>p.selected).map(({selected,...p})=>p)).items);
     setOpen(false);
   };
   const change = (field: Field, patch: Partial<Proposal>) => setRows(prev => prev?.map(r => r.field === field ? { ...r, ...patch } : r) ?? null);
   if (loading || !hasPermission("ai.use")) return null;
   return <>
     <Button type="button" variant="outline" size="sm" disabled={disabled || !organizationId}
-      onClick={() => { setRows(null); setError(""); setText(String(form.getValues("description") ?? "")); setFile(null); setDuplicates([]); setCategory(""); setOpen(true); }}>
+      onClick={() => { setRows(null); setError(""); setText(String(form.getValues("description") ?? "")); setFile(null); setDuplicates([]); setCategory(""); setPositions([]); setStock([]); setOpen(true); }}>
       <Sparkles className="mr-1.5 h-4 w-4" />Заполнить с помощью AI
     </Button>
     <Dialog open={open} onOpenChange={v => { if (!busy) setOpen(v); }}>
@@ -104,6 +117,7 @@ export function RequestAiFill({ form, organizationId, disabled, objectNames = {}
           <DialogDescription>Проверьте предложения перед применением к форме.</DialogDescription></DialogHeader>
         {rows === null ? <div className="space-y-3">
           <Textarea value={text} onChange={e => setText(e.target.value)} maxLength={30000} placeholder="Опишите закупку или вставьте текст" />
+          {organizationId&&<ProcurementVoiceInput organizationId={organizationId} onText={value=>setText(old=>(old+"\n"+value).trim().slice(0,30000))} />}
           <Input type="file" accept=".pdf,.xlsx,.xls,.csv,image/png,image/jpeg,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} />
           <Button type="button" disabled={busy || (!text.trim() && !file)} onClick={generate}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Подготовить предложения
@@ -124,8 +138,16 @@ export function RequestAiFill({ form, organizationId, disabled, objectNames = {}
             })}
           </div>
           {!rows.length && <p className="text-sm">Новых значений не найдено.</p>}
+          {!!positions.length&&onItemsChange&&<div className="space-y-2 rounded-md border p-3">
+            <p className="font-medium">Предлагаемые позиции</p>
+            {positions.map((p,i)=><label key={i} className="flex gap-2 text-sm"><input type="checkbox" checked={p.selected}
+              onChange={e=>setPositions(old=>old.map((x,j)=>i===j?{...x,selected:e.target.checked}:x))}/>
+              {p.name} · {p.quantity} {p.unit}{p.price!==null&&` · ${p.price}`}</label>)}
+          </div>}
           {!!duplicates.length && <div className="rounded-md border p-3 text-sm"><p className="font-medium">Возможные дубликаты</p>{duplicates.map(d => <p key={d.id}>{d.description} · {d.status}</p>)}</div>}
-          <div className="flex flex-wrap gap-2"><Button type="button" disabled={!rows.some(r => r.selected)} onClick={apply}>Применить выбранное</Button>
+          {!!stock.length&&<div className="rounded-md border p-3 text-sm"><p className="font-medium">Возможные совпадения на складе</p>
+            {stock.map(s=><p key={s.id}>{s.name} · остаток {s.balances?.reduce((sum,b)=>sum+Number(b.quantity),0)??"неизвестен"}</p>)}</div>}
+          <div className="flex flex-wrap gap-2"><Button type="button" disabled={!rows.some(r => r.selected)&&!positions.some(p=>p.selected)} onClick={apply}>Применить выбранное</Button>
             <Button type="button" variant="outline" onClick={() => { setRows(null); setError(""); }}>Назад</Button></div>
         </div>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -1116,6 +1116,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         <div className="request-form-stack">
           <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
             <ContextSection
+              items={requestItems} onItemsChange={setRequestItems}
               organizationId={request?.organization_id}
               objectNames={Object.fromEntries((objectsData || []).map(o => [o.id, o.name]))}
               form={form}

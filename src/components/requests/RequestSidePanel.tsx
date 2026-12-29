@@ -1,5 +1,5 @@
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { interceptRequestStatus, openRequestDeliveryReceipt, openRequestLogistics } from "@/lib/requestDeliveryReceipt";
 import { hasShipmentArrived, useRequestShipments } from "@/hooks/useRequestShipments";
 import { isPartiallyDelivered, RequestShipmentsTree, ShipmentsProgressChip } from "./RequestShipmentsTree";
@@ -141,6 +141,7 @@ export const RequestSidePanel = ({
   onWidthChange,
   onRequestPatch,
 }: RequestSidePanelProps) => {
+  const navigate = useNavigate();
   const [editingRequest, setEditingRequest] = useState<RequestSidePanelProps["request"]>(null);
   const [localRequestPatch, setLocalRequestPatch] = useState<Record<string, unknown>>({});
   const baseRequest = requestedRequest ?? editingRequest;
@@ -1155,6 +1156,10 @@ export const RequestSidePanel = ({
               </div>
               {hasAiPermission("ai.use") && <Button type="button" size="sm" variant="outline" onClick={() => setAssistantOpen(true)}>
                 <Sparkles className="h-4 w-4" />AI-помощник
+              </Button>}
+              {hasAiPermission("ai.use") && <Button type="button" size="sm" variant="outline"
+                onClick={() => navigate("/intelligence", { state: { requestIds: [request.id] } })}>
+                <Sparkles className="h-4 w-4" />Отработать заявку с AI
               </Button>}
               {request.request_date && <p className="request-view-created">Создана {dt(request.request_date)}</p>}
               {!isPhone && (

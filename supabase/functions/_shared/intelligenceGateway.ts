@@ -82,7 +82,7 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
   const outputCeiling = Math.min(requestedOutput, reservation.max_output_tokens ?? 2048);
   if ((options.expectedModel && reservation.model !== options.expectedModel) ||
       (options.expectedProvider && reservation.provider !== options.expectedProvider) ||
-      (document && reservation.provider !== "lovable") || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
+      (document && !["lovable", "openai"].includes(reservation.provider)) || !provider?.key || !provider.models.includes(reservation.model) || !Number.isSafeInteger(outputCeiling) || outputCeiling < 1) {
     await settle(null, null, true);
     throw new IntelligenceGatewayError(503, "Модель AI не разрешена настройками сервера.");
   }
@@ -98,10 +98,14 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
       headers: openai ? { Authorization: `Bearer ${provider.key}`, "Content-Type": "application/json" }
         : { "x-api-key": provider.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
       body: JSON.stringify(document ? {
-        model: reservation.model, max_tokens: outputCeiling,
+        model: reservation.model,
+        ...(lovable ? { max_tokens: outputCeiling } : { max_completion_tokens: outputCeiling,
+          ...(reservation.model === "gpt-6-luna" ? { reasoning_effort: "none" } : {}) }),
         messages: [{ role: "user", content: [
           { type: "text", text: String((body.messages as any[])[0].content) },
-          { type: "image_url", image_url: { url: document.url } },
+          ...(!lovable && document.url.startsWith("data:application/pdf;")
+            ? [{ type: "file", file: { filename: "document.pdf", file_data: document.url } }]
+            : [{ type: "image_url", image_url: { url: document.url } }]),
         ] }],
       } : openai ? openAiPayload(body, reservation.model, outputCeiling, lovable) : { ...body, model: reservation.model, max_tokens: outputCeiling }),
     });

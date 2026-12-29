@@ -170,6 +170,28 @@ test("document gateway reserves context and forwards validated PDF only to Lovab
   expect(calls[2].args).toMatchObject({ p_input: 100, p_output: 50 });
 });
 
+test("OpenAI document gateway sends PDF as file and settles usage", async () => {
+  const { intelligenceDocument } = await import("../supabase/functions/_shared/intelligenceGateway");
+  const calls: string[] = [];
+  const ledger = { rpc: async (name: string) => {
+    calls.push(name);
+    return { error: null, data: name === "intelligence_domain_allowed" ? true :
+      name === "reserve_intelligence_usage" ? [{ reservation_id: "r", provider: "openai", model: "approved", max_output_tokens: 800 }] : null };
+  } };
+  const fetcher = (async (url: any, init: any) => {
+    expect(url).toBe("https://api.openai.com/v1/chat/completions");
+    const body = JSON.parse(init.body);
+    expect(body.max_completion_tokens).toBe(500);
+    expect(body.messages[0].content[1]).toEqual({ type: "file", file: { filename: "document.pdf", file_data: "data:application/pdf;base64,YWJj" } });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: "{}" } }], usage: { prompt_tokens: 100, completion_tokens: 20 } });
+  }) as typeof fetch;
+  const result = await intelligenceDocument({ ledger, organizationId: "org", userId: "user", profile: "complex",
+    domain: "finance", prompt: "Счёт", dataUrl: "data:application/pdf;base64,YWJj", inputTokenCeiling: 1000000,
+    maxOutput: 500, providers: { openai: { key: "test", models: ["approved"] } }, fetcher });
+  expect(result.content).toEqual([{ type: "text", text: "{}" }]);
+  expect(calls).toEqual(["intelligence_domain_allowed", "reserve_intelligence_usage", "settle_intelligence_usage"]);
+});
+
 test("document gateway fails closed for unsupported providers", async () => {
   const { intelligenceDocument } = await import("../supabase/functions/_shared/intelligenceGateway");
   const f = fixture();
