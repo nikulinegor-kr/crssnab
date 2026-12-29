@@ -1,0 +1,40 @@
+name: CRSS release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile
+      - run: bunx tsc -p tsconfig.app.json --noEmit
+      - run: bun test tests
+      - run: bun run build
+      - run: python3 -m unittest discover -s scripts -p 'test_publish_lovable.py'
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency:
+      group: crss-production-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish synced Lovable project
+        env:
+          LOVABLE_API_KEY: ${{ secrets.LOVABLE_API_KEY }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: python3 scripts/publish_lovable.py
