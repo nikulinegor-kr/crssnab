@@ -379,28 +379,8 @@ Deno.serve(async (req) => {
     });
   }
 
-  // GET /debug-send?chat_id=...&text=... — force-send a message bypassing webhook
-  if (req.method === "GET" && (url.pathname.endsWith("/debug-send") || url.pathname.endsWith("/test-max"))) {
-    const chatId = url.searchParams.get("chat_id") || url.searchParams.get("group_id");
-    const text = url.searchParams.get("text") || "✅ Принудительная отправка из debug-send (CRSS CRM)";
-    if (!chatId) {
-      return new Response(JSON.stringify({ ok: false, error: "chat_id is required" }), {
-        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    try {
-      const result = await sendMessage(chatId, text, supabase);
-      console.log(`[debug-send] success chat=${chatId} auth=${LAST_AUTH_MODE}`);
-      return new Response(JSON.stringify({ ok: true, auth_mode: LAST_AUTH_MODE, result }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    } catch (e: any) {
-      console.error(`[debug-send] failed chat=${chatId}: ${e?.message}`);
-      return new Response(JSON.stringify({ ok: false, auth_mode: LAST_AUTH_MODE, error: e?.message }), {
-        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-  }
+  // Отладочная отправка по GET удалена: адрес публичный, а отправлять сообщения от имени бота
+  // можно только из приложения после входа (max-direct-send).
 
   // MAX webhook verification challenge (some platforms expect echo of a token in GET)
   if (req.method === "GET") {
@@ -413,7 +393,6 @@ Deno.serve(async (req) => {
       status: 200, headers: { ...corsHeaders, "Content-Type": "text/plain" },
     });
   }
-
 
   try {
     const update = await req.json();

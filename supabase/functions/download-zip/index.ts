@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { adminClient, authenticateUser, downloadAsUser, hasOrgRight, parseProjectStorageUrl } from "../_shared/callerAuth.ts";
 // esm.sh не объявляет default-экспорт в типах JSZip, поэтому читаем пространство имён
 import * as JSZipNS from "https://esm.sh/jszip@3.10.1";
 const JSZip: any = (JSZipNS as any).default ?? JSZipNS;
@@ -15,12 +15,26 @@ serve(async (req) => {
   }
 
   try {
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
-
+    const caller = await authenticateUser(req);
+    if (!caller) {
+      return new Response(JSON.stringify({ error: "Требуется вход" }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     const { level, id, organizationId } = await req.json();
+    if (!(await hasOrgRight(adminClient(), "user_has_org_access", caller.userId, organizationId))) {
+      return new Response(JSON.stringify({ error: "Нет доступа к организации" }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    // Все чтения — с токеном пользователя (RLS). Файлы берутся только из хранилища
+    // ведомостей проекта; адреса из записей на внешние узлы не загружаются.
+    const supabase = caller.client;
+    const fetchStatementFile = async (fileUrl: unknown): Promise<ArrayBuffer | null> => {
+      const ref = parseProjectStorageUrl(fileUrl);
+      if (!ref || ref.bucket !== "material-statements") return null;
+      return await downloadAsUser(caller, ref, 50 * 1024 * 1024);
+    };
     // level: 'folder' | 'section' | 'object'
 
     const zip = new JSZip();
@@ -38,11 +52,8 @@ serve(async (req) => {
 
       for (const file of files || []) {
         try {
-          const resp = await fetch(file.file_url);
-          if (resp.ok) {
-            const buf = await resp.arrayBuffer();
-            zip.file(file.file_name, buf);
-          }
+          const buf = await fetchStatementFile(file.file_url);
+          if (buf) zip.file(file.file_name, buf);
         } catch { /* skip failed downloads */ }
       }
     } else if (level === "section") {
@@ -64,11 +75,8 @@ serve(async (req) => {
         const folderZip = zip.folder(folder.name)!;
         for (const file of files || []) {
           try {
-            const resp = await fetch(file.file_url);
-            if (resp.ok) {
-              const buf = await resp.arrayBuffer();
-              folderZip.file(file.file_name, buf);
-            }
+            const buf = await fetchStatementFile(file.file_url);
+            if (buf) folderZip.file(file.file_name, buf);
           } catch { /* skip */ }
         }
       }
@@ -98,11 +106,8 @@ serve(async (req) => {
 
           for (const file of files || []) {
             try {
-              const resp = await fetch(file.file_url);
-              if (resp.ok) {
-                const buf = await resp.arrayBuffer();
-                folderZip.file(file.file_name, buf);
-              }
+              const buf = await fetchStatementFile(file.file_url);
+              if (buf) folderZip.file(file.file_name, buf);
             } catch { /* skip */ }
           }
         }

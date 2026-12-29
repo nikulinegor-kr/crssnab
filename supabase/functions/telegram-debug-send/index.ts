@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { authenticateUser, hasOrgRight } from "../_shared/callerAuth.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -27,10 +28,23 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
+    const caller = await authenticateUser(req);
+    if (!caller) {
+      return new Response(JSON.stringify({ ok: false, error: "Требуется вход" }), {
+        status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const { organization_id, chat_id, text } = await req.json();
     if (!organization_id || !chat_id) {
       return new Response(JSON.stringify({ ok: false, error: "organization_id и chat_id обязательны" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Тестовая отправка от имени бота организации — только её администраторам.
+    if (!(await hasOrgRight(supabase as any, "user_is_org_admin", caller.userId, organization_id))) {
+      return new Response(JSON.stringify({ ok: false, error: "Нет прав администратора организации" }), {
+        status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 

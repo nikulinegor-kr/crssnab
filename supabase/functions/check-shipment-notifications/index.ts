@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { authenticateUser, hasOrgRight, isServiceCall } from "../_shared/callerAuth.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -251,15 +252,33 @@ Deno.serve(async (req) => {
     let orgId: string | undefined = body.organizationId;
     let userId: string | undefined;
 
-    // identify user from JWT if available
-    const auth = req.headers.get("Authorization");
-    if (auth?.startsWith("Bearer ")) {
-      const { data: u } = await supabase.auth.getUser(auth.replace("Bearer ", ""));
-      userId = u?.user?.id;
-    }
+    const deny = (status: number, error: string) =>
+      new Response(JSON.stringify({ success: false, error }), {
+        status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
 
-    // if requestId provided but no org, derive from request
-    if (requestId && !orgId) {
+    const service = isServiceCall(req);
+    if (!service && (orgId || requestId || force)) {
+      // Ручной запуск из приложения: только вошедший сотрудник и только для своей организации.
+      const caller = await authenticateUser(req);
+      if (!caller) return deny(401, "unauthorized");
+      userId = caller.userId;
+      if (requestId) {
+        const { data } = await supabase.from("requests").select("organization_id").eq("id", requestId).maybeSingle();
+        if (!data?.organization_id || (orgId && orgId !== data.organization_id)) return deny(403, "forbidden");
+        orgId = data.organization_id;
+        if (!(await hasOrgRight(supabase as any, "user_can_edit_requests", caller.userId, orgId))) return deny(403, "forbidden");
+      } else {
+        if (!orgId || !(await hasOrgRight(supabase as any, "user_is_org_admin", caller.userId, orgId))) return deny(403, "forbidden");
+      }
+    } else if (!service) {
+      // Плановый обход всех организаций: только планировщик базы с закрытым ключом.
+      const hook = req.headers.get("x-cron-hook") ?? "";
+      const { data: ok, error: hookError } = hook
+        ? await supabase.rpc("verify_push_hook_secret", { candidate: hook })
+        : { data: false, error: null };
+      if (hookError || ok !== true) return deny(401, "unauthorized");
+    } else if (requestId && !orgId) {
       const { data } = await supabase.from("requests").select("organization_id").eq("id", requestId).maybeSingle();
       orgId = data?.organization_id;
     }

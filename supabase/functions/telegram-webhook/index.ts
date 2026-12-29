@@ -877,6 +877,31 @@ async function handleCallbackQuery(callbackQuery: any) {
       return;
     }
     
+    // «Оплачено» может отметить только сотрудник организации заявки с правом работы с заявками,
+    // чей Telegram привязан в профиле CRM. Участие в чате само по себе права не даёт.
+    const tgUserId = Number(callbackQuery?.from?.id);
+    let payerAllowed = false;
+    if (Number.isSafeInteger(tgUserId) && tgUserId > 0) {
+      const { data: linked } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("telegram_user_id", tgUserId);
+      for (const profile of linked ?? []) {
+        const { data: canEdit, error: accessError } = await supabase.rpc("user_can_edit_requests", {
+          _user_id: profile.id, _org_id: request.organization_id,
+        });
+        if (!accessError && canEdit === true) { payerAllowed = true; break; }
+      }
+    }
+    if (!payerAllowed) {
+      await sendTelegramRequest("answerCallbackQuery", {
+        callback_query_id: callbackQuery.id,
+        text: "Нет прав отмечать оплату. Привяжите Telegram в профиле CRM или обратитесь к администратору.",
+        show_alert: true,
+      });
+      return;
+    }
+
     const now = new Date().toLocaleString("ru-RU");
     
     // Update status to "Оплачено"

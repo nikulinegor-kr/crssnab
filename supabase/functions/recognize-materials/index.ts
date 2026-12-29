@@ -1,7 +1,9 @@
-import { authorizeMaterialStatement, downloadMaterialPdf, materialErrorResponse, MaterialAccessError } from "../_shared/materialStatementAccess.ts";
-import { materialUserClient } from "../_shared/materialStatementAuth.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
+import {
+  authorizeStatement, bearerToken, errorResponse, loadStatementPdf, PREPARE_FLAGS,
+} from "../_shared/legacyStatementAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,11 +17,16 @@ Deno.serve(async (req) => {
   }
 
   try {
-    if (req.method !== "POST") return Response.json({ error: "Метод не поддерживается." }, { status: 405, headers: corsHeaders });
-    const { statementId, organizationId, objectId } = await req.json().catch(() => ({}));
-    const { db, userId, url } = await materialUserClient(req);
-    const { statement, path } = await authorizeMaterialStatement(db, userId, statementId, url, { organizationId, objectId });
-    if (statement.file_type !== "pdf") throw new MaterialAccessError(422, "Ожидается PDF.");
+    // Stage 1A: caller, organization, permission and source file are verified
+    // with the caller's own token before anything else happens. `fileUrl` in
+    // the body is accepted for compatibility and never used.
+    const token = bearerToken(req.headers.get("Authorization"));
+    const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const access = await authorizeStatement(userClient, token, await req.json().catch(() => null));
+    const sourcePdf = await loadStatementPdf(userClient, access.path);
 
     const lovableApiKey = Deno.env.get("LOVABLE_API_KEY");
     if (!lovableApiKey) {
@@ -29,7 +36,6 @@ Deno.serve(async (req) => {
       );
     }
 
-    const MAX_SOURCE_PDF_BYTES = 45 * 1024 * 1024;
     const AI_TARGET_CHUNK_BYTES = 10 * 1024 * 1024;
     const AI_HARD_CHUNK_BYTES = 12 * 1024 * 1024;
 
@@ -524,7 +530,7 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
     // ═══════════════════════════════════════════════
     // EXECUTE: download, classify, recognize
     // ═══════════════════════════════════════════════
-    const pdfBytes = await downloadMaterialPdf(db, path, MAX_SOURCE_PDF_BYTES);
+    const pdfBytes = sourcePdf;
     const pdfChunks = await splitPdfForAi(pdfBytes);
 
     console.log("[recognize] Starting document type classification...");
@@ -1121,12 +1127,14 @@ WORK ≠ ИГНОРИРОВАТЬ. WORK = ИСТОЧНИК МАТЕРИАЛОВ.
       warningsCount: warnings.length,
     }));
 
-    // ═══════════════════════════════════════════════
+    // PREPARE only: nothing is written. Saved statement rows are never deleted,
+    // updated or replaced here; persisting a preview is a separate, later step.
     return new Response(
-      JSON.stringify({ success: true, count: validMaterials.length, materials: validMaterials, warnings, missingPositions, detectedSourceType, typeScores, mode: "prepare", saved: false }),
+      JSON.stringify({ success: true, count: validMaterials.length, materials: validMaterials, warnings, missingPositions, detectedSourceType, typeScores, ...PREPARE_FLAGS }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (error) {
-    return materialErrorResponse(error, corsHeaders);
+    console.error("Error:", error);
+    return errorResponse(error, corsHeaders);
   }
 });

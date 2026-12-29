@@ -516,6 +516,17 @@ serve(async (req) => {
         );
       }
 
+      // Отправлять счёт в чат бухгалтерии может только сотрудник с правом работы с заявками этой организации.
+      const { data: canSendInvoice, error: accessErr } = await supabase.rpc("user_can_edit_requests", {
+        _user_id: user.id, _org_id: req.organization_id,
+      });
+      if (accessErr || canSendInvoice !== true) {
+        return new Response(
+          JSON.stringify({ error: "Заявка не найдена" }),
+          { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       const reqOrg = await getTelegramSettings(req.organization_id);
       if (!reqOrg?.telegram_bot_token || !reqOrg?.telegram_invoice_chat_id) {
         return new Response(

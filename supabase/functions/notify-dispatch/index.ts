@@ -1,7 +1,7 @@
 // Notification dispatch: thin wrapper around DB function enqueue_notification.
 // Called from app code for events that are NOT covered by DB triggers (e.g. webhook errors, manual alerts).
 // Also kicks the worker after enqueue.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { adminClient, authenticateUser, hasOrgRight, isServiceCall } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,10 +11,15 @@ const corsHeaders = {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
+  const supabase = adminClient();
+  const service = isServiceCall(req);
+  const caller = service ? null : await authenticateUser(req);
+  if (!service && !caller) {
+    return new Response(JSON.stringify({ error: "unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
 
   let body: any;
   try {
@@ -41,6 +46,14 @@ Deno.serve(async (req) => {
       JSON.stringify({ error: "organization_id, event_type and text are required" }),
       { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
+  }
+
+  // Ручные оповещения в группы организации — только её администраторам.
+  if (caller && !(await hasOrgRight(supabase, "user_is_org_admin", caller.userId, organization_id))) {
+    return new Response(JSON.stringify({ error: "forbidden" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   }
 
   const { data, error } = await supabase.rpc("enqueue_notification", {

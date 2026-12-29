@@ -81,6 +81,7 @@ test("15 handlers expose no database writes or service role", async () => {
   for(const name of ["recognize-materials","classify-document"]) {
     const source=await Bun.file(`supabase/functions/${name}/index.ts`).text();
     expect(source).not.toMatch(/SERVICE_ROLE|\.(delete|insert|update|upsert)\s*\(/);
-    expect(source).toContain('saved: false');
+    expect(source).toContain('...PREPARE_FLAGS');
+    expect((await import('../supabase/functions/_shared/legacyStatementAccess')).PREPARE_FLAGS.saved).toBe(false);
   }
 });
