@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { UseFormReturn } from "react-hook-form";
-import { Sparkles, Loader2 } from "lucide-react";
+import { Sparkles, Loader2, FileUp, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { supabase } from "@/integrations/supabase/client";
@@ -21,12 +22,14 @@ const readDataUrl=(file:File)=>new Promise<string>((resolve,reject)=>{
   const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);
 });
 
-export function RequestAiFill({form,organizationId,disabled,objectNames={},items=[],onItemsChange,onIntakeFile}:{
-  form:UseFormReturn;organizationId:string|null|undefined;disabled?:boolean;objectNames?:Record<string,string>;
+export function RequestAiFill({form,organizationId,disabled,editing=false,objectNames={},items=[],onItemsChange,onIntakeFile}:{
+  form:UseFormReturn;organizationId:string|null|undefined;disabled?:boolean;editing?:boolean;objectNames?:Record<string,string>;
   items?:RequestItem[];onItemsChange?:(items:RequestItem[])=>void;onIntakeFile?:(file:File)=>void;
 }) {
   const {hasPermission,loading}=useUserPermissions();
-  const [file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const [intakeText,setIntakeText]=useState("");
+  const fileInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const [rows,setRows]=useState<Proposal[]>([]),[positions,setPositions]=useState<Array<RequestItem & {selected:boolean}>>([]);
   const [reason,setReason]=useState(""),[stock,setStock]=useState<Array<{id:string;name:string;balances?:Array<{quantity:number}>}>>([]);
   const [duplicates,setDuplicates]=useState<Array<{id:string;description:string;status:string}>>([]);
@@ -53,10 +56,10 @@ export function RequestAiFill({form,organizationId,disabled,objectNames={},items
       setRows([]);setPositions([]);setMessage("Выбранные изменения применены.");setError("");
     }catch(e){setError(e instanceof Error?e.message:"Проверьте предложения.");}
   };
-  const generate=async(voice?:string)=>{
+  const generate=async(voice?:string,file?:File)=>{
     if(!organizationId||busy)return;
     const title=String(form.getValues("description")??"");
-    const source=voice||title;
+    const source=voice||intakeText.trim()||(!file?title:"");
     if(!source.trim()&&!file)return;
     setBusy(true);setError("");setMessage("");setRows([]);setPositions([]);setReason("");setClarifications([]);
     try{
@@ -87,7 +90,7 @@ export function RequestAiFill({form,organizationId,disabled,objectNames={},items
         const old=form.getValues(field);if(String(old??"")===String(v))continue;
         if(field==="object_id"&&!objectNames[String(v)]||field==="equipment_id"&&!eq[String(v)])continue;
         const dirty=form.getFieldState(field).isDirty;
-        const defaultValue=(field==="priority"&&old==="Планово"||field==="quantity"&&old===1||field==="unit"&&old==="шт");
+        const defaultValue=!editing&&(field==="priority"&&old==="Планово"||field==="quantity"&&old===1||field==="unit"&&old==="шт");
         const safe=!!voice&&Array.isArray(data.explicitFields)&&data.explicitFields.includes(field)||
           !dirty&&(old==null||old===""||defaultValue);
         if(safe){form.setValue(field,valueFor(field,String(v)),{shouldDirty:true,shouldValidate:true});applied++;}
@@ -100,24 +103,38 @@ export function RequestAiFill({form,organizationId,disabled,objectNames={},items
       setStock(Array.isArray(data.stock)?data.stock:[]);
       setPositions(normalizeRecognizedItems(data.fields.items).map(p=>({...p,selected:!items.length})));
       setMessage(applied?"Новые поля заполнены. Проверьте форму.":next.length?"Проверьте предложенные изменения ниже.":"Новых значений не найдено.");
-      if(file&&!voice) { onIntakeFile?.(file); setFile(null); }
+      if(file&&!voice) onIntakeFile?.(file);
     }catch(e){setError(e instanceof Error?e.message:"Не удалось заполнить форму.");}
     finally{setBusy(false);}
   };
   if(loading||!hasPermission("ai.use")||!organizationId)return null;
   const selectedObject=form.watch("object_id");
-  return <section className="space-y-3 rounded-lg border bg-muted/20 p-3" aria-label="Умный ввод заявки">
-    <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-primary"/>Умный ввод</div>
-    <p className="text-xs text-muted-foreground">Напишите потребность в описании выше или надиктуйте её. Новые поля заполнятся в этой форме.</p>
-    {!disabled&&<ProcurementVoiceInput organizationId={organizationId} onText={v=>void generate(v)} />}
-    <Input type="file" disabled={disabled||busy} accept=".pdf,.xlsx,.xls,.csv,image/png,image/jpeg,image/webp" aria-label="Фото, счёт, PDF или Excel"
-      onChange={e=>setFile(e.target.files?.[0]??null)} />
-    <Button type="button" variant="outline" size="sm" disabled={disabled||busy} onClick={()=>void generate()}>
-      {busy?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:<Sparkles className="mr-2 h-4 w-4"/>}Заполнить по описанию и файлу
-    </Button>
+  return <section className="request-smart-input" aria-label="Умное создание заявки">
+    <div className="request-smart-input__heading"><Sparkles className="h-4 w-4 text-primary"/>
+      <span>Умное создание заявки</span></div>
+    <Textarea value={intakeText} onChange={e=>setIntakeText(e.target.value)} disabled={disabled||busy}
+      aria-label="Описание для умного заполнения"
+      placeholder="Опишите потребность своими словами или надиктуйте её"
+      className="request-smart-input__text" />
+    <div className="request-smart-input__actions">
+      <input ref={fileInput} type="file" className="sr-only" accept=".pdf,.xlsx,.xls,.csv"
+        onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void generate(undefined,f);}} />
+      <input ref={photoInput} type="file" className="sr-only" accept="image/png,image/jpeg,image/webp"
+        onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void generate(undefined,f);}} />
+      <Button type="button" variant="outline" size="sm" disabled={disabled||busy} onClick={()=>fileInput.current?.click()}>
+        <FileUp className="mr-1.5 h-4 w-4"/>Файл</Button>
+      <Button type="button" variant="outline" size="sm" disabled={disabled||busy} onClick={()=>photoInput.current?.click()}>
+        <ImagePlus className="mr-1.5 h-4 w-4"/>Фото</Button>
+      <Button type="button" variant="outline" size="sm" disabled={disabled||busy||!intakeText.trim()} onClick={()=>void generate()}>
+        {busy?<Loader2 className="mr-1.5 h-4 w-4 animate-spin"/>:<Sparkles className="mr-1.5 h-4 w-4"/>}Заполнить</Button>
+      <div className="request-smart-input__voice">
+        <ProcurementVoiceInput organizationId={organizationId} compact disabled={disabled||busy} onText={v=>{setIntakeText(v);void generate(v);}} />
+      </div>
+    </div>
     {message&&<p role="status" className="text-sm">{message}</p>}
     {reason&&<p className="text-xs text-muted-foreground">Основание приоритета: {reason}</p>}
     {selectedObject&&contracts[selectedObject]&&<p className="text-xs text-muted-foreground">Контракт объекта: {contracts[selectedObject]}</p>}
+    {clarifications.length>0&&<p className="text-sm font-semibold">Нужно уточнить</p>}
     {clarifications.map(c=><label key={c.field} className="block space-y-1 text-sm">Уточните · {labels[c.field]}
       <select className="block w-full rounded-md border bg-background p-2" value="" onChange={e=>{
         form.setValue(c.field,e.target.value,{shouldDirty:true,shouldValidate:true});

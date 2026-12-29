@@ -236,6 +236,7 @@ export const FinanceSection = ({
   };
 
   return (
+    <>
     <FormSectionCard 
       title="Счета и оплата"
       summary={summaryText}
@@ -371,42 +372,6 @@ export const FinanceSection = ({
 
           </div>
           <div className="request-finance-fields min-w-0 space-y-3">
-
-        {/* Contractor */}
-        <FormField
-          control={form.control}
-          name="contractor"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel className="text-xs">Контрагент{invoiceRequired && " *"}</FormLabel>
-              <FormControl>
-                <ContractorSelect
-                  required={invoiceRequired}
-                  value={field.value || ""}
-                  onChange={field.onChange}
-                  disabled={disabled}
-                  options={[
-                    ...(suppliers?.map(s => ({ value: s.id, label: s.name })) || []),
-                    ...(recentContractors || [])
-                      .filter(c => !suppliers?.some(s => s.name === c))
-                      .map(c => ({ value: c, label: c })),
-                  ]}
-                  onAddNew={handleAddContractor}
-                  suggestedInn={unmatchedContractor?.name === rawContractor ? unmatchedContractor.inn : null}
-                  onDelete={handleDeleteContractor}
-                  onEdit={handleEditContractor}
-                  placeholder="Выбрать или добавить..."
-                />
-              </FormControl>
-              {unmatchedContractor?.name === rawContractor && (
-                <p className="text-xs text-muted-foreground">
-                  Контрагента нет в справочнике. Нажмите «+», чтобы добавить его с распознанными реквизитами.
-                </p>
-              )}
-              <FormMessage />
-            </FormItem>
-          )}
-        />
 
         {/* Invoices (up to 3) + payment % */}
         {(() => {
@@ -705,5 +670,44 @@ export const FinanceSection = ({
         </AlertDialog>
       </div>
     </FormSectionCard>
+    <FormSectionCard title="Поставщики и КП" sectionId="req-sec-suppliers" summary={summaryContractor || "Выберите контрагента"} collapsible defaultCollapsed>
+        {/* Contractor */}
+        <FormField
+          control={form.control}
+          name="contractor"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel className="text-xs">Контрагент{invoiceRequired && " *"}</FormLabel>
+              <FormControl>
+                <ContractorSelect
+                  required={invoiceRequired}
+                  value={field.value || ""}
+                  onChange={field.onChange}
+                  disabled={disabled}
+                  options={[
+                    ...(suppliers?.map(s => ({ value: s.id, label: s.name })) || []),
+                    ...(recentContractors || [])
+                      .filter(c => !suppliers?.some(s => s.name === c))
+                      .map(c => ({ value: c, label: c })),
+                  ]}
+                  onAddNew={handleAddContractor}
+                  suggestedInn={unmatchedContractor?.name === rawContractor ? unmatchedContractor.inn : null}
+                  onDelete={handleDeleteContractor}
+                  onEdit={handleEditContractor}
+                  placeholder="Выбрать или добавить..."
+                />
+              </FormControl>
+              {unmatchedContractor?.name === rawContractor && (
+                <p className="text-xs text-muted-foreground">
+                  Контрагента нет в справочнике. Нажмите «+», чтобы добавить его с распознанными реквизитами.
+                </p>
+              )}
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+    </FormSectionCard>
+    </>
   );
 };

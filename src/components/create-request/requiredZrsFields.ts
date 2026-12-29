@@ -65,6 +65,9 @@ export function validateRequiredZrsFields(values: RequestValidationValues, ctx: 
 }
 
 export function revealRequestErrors(errors: FieldErrors) {
+  if (errors.contractor) {
+    window.dispatchEvent(new CustomEvent(REQUEST_SECTION_OPEN_EVENT, { detail: "req-sec-suppliers" }));
+  }
   if (errors.availability_delivery_time || errors.payment_percentage || errors.payment_percent ||
       errors.contractor || errors.invoice_number || errors.invoice_number_2 || errors.invoice_number_3 ||
       errors.amount || errors.amount_2 || errors.amount_3) {

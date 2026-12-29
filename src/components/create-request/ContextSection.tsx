@@ -25,20 +25,14 @@ interface ContextSectionProps {
   items?:RequestItem[];
   onItemsChange?:(items:RequestItem[])=>void;
   onIntakeFile?:(file:File)=>void;
+  editing?: boolean;
 }
 
 export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProps>(
-  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false, organizationId, objectNames, items, onItemsChange, onIntakeFile }, descriptionRef) => {
-    const [showCommentField, setShowCommentField] = useState(false);
+  ({ form, draftSaveState, showDraftStatus = true, justificationRequired = true, autoFocus = true, disabled = false, organizationId, objectNames, items, onItemsChange, onIntakeFile, editing }, descriptionRef) => {
+
 
     // Show comment field if there's existing content
-    const justificationNotRequired = form.watch("justification_not_required") === true;
-    const commentsValue = form.watch("comments");
-    useEffect(() => {
-      if (commentsValue && typeof commentsValue === 'string' && commentsValue.trim()) {
-        setShowCommentField(true);
-      }
-    }, [commentsValue]);
 
     // Draft indicator component
     const DraftIndicator = () => {
@@ -64,6 +58,9 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
 
     return (
       <div className="req-a-ctx request-context">
+        <div className="request-smart-intake">
+          <RequestAiFill editing={editing} form={form} organizationId={organizationId} objectNames={objectNames} disabled={disabled} items={items} onItemsChange={onItemsChange} onIntakeFile={onIntakeFile} />
+        </div>
         {/* Description - Primary, Autofocus */}
         <div className="p-3.5 sm:p-5 pb-2 sm:pb-3">
           <FormField
@@ -87,7 +84,6 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
                     {...field}
                   />
                 </FormControl>
-                <RequestAiFill form={form} organizationId={organizationId} objectNames={objectNames} disabled={disabled} items={items} onItemsChange={onItemsChange} onIntakeFile={onIntakeFile} />
                 <RequestTextPolish field="description" value={field.value ?? ""} disabled={disabled} onChange={field.onChange} />
                 <FormMessage />
               </FormItem>
@@ -95,6 +91,25 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
           />
         </div>
 
+
+      </div>
+    );
+  }
+);
+
+ContextSection.displayName = "ContextSection";
+
+/** Shared by the create and edit forms. */
+export function RequestJustification({ form, justificationRequired = true, disabled = false }: {
+  form: UseFormReturn<any>; justificationRequired?: boolean; disabled?: boolean;
+}) {
+  const [showCommentField, setShowCommentField] = useState(false);
+  const justificationNotRequired = form.watch("justification_not_required") === true;
+  const commentsValue = form.watch("comments");
+  useEffect(() => {
+    if (typeof commentsValue === "string" && commentsValue.trim()) setShowCommentField(true);
+  }, [commentsValue]);
+  return <div className="request-justification">
         <div className="px-3.5 pb-3 sm:px-5">
           <FormField
             control={form.control}
@@ -156,9 +171,5 @@ export const ContextSection = forwardRef<HTMLTextAreaElement, ContextSectionProp
             )}
           />
         </details>
-      </div>
-    );
-  }
-);
-
-ContextSection.displayName = "ContextSection";
+  </div>;
+}

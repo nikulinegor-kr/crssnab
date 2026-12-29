@@ -54,7 +54,7 @@ import { useContractorSuggestions } from "@/hooks/useContractorSuggestions";
 import { cn } from "@/lib/utils";
 
 // Section components (shared with CreateRequestDialog)
-import { ContextSection } from "./create-request/ContextSection";
+import { ContextSection, RequestJustification } from "./create-request/ContextSection";
 import { CoreParamsSection } from "./create-request/CoreParamsSection";
 import { StatusResponsiblesSection } from "./create-request/StatusResponsiblesSection";
 import { LogisticsSection } from "./create-request/LogisticsSection";
@@ -1117,6 +1117,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         <div className="request-form-stack">
           <section id="req-sec-main" data-request-section="req-sec-main" className="request-top">
             <ContextSection
+              editing
               items={requestItems} onItemsChange={setRequestItems} onIntakeFile={addDocumentFile}
               organizationId={request?.organization_id}
               objectNames={Object.fromEntries((objectsData || []).map(o => [o.id, o.name]))}
@@ -1129,6 +1130,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
             />
             <div className="request-edit-details">
               <CoreParamsSection
+                priorities={priorities}
                 showProjectField
                 form={form}
                 objectsData={objectsData}
@@ -1171,6 +1173,7 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
                   return !interceptRequestStatus(request.id, status, applyWorkflowPatch);
                 }}
               />
+              <RequestJustification form={form} justificationRequired={requireJustification} disabled={isViewer} />
             </div>
           </section>
           {isOfferStatus(form.watch("status")) ? (
@@ -1178,7 +1181,6 @@ export const EditRequestDialog = ({ request, open, onOpenChange, onReturnFocus }
         ) : (
         <FinanceSection
             availabilityRequired={form.watch("status")?.trim() !== "Новая заявка"}
-            defaultOpen
             form={form}
             suppliers={suppliers}
             recentContractors={recentContractors}

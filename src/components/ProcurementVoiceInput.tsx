@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, Square } from "lucide-react";
+import { Mic, Square, Loader2, AudioLines } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,7 +22,7 @@ async function toWav(file:File):Promise<ArrayBuffer> {
   samples.forEach((s,i)=>view.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,s))*32767),true));
   return buffer;
 }
-export function ProcurementVoiceInput({organizationId,onText}:{organizationId:string;onText:(text:string)=>void}) {
+export function ProcurementVoiceInput({organizationId,onText,compact=false,disabled=false}:{organizationId:string;onText:(text:string)=>void;compact?:boolean;disabled?:boolean}) {
  const [file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [recording,setRecording]=useState(false),[starting,setStarting]=useState(false);
  const recorder=useRef<MediaRecorder|null>(null), stream=useRef<MediaStream|null>(null);
@@ -69,6 +69,22 @@ export function ProcurementVoiceInput({organizationId,onText}:{organizationId:st
    }catch(e){stream.current?.getTracks().forEach(t=>t.stop());setError(e instanceof Error?e.message:"Нет доступа к микрофону.");}
    finally{if(mounted.current)setStarting(false);}
  };
+ if(compact)return <div className="request-voice-compact">
+   <Button type="button" size="icon" variant={recording?"destructive":"default"}
+     className="request-mic-button" disabled={disabled||busy||starting}
+     aria-label={recording?"Остановить запись и распознать":"Записать голосовое сообщение"}
+     title={recording?"Остановить запись":"Записать голосовое сообщение"}
+     onClick={()=>recording?recorder.current?.stop():void start()}>
+     {busy||starting?<Loader2 className="h-5 w-5 animate-spin"/>:recording?<Square className="h-5 w-5"/>:<Mic className="h-5 w-5"/>}
+   </Button>
+   <label className="request-audio-upload" title="Загрузить аудиофайл">
+     <AudioLines className="h-4 w-4"/> <span>Аудиофайл</span>
+     <input type="file" accept="audio/*" className="sr-only" disabled={disabled||busy||recording||starting}
+       onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void transcribe(f);}} />
+   </label>
+   {(recording||busy)&&<span role="status" className="text-xs text-muted-foreground">{recording?"Идёт запись. Нажмите для остановки.":"Распознавание…"}</span>}
+   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+ </div>;
  return <div className="space-y-2">
    <div className="flex flex-wrap items-center gap-2">
      {recording?<Button type="button" variant="destructive" onClick={()=>recorder.current?.stop()}><Square className="mr-2 h-4 w-4"/>Остановить и распознать</Button>:
