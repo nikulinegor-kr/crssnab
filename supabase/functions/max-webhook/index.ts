@@ -1,3 +1,4 @@
+import { verifiedMax } from "../_shared/verifiedCallback.ts";
 // MAX Bot webhook — receives updates from platform-api.max.ru
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -209,7 +210,10 @@ async function handleDeliveryCallback(
   const [prefix, reqId, extra] = payload.split(":");
   if (!reqId) return false;
   const req = await loadRequestMax(supabase, reqId);
-  if (!req) return false;
+  if (!req || !chatId || !messageId) return false;
+  const {data: routes, error: routeError} = await supabase.from("max_groups").select("group_id")
+    .eq("group_id",chatId).eq("organization_id",req.organization_id).eq("is_active",true).limit(1);
+  if (routeError || !routes?.length) return false;
   const { username, fullName, who } = fmtMaxUser(cbUser);
   const now = new Date().toLocaleString("ru-RU");
   const baseText = msgText || `🧾 Заявка: ${req.description ?? ""}`;
@@ -228,7 +232,7 @@ async function handleDeliveryCallback(
   }
 
   if (prefix === "delivok") {
-    const { error: statusError } = await supabase.from("requests").update({ status: "Доставлено" }).eq("id", req.id);
+    const { error: statusError } = await supabase.from("requests").update({ status: "Доставлено" }).eq("id", req.id).eq("organization_id", req.organization_id);
     if (statusError) {
       await sendMessage(chatId, `⚠️ Статус не изменён: ${statusError.message}\nОформите приёмку в CRM.`, supabase);
       return true;
@@ -252,7 +256,7 @@ async function handleDeliveryCallback(
       action: "discrepancy_found",
       description: `🔴 Обнаружено несоответствие — отметил: ${who}, ${now}`,
     });
-    await supabase.from("requests").update({ status: "Несоответствие" }).eq("id", req.id);
+    await supabase.from("requests").update({ status: "Несоответствие" }).eq("id", req.id).eq("organization_id", req.organization_id);
     const newText = `${baseText}\n\n🔴 Обнаружено несоответствие — отметил: ${who}, ${now}\n\nВыберите тип несоответствия:`;
     if (messageId) await editMessage(chatId, messageId, newText, discrepancyTypeKeyboard(req.id), supabase);
     else await sendMessage(chatId, newText, supabase, discrepancyTypeKeyboard(req.id));
@@ -274,7 +278,7 @@ async function handleDeliveryCallback(
     });
     await supabase.from("requests")
       .update({ awaiting_comment_from: `discrepancy:${username || fullName}:${dType}` })
-      .eq("id", req.id);
+      .eq("id", req.id).eq("organization_id", req.organization_id);
     const newText = `${baseText}\n📋 Тип: ${dType}\n\n📝 Опишите проблему следующим сообщением.`;
     if (messageId) await editMessage(chatId, messageId, newText, [], supabase);
     else await sendMessage(chatId, newText, supabase);
@@ -294,7 +298,7 @@ async function handleDeliveryCallback(
     const idx = Number(extra);
     const newStatus = statuses[idx];
     if (!newStatus) return true;
-    const { error: statusError } = await supabase.from("requests").update({ status: newStatus }).eq("id", req.id);
+    const { error: statusError } = await supabase.from("requests").update({ status: newStatus }).eq("id", req.id).eq("organization_id", req.organization_id);
     if (statusError) {
       await sendMessage(chatId, `⚠️ Статус «${newStatus}» не установлен: ${statusError.message}`, supabase);
       return true;
@@ -360,9 +364,8 @@ async function upsertDiscoveredGroup(
 }
 
 Deno.serve(async (req) => {
-  // Log EVERY incoming request immediately, before anything else
   const url = new URL(req.url);
-  console.log(`[max-webhook] ${req.method} ${url.pathname}${url.search} from ${req.headers.get("user-agent") || "?"}`);
+  console.log(`[max-webhook] ${req.method} ${url.pathname} from ${req.headers.get("user-agent") || "?"}`);
 
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -394,9 +397,14 @@ Deno.serve(async (req) => {
     });
   }
 
+
+  if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  if (!verifiedMax(req.headers, Deno.env.get("MAX_WEBHOOK_SECRET"))) {
+    return new Response("Forbidden", { status: 403 });
+  }
   try {
     const update = await req.json();
-    console.log("MAX update (raw):", JSON.stringify(update));
+
 
     await supabase.from("max_webhook_logs").insert({
       event_type: "incoming_raw",
@@ -461,11 +469,14 @@ Deno.serve(async (req) => {
         } else if (callbackPayload.startsWith("taskdone:")) {
           const taskId = callbackPayload.split(":")[1];
           let note = "Не удалось отметить задачу";
-          if (taskId) {
+          const { data: group } = await supabase.from("max_groups")
+            .select("organization_id").eq("group_id", chatIdStr)
+            .eq("notification_type", "incoming").eq("is_active", true).maybeSingle();
+          if (taskId && group?.organization_id) {
             const { data: task } = await supabase
               .from("planner_tasks")
               .select("id, title, status")
-              .eq("id", taskId)
+              .eq("id", taskId).eq("organization_id", group.organization_id)
               .maybeSingle();
             if (!task) {
               note = "Задача не найдена";
@@ -475,7 +486,7 @@ Deno.serve(async (req) => {
               const { error: updErr } = await supabase
                 .from("planner_tasks")
                 .update({ status: "done", completed_at: new Date().toISOString() })
-                .eq("id", taskId);
+                .eq("id", taskId).eq("organization_id", group.organization_id);
               note = updErr ? `Ошибка: ${updErr.message}` : `✅ Выполнено: ${task.title}`;
               if (!updErr && messageId) {
                 await maxFetch(`/messages?message_id=${encodeURIComponent(String(messageId))}`, {

@@ -1,3 +1,4 @@
+import { internalCaller, callbackOrg } from "../_shared/verifiedCallback.ts";
 // invoice-route: handles 2-stage inline button workflow for invoices in
 // the accounting chat. Callbacks:
 //   invroute:{request_id}:pay|to       → first click; show confirm/cancel
@@ -5,7 +6,6 @@
 //   invcancel:{request_id}              → back to initial buttons
 // On confirm "pay" → enqueue invoice.pay_now event ("💰 ОПЛАТИТЬ СЧЁТ" + PDF).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { isServiceCall } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -112,13 +112,10 @@ function userLabel(u?: Body["user"]) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
-  // Вызывается только обработчиками кнопок ботов (service-role). Прямые вызовы пользователей запрещены.
-  if (!isServiceCall(req)) {
-    return new Response(JSON.stringify({ error: "forbidden" }), {
-      status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
 
+  if (!internalCaller(req.headers, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))) {
+    return new Response("Forbidden", { status: 403 });
+  }
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
@@ -132,6 +129,9 @@ Deno.serve(async (req) => {
   if (!request_id || !action || !source) {
     return new Response(JSON.stringify({ error: "missing fields" }), { status: 400, headers: corsHeaders });
   }
+
+  const orgId = await callbackOrg(supabase, body, "invoice");
+  if (!orgId) return new Response("Forbidden", { status: 403 });
 
   // Build the base invoice text via DB helper
   let baseText = "";
@@ -180,7 +180,7 @@ Deno.serve(async (req) => {
     const { data: r, error: rErr } = await supabase
       .from("requests")
       .select("id, organization_id, invoice_routing, invoice_number, description")
-      .eq("id", request_id)
+      .eq("id", request_id).eq("organization_id", orgId)
       .maybeSingle();
     if (rErr || !r) {
       if (source === "telegram") await tgAnswer(callback_id, "Заявка не найдена", true);
@@ -202,13 +202,13 @@ Deno.serve(async (req) => {
     }
 
     const routing = choice === "pay" ? "payment" : "to";
-    const { error: updErr } = await supabase
+    const { data: changed, error: updErr } = await supabase
       .from("requests")
       .update({ invoice_routing: routing, invoice_routed_at: new Date().toISOString() })
-      .eq("id", request_id)
-      .is("invoice_routing", null);
-    if (updErr) {
-      console.error("invoice_routing update failed", updErr);
+      .eq("id", request_id).eq("organization_id", orgId)
+      .is("invoice_routing", null).select("id").maybeSingle();
+    if (updErr || !changed) {
+      return new Response("Routing failed", { status: updErr ? 500 : 409 });
     }
 
     // Audit log

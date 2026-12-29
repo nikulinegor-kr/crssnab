@@ -1,9 +1,9 @@
+import { internalCaller, callbackOrg } from "../_shared/verifiedCallback.ts";
 // assign-executor: invoked by telegram-webhook & max-webhook when a user taps an
 // inline button "assign:{request_id}:{executor_id}". Atomically assigns the executor,
 // flips status to "Новая заявка", logs the audit event, and edits the original
 // incoming-group message to "✅ Исполнитель назначен: {name}".
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { isServiceCall } from "../_shared/callerAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -93,13 +93,10 @@ async function buildAssignedText(
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
-  // Вызывается только обработчиками кнопок ботов (service-role). Прямые вызовы пользователей запрещены.
-  if (!isServiceCall(req)) {
-    return new Response(JSON.stringify({ error: "forbidden" }), {
-      status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
 
+  if (!internalCaller(req.headers, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))) {
+    return new Response("Forbidden", { status: 403 });
+  }
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
@@ -117,11 +114,15 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "missing fields" }), { status: 400, headers: corsHeaders });
   }
 
+  const orgId = await callbackOrg(supabase, body, "assign");
+  if (!orgId) return new Response("Forbidden", { status: 403 });
+
   // Load executor
   const { data: executor, error: execErr } = await supabase
     .from("request_participants")
     .select("id, name, organization_id")
-    .eq("id", executor_id)
+    .eq("id", executor_id).eq("organization_id", orgId)
+    .eq("participant_type", "executor").eq("is_active", true)
     .maybeSingle();
 
   if (execErr || !executor) {
@@ -137,7 +138,7 @@ Deno.serve(async (req) => {
   const { data: current, error: curErr } = await supabase
     .from("requests")
     .select("id, status, executor, organization_id, request_number, description, applicant, contractor")
-    .eq("id", request_id)
+    .eq("id", request_id).eq("organization_id", orgId)
     .maybeSingle();
 
   if (curErr || !current) {
@@ -169,7 +170,7 @@ Deno.serve(async (req) => {
   const { data: updated, error: updErr } = await supabase
     .from("requests")
     .update({ executor: executor.name, status: "Новая заявка" })
-    .eq("id", request_id)
+    .eq("id", request_id).eq("organization_id", orgId)
     .or("executor.is.null,executor.eq.")
     .select("id, executor, status")
     .maybeSingle();
@@ -178,7 +179,7 @@ Deno.serve(async (req) => {
     const { data: again } = await supabase
       .from("requests")
       .select("executor")
-      .eq("id", request_id)
+      .eq("id", request_id).eq("organization_id", orgId)
       .maybeSingle();
     const who = again?.executor || "—";
     const warn = `⚠️ Исполнитель уже выбран: ${who}`;
