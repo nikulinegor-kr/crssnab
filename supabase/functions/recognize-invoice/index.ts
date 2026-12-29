@@ -116,6 +116,7 @@ Use the supplier's legal name. Extract the final quoted total in its ORIGINAL cu
       organizationId: body.organizationId, userId, domain: "finance",
       prompt: systemPrompt + "\n" + userPrompt + (textContent ? "\n---\n" + textContent + "\n---" : ""),
       dataUrl: textContent ? undefined : file, maxOutput: 16000,
+      deepOpenai:body.deepOpenai===true, previous:typeof body.previous==="string"?body.previous.slice(0,30000):undefined,
     }, () => fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       signal: AbortSignal.timeout(60000),

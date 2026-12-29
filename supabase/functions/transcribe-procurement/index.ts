@@ -4,7 +4,7 @@ import { MaterialAccessError, materialErrorResponse } from "../_shared/materialS
 import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
 import { validProcurementWav } from "../_shared/procurementAudio.ts";
 import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
-const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info,x-organization-id","Content-Type":"application/json"};
+const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info,x-organization-id,x-ai-domain","Content-Type":"application/json"};
 Deno.serve(async req=>{
  if(req.method==="OPTIONS") return new Response(null,{headers});
  try {
@@ -18,7 +18,9 @@ Deno.serve(async req=>{
   if(!key||!api||Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true"||!Number.isSafeInteger(fee)||fee<1||fee>1000000)
     throw new MaterialAccessError(503,"Транскрипция и её бюджет не настроены.");
   const ledger=createClient(url,key);
-  const access=await ledger.rpc("intelligence_domain_allowed",{p_org:org,p_user:userId,p_domain:"procurement"});
+  const domain=req.headers.get("x-ai-domain")??"procurement";
+  if(!["procurement","logistics"].includes(domain)) throw new MaterialAccessError(400,"Некорректный профиль.");
+  const access=await ledger.rpc("intelligence_domain_allowed",{p_org:org,p_user:userId,p_domain:domain});
   if(access.error||access.data!==true) throw new MaterialAccessError(403,"Нет доступа к AI.");
   if(Number(req.headers.get("content-length")??0)>1920044) throw new MaterialAccessError(413,"Запись слишком большая.");
   // Bound streaming input even if Content-Length is missing.

@@ -22,7 +22,7 @@ async function toWav(file:File):Promise<ArrayBuffer> {
   samples.forEach((s,i)=>view.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,s))*32767),true));
   return buffer;
 }
-export function ProcurementVoiceInput({organizationId,onText,compact=false,disabled=false}:{organizationId:string;onText:(text:string)=>void;compact?:boolean;disabled?:boolean}) {
+export function ProcurementVoiceInput({organizationId,onText,compact=false,disabled=false,domain="procurement"}:{organizationId:string;onText:(text:string)=>void;compact?:boolean;disabled?:boolean;domain?:"procurement"|"logistics"}) {
  const [file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [recording,setRecording]=useState(false),[starting,setStarting]=useState(false);
  const recorder=useRef<MediaRecorder|null>(null), stream=useRef<MediaStream|null>(null);
@@ -37,7 +37,7 @@ export function ProcurementVoiceInput({organizationId,onText,compact=false,disab
    try{
      const wav=await toWav(source);
      const {data,error}=await supabase.functions.invoke("transcribe-procurement",{
-       body:wav as any,headers:{"Content-Type":"audio/wav","x-organization-id":organizationId}
+       body:wav as any,headers:{"Content-Type":"audio/wav","x-organization-id":organizationId,"x-ai-domain":domain}
      });
      if(error||typeof data?.text!=="string")throw new Error("Транскрипция недоступна. Проверьте настройки и бюджет AI.");
      if(mounted.current){onText(data.text);setFile(null);}

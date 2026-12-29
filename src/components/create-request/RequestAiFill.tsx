@@ -35,6 +35,7 @@ export function RequestAiFill({form,organizationId,disabled,editing=false,object
   const [duplicates,setDuplicates]=useState<Array<{id:string;description:string;status:string}>>([]);
   const [equipment,setEquipment]=useState<Record<string,string>>({}),[contracts,setContracts]=useState<Record<string,string>>({});
   const [message,setMessage]=useState("");
+  const lastInput=useRef<{voice?:string;file?:File;source:string;result?:string}|null>(null);
   const [clarifications,setClarifications]=useState<Array<{field:Field;options:Array<{value:string;label:string}>}>>([]);
   const valueFor=(field:Field,value:string)=>{
     if(!numeric.has(field))return value;
@@ -56,10 +57,10 @@ export function RequestAiFill({form,organizationId,disabled,editing=false,object
       setRows([]);setPositions([]);setMessage("Выбранные изменения применены.");setError("");
     }catch(e){setError(e instanceof Error?e.message:"Проверьте предложения.");}
   };
-  const generate=async(voice?:string,file?:File)=>{
+  const generate=async(voice?:string,file?:File,deepOpenai=false,original?:string)=>{
     if(!organizationId||busy)return;
     const title=String(form.getValues("description")??"");
-    const source=voice||intakeText.trim()||(!file?title:"");
+    const source=original??(voice||intakeText.trim()||(!file?title:""));
     if(!source.trim()&&!file)return;
     setBusy(true);setError("");setMessage("");setRows([]);setPositions([]);setReason("");setClarifications([]);
     try{
@@ -79,8 +80,10 @@ export function RequestAiFill({form,organizationId,disabled,editing=false,object
         }
       }
       const current=Object.fromEntries((Object.keys(labels) as Field[]).map(k=>[k,form.getValues(k)]));
-      const {data,error:invokeError}=await supabase.functions.invoke("ai-request-fill",{body:{organizationId,text:text.slice(0,30000),dataUrl,current,voiceCorrection:!!voice}});
+      const previous=deepOpenai?lastInput.current?.result:undefined;
+      const {data,error:invokeError}=await supabase.functions.invoke("ai-request-fill",{body:{organizationId,text:text.slice(0,30000),dataUrl,current,voiceCorrection:!!voice,deepOpenai,previous}});
       if(invokeError||!data?.fields)throw new Error("AI недоступен. Ручное заполнение остаётся доступным.");
+      lastInput.current={voice,file,source,result:JSON.stringify(data.fields).slice(0,30000)};
       const eq=Object.fromEntries((data.equipment??[]).map((e:any)=>[e.id,[e.brand,e.model,e.plate_number].filter(Boolean).join(" · ")])) as Record<string,string>;
       setEquipment(eq);
       setContracts(Object.fromEntries((data.objects??[]).filter((o:any)=>o.contract_number).map((o:any)=>[o.id,o.contract_number])));
@@ -103,7 +106,7 @@ export function RequestAiFill({form,organizationId,disabled,editing=false,object
       setStock(Array.isArray(data.stock)?data.stock:[]);
       setPositions(normalizeRecognizedItems(data.fields.items).map(p=>({...p,selected:!items.length})));
       setMessage(applied?"Новые поля заполнены. Проверьте форму.":next.length?"Проверьте предложенные изменения ниже.":"Новых значений не найдено.");
-      if(file&&!voice) onIntakeFile?.(file);
+      if(file&&!voice&&!deepOpenai) onIntakeFile?.(file);
     }catch(e){setError(e instanceof Error?e.message:"Не удалось заполнить форму.");}
     finally{setBusy(false);}
   };
@@ -131,6 +134,8 @@ export function RequestAiFill({form,organizationId,disabled,editing=false,object
         <ProcurementVoiceInput organizationId={organizationId} compact disabled={disabled||busy} onText={v=>{setIntakeText(v);void generate(v);}} />
       </div>
     </div>
+    {lastInput.current&&<Button type="button" variant="outline" size="sm" disabled={busy||disabled}
+      onClick={()=>{const last=lastInput.current;if(last)void generate(last.voice,last.file,true,last.source);}}>Углубить через OpenAI</Button>}
     {message&&<p role="status" className="text-sm">{message}</p>}
     {reason&&<p className="text-xs text-muted-foreground">Основание приоритета: {reason}</p>}
     {selectedObject&&contracts[selectedObject]&&<p className="text-xs text-muted-foreground">Контракт объекта: {contracts[selectedObject]}</p>}

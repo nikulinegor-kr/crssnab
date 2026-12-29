@@ -201,3 +201,14 @@ test("document gateway fails closed for unsupported providers", async () => {
     dataUrl: "data:application/pdf;base64,YWJj", inputTokenCeiling: 1000000 })).rejects.toMatchObject({ status: 503 });
   expect(f.providerCalls()).toBe(0);
 });
+
+test("explicit OpenAI deepening reserves the OpenAI profile without fallback",async()=>{
+ const calls:string[]=[];
+ const ledger={rpc:async(name:string)=>{calls.push(name);return {error:null,data:name==="intelligence_domain_allowed"?true:
+   name==="reserve_intelligence_deep_usage"?[{reservation_id:"r",provider:"openai",model:"approved",max_output_tokens:128}]:null};}};
+ const fetcher=(async(url:any)=>{expect(url).toBe("https://api.openai.com/v1/chat/completions");
+  return Response.json({choices:[{message:{content:"Ответ"},finish_reason:"stop"}],usage:{prompt_tokens:10,completion_tokens:5}});}) as typeof fetch;
+ await intelligenceClaude({ledger,organizationId:"org",userId:"user",domain:"crm",profile:"work",deepOpenai:true,
+  providers:{openai:{key:"test",models:["approved"]}},fetcher,body:{messages:[{role:"user",content:"Вопрос и предыдущий ответ"}]}});
+ expect(calls).toEqual(["intelligence_domain_allowed","reserve_intelligence_deep_usage","settle_intelligence_usage"]);
+});

@@ -10,7 +10,7 @@ import { selectedRequestDetails, executeIntelligenceTool, intelligenceTools, int
 
 const headers = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info", "Content-Type":"application/json" };
 const schema = z.object({
-  organizationId:z.string().uuid(),
+  organizationId:z.string().uuid(), deepOpenai:z.boolean().optional(),
   messages:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().min(1).max(10000)})).min(1).max(20),
   page:z.string().max(200).optional(),
   requestIds:z.array(z.string().uuid()).max(20).optional(),
@@ -23,7 +23,7 @@ Deno.serve(async req => {
     const {db,userId,url}=await materialUserClient(req);
     const parsed=schema.safeParse(await req.json().catch(()=>null));
     if(!parsed.success)throw new MaterialAccessError(400,"Проверьте вопрос.");
-    const {organizationId,messages,page,requestIds,conversationId}=parsed.data;
+    const {organizationId,messages,page,requestIds,conversationId,deepOpenai}=parsed.data;
     if(messages.at(-1)?.role!=="user")throw new MaterialAccessError(400,"Ожидается вопрос пользователя.");
     const membership=await db.rpc("user_has_org_access",{_user_id:userId,_org_id:organizationId});
     if(membership.error)throw new MaterialAccessError(503,"Проверка прав недоступна.");
@@ -57,7 +57,7 @@ Deno.serve(async req => {
     const drafts:RequestDraft[]=[]; let answer="";
     for(let round=0;round<4;round++){
       const result=await intelligenceClaude({ledger,organizationId,userId,profile:intelligenceProfile(domain,"chat"),domain,
-        body:{system,tools:intelligenceTools,messages:conversation},providers});
+        deepOpenai, body:{system,tools:intelligenceTools,messages:conversation},providers});
       if(!Array.isArray(result.content))throw new MaterialAccessError(502,"Некорректный ответ AI.");
       const calls=result.content.filter((b:any)=>b.type==="tool_use");
       if(!calls.length){answer=result.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");break;}

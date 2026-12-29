@@ -14,7 +14,9 @@ type Profile = { profile: typeof profiles[number]; provider: string; model: stri
 type Instruction = { domain: string; version: number; content: string };
 type Data = {
   features: Array<{domain:string;enabled:boolean}>;
-  limits: null | { monthly_budget_micro_usd: number; user_budget_micro_usd: number };
+  limits: null | { monthly_budget_micro_usd: number; user_budget_micro_usd: number; lovable_budget_micro_usd?: number };
+  lovable?: {keyConfigured:boolean;rates:Record<string,{input:number;output:number}>};
+  providerUsage?: Array<{provider:string;requests:number;charged_micro_usd:number}>;
   profiles: Array<{ profile: string; provider: string; model: string; input_micro_usd_per_million: number; output_micro_usd_per_million: number; max_output_tokens: number }>;
   instructions: Instruction[]; users: Array<{id:string;name:string}>; access: Array<{user_id:string;domain:string;allowed:boolean}>; models: Record<string, string[]>; knowledge: Array<{id:string;title:string;content:string}>;
   openai: { keyConfigured: boolean; rates: Record<string, { input: number; output: number }> };
@@ -30,6 +32,7 @@ const micros = (s: string) => {
 };
 export function IntelligenceSettings({ organizationId }: { organizationId: string }) {
   const [data, setData] = useState<Data | null>(null);
+  const [lovableBudget,setLovableBudget]=useState("0");
   const [monthly, setMonthly] = useState(""); const [perUser, setPerUser] = useState("");
   const [rows, setRows] = useState<Profile[]>([]); const [domain, setDomain] = useState<string>("crm");
   const [accessUser, setAccessUser] = useState(""); const [accessDomain, setAccessDomain] = useState("crm"); const [accessAllowed, setAccessAllowed] = useState(true);
@@ -55,6 +58,7 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
     setData(result);
     const firstOpenAi = result.profiles.find(p => p.provider === "openai" && profiles.includes(p.profile as typeof profiles[number]));
     if (firstOpenAi) setTestProfile(firstOpenAi.profile as typeof profiles[number]);
+    setLovableBudget(dollars(result.limits?.lovable_budget_micro_usd??0));
     setMonthly(result.limits ? dollars(result.limits.monthly_budget_micro_usd) : "");
     setPerUser(result.limits ? dollars(result.limits.user_budget_micro_usd) : "");
     setRows(profiles.map(profile => {
@@ -113,11 +117,22 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
         {connectionResult && <p role={connectionResult.ok ? "status" : "alert"} className={connectionResult.ok ? "text-sm" : "text-sm text-destructive"}>{connectionResult.text}</p>}
       </section>
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => {
-        await invoke({ action: "configure", monthly: micros(monthly), perUser: micros(perUser),
+        await invoke({ action: "configure", monthly: micros(monthly), perUser: micros(perUser), lovableBudget: lovableBudget.trim()==="0"?0:micros(lovableBudget),
           profiles: rows.map(r => ({ ...r, input_rate: micros(r.input_rate), output_rate: micros(r.output_rate) })) });
         await load();
       }); }}>
         <h3 className="font-semibold">Бюджет и модели</h3>
+        <p className="text-sm text-muted-foreground">Лимиты организации и сотрудника относятся к OpenAI. Для Lovable AI задайте отдельный предел. Ноль отключает платные запросы.</p>
+        <div className="space-y-1"><Label htmlFor="lovable-budget">Лимит Lovable AI, USD/месяц</Label>
+          <Input id="lovable-budget" type="number" min="0" step="0.000001" required value={lovableBudget} onChange={e=>setLovableBudget(e.target.value)}/></div>
+        <p className="text-sm text-muted-foreground">Lovable AI · {data.lovable?.keyConfigured?"серверный доступ настроен":"серверный доступ не настроен"}</p>
+        {data.providerUsage?.map(u=><p key={u.provider} className="text-sm">{u.provider} · {u.requests} запросов · ${(u.charged_micro_usd/1e6).toFixed(4)} (расчёт)</p>)}
+        <Button type="button" variant="outline" disabled={!data.lovable?.keyConfigured||!data.models.lovable?.length||!data.models.openai?.length}
+          onClick={()=>{const model=data.models.lovable[0],rate=data.lovable!.rates[model]; if(!rate)return;
+            setRows(old=>old.map(r=>r.profile==="complex"?{...r,provider:"openai",model:data.models.openai.includes(r.model)?r.model:data.models.openai[0],...openAiRates(data.models.openai.includes(r.model)?r.model:data.models.openai[0])}:
+              {...r,provider:"lovable",model,input_rate:dollars(rate.input),output_rate:dollars(rate.output)}));}}>
+          Выбрать гибридные профили
+        </Button>
         <p className="text-sm text-muted-foreground">Расходы учитываются в долларах США. Тарифы вводятся за миллион токенов.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="ai-monthly">Бюджет организации, USD/месяц</Label><Input id="ai-monthly" type="number" min="0.000001" step="0.000001" required value={monthly} onChange={e => setMonthly(e.target.value)} /></div>
@@ -130,17 +145,17 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
             <div className="space-y-1"><Label htmlFor={`provider-${i}`}>Провайдер</Label>
               <select id={`provider-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.provider} onChange={e => {
                 const provider = e.target.value, model = data.models[provider]?.[0] ?? "";
-                change(i, { provider, model, ...(provider === "openai" ? openAiRates(model) : { input_rate: "", output_rate: "" }) });
+                change(i, { provider, model, ...(provider === "openai" ? openAiRates(model) : data.lovable?.rates[model] ? {input_rate:dollars(data.lovable.rates[model].input),output_rate:dollars(data.lovable.rates[model].output)} : { input_rate: "", output_rate: "" }) });
               }}>
                 <option value="">Выберите</option>{Object.keys(data.models).map(p => <option key={p} value={p}>{p}</option>)}
               </select></div>
             <div className="space-y-1"><Label htmlFor={`model-${i}`}>Модель</Label>
-              <select id={`model-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.model} onChange={e => change(i, { model: e.target.value, ...(r.provider === "openai" ? openAiRates(e.target.value) : {}) })}>
+              <select id={`model-${i}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={r.model} onChange={e => change(i, { model: e.target.value, ...(r.provider === "openai" ? openAiRates(e.target.value) : data.lovable?.rates[e.target.value] ? {input_rate:dollars(data.lovable.rates[e.target.value].input),output_rate:dollars(data.lovable.rates[e.target.value].output)} : {}) })}>
                 <option value="">Выберите модель</option>{(data.models[r.provider] ?? []).map(m => <option key={m} value={m}>{m}</option>)}
               </select></div>
             {(["input_rate", "output_rate"] as const).map(key => <div key={key} className="space-y-1">
               <Label htmlFor={`${key}-${i}`}>{key === "input_rate" ? "Вход, USD" : "Выход, USD"}</Label>
-              <Input id={`${key}-${i}`} type="number" min="0.000001" step="0.000001" required readOnly={r.provider === "openai"} value={r[key]} onChange={e => change(i, { [key]: e.target.value })} />
+              <Input id={`${key}-${i}`} type="number" min="0.000001" step="0.000001" required readOnly={r.provider === "openai"||r.provider==="lovable"} value={r[key]} onChange={e => change(i, { [key]: e.target.value })} />
             </div>)}
             <div className="space-y-1"><Label htmlFor={`tokens-${i}`}>Лимит ответа</Label><Input id={`tokens-${i}`} type="number" min={2048} max={16000} value={r.max_output_tokens} onChange={e => change(i, { max_output_tokens: Number(e.target.value) })} /></div>
           </div>

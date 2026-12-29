@@ -5,11 +5,16 @@ export const openAiCatalog: Record<string, { input: number; output: number }> = 
   "gpt-6-luna": { input: 100000, output: 500000 },
   "gpt-6.2-sol": { input: 2000000, output: 10000000 },
 };
+// Standard text estimates per million tokens in micro-USD. Verify against workspace AI usage.
+export const lovableCatalog: Record<string, { input: number; output: number }> = {
+  "google/gemini-3.1-flash-lite": { input: 250000, output: 1500000 },
+};
 export function intelligenceProviders(get: (name: string) => string | undefined): ProviderConfig {
   const models = (name: string) => (get(name) ?? "").split(",").map(s => s.trim()).filter(Boolean);
   return {
     anthropic: { key: get("ANTHROPIC_API_KEY") ?? "", models: models("CRSS_ANTHROPIC_MODELS") },
-    lovable: { key: get("LOVABLE_API_KEY") ?? "", models: models("CRSS_LOVABLE_MODELS") },
+    lovable: { key: get("LOVABLE_API_KEY") ?? "", models: (get("CRSS_LOVABLE_MODELS") ?? Object.keys(lovableCatalog).join(","))
+      .split(",").map(s => s.trim()).filter(s => Object.prototype.hasOwnProperty.call(lovableCatalog,s)) },
     openai: { key: get("OPENAI_API_KEY") ?? "", models: (get("CRSS_OPENAI_MODELS") ?? Object.keys(openAiCatalog).join(","))
       .split(",").map(s => s.trim()).filter(s => Object.prototype.hasOwnProperty.call(openAiCatalog, s)) },
   };

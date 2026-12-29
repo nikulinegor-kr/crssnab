@@ -1,3 +1,4 @@
+import { LogisticsReconciliation } from "./LogisticsReconciliation";
 import { CarrierShipmentRow } from "./CarrierShipmentRow";
 import { type MouseEvent, useState } from "react";
 import { format } from "date-fns";
@@ -215,6 +216,7 @@ export function RequestShipmentsPanel({ requestId, organizationId, canEdit = tru
 
   return (
     <div className="space-y-3 rounded-lg border bg-card p-3 sm:p-4">
+      <LogisticsReconciliation requestId={requestId} organizationId={organizationId} revision={shipments.map(s=>s.id+":"+s.updated_at).join("|")}/>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-sm font-semibold">Перевозки по заявке</div>
         {canEdit && (

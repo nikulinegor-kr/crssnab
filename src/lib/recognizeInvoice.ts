@@ -11,7 +11,7 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "all", prepareForZrs = false) {
+export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "all", prepareForZrs = false, options?:{deepOpenai:boolean;previous:string}) {
   const extension = file.name.split(".").pop()?.toLowerCase() || "";
   const isSpreadsheet = ["xlsx", "xls", "csv", "ods"].includes(extension);
   let body: Record<string, unknown>;
@@ -33,7 +33,7 @@ export async function recognizeInvoiceFile(file: File, mode: "all" | "items" = "
     };
   }
 
-  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body: { ...body, organizationId: localStorage.getItem("currentOrganizationId") } });
+  const { data, error } = await supabase.functions.invoke("recognize-invoice", { body: { ...body, ...options, organizationId: localStorage.getItem("currentOrganizationId") } });
   if (error) throw new Error(await getFunctionErrorMessage(error, "Не удалось обработать документ"));
   if (data?.error) throw new Error(data.error);
   let preparedFile: File | null = null;

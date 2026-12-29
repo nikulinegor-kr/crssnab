@@ -97,6 +97,9 @@ function Assistant({ organizationId }: { organizationId: string }) {
           {messages.map((m, i) => <div key={i} className={m.role === "user" ? "rounded-lg bg-muted p-3" : "rounded-lg border p-3"}>
             <p className="mb-1 text-xs font-medium text-muted-foreground">{m.role === "user" ? "Вы" : "CRSS Intelligence"}</p>
             <div className="prose prose-sm max-w-none break-words text-foreground"><ReactMarkdown>{m.content}</ReactMarkdown></div>
+            {m.role === "assistant" && i === messages.length - 1 && <Button type="button" variant="outline" size="sm" className="mt-2"
+              disabled={isLoading} onClick={()=>void sendMessage("Углуби предыдущий ответ, используя исходный вопрос и доступные источники.",organizationId,
+                {pageName:"",url:location.pathname,requestIds},true)}>Углубить через OpenAI</Button>}
           </div>)}
           {drafts.map((d, i) => <div key={i} className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">{d.description}</p><p className="text-xs text-muted-foreground">{d.quantity} {d.unit}</p>
