@@ -6927,6 +6927,10 @@ export type Database = {
         Args: { _org_id: string; _user_id: string }
         Returns: boolean
       }
+      user_can_read_org_requests: {
+        Args: { _org_id: string; _user_id: string }
+        Returns: boolean
+      }
       user_can_see_all_tasks: {
         Args: { _org_id: string; _user_id: string }
         Returns: boolean

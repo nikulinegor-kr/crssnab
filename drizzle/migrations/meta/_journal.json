@@ -386,6 +386,13 @@
       "when": 1798529702620,
       "tag": "0054_preserve_guarded_material_purchase_creation",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798530055306,
+      "tag": "0055_restrict_editor_request_reads",
+      "breakpoints": true
     }
   ]
 }
