@@ -106,7 +106,7 @@ async function runIntelligence(options: GatewayOptions, document?: { url: string
           ...(reservation.model === "gpt-6-luna" ? { reasoning_effort: "none" } : {}) }),
         messages: [{ role: "user", content: [
           { type: "text", text: String((body.messages as any[])[0].content) },
-          ...(!lovable && document.url.startsWith("data:application/pdf;")
+          ...(document.url.startsWith("data:application/pdf;")
             ? [{ type: "file", file: { filename: "document.pdf", file_data: document.url } }]
             : [{ type: "image_url", image_url: { url: document.url } }]),
         ] }],

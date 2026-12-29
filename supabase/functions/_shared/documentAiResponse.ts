@@ -11,6 +11,8 @@ type DocumentRequest = {
 
 // Call only after the endpoint has checked the user's access to the source document.
 export async function documentAiResponse(input: DocumentRequest, legacy: () => Promise<Response>): Promise<Response> {
+  if (input.deepOpenai && Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") !== "true")
+    throw new MaterialAccessError(503,"Шлюз AI отключён.");
   if (!input.deepOpenai && Deno.env.get("CRSS_DOCUMENT_GATEWAY_ENABLED") !== "true" &&
       Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED") !== "true") return legacy();
   const url = Deno.env.get("SUPABASE_URL");

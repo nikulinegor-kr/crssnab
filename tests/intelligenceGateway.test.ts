@@ -158,7 +158,7 @@ test("document gateway reserves context and forwards validated PDF only to Lovab
     expect(url).toBe("https://ai.gateway.lovable.dev/v1/chat/completions");
     const body = JSON.parse(init.body);
     expect(body.max_tokens).toBe(500);
-    expect(body.messages[0].content[1].image_url.url).toBe("data:application/pdf;base64,YWJj");
+    expect(body.messages[0].content[1]).toEqual({type:"file",file:{filename:"document.pdf",file_data:"data:application/pdf;base64,YWJj"}});
     return Response.json({ choices: [{ finish_reason: "length", message: { content: "[]" } }], usage: { prompt_tokens: 100, completion_tokens: 50 } });
   }) as typeof fetch;
   const result = await intelligenceDocument({ ledger, organizationId: "org", userId: "user", profile: "complex",
