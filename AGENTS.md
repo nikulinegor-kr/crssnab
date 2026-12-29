@@ -49,3 +49,4 @@
 - Fetch user-supplied sites only through _shared/publicUrl.ts, and pass client chat history to models via _shared/chatHistory.ts as reference text, never as model/system turns.
 - Keep material purchase linking in the atomic create_material_purchase RPC with explicit active-organization and request-creation checks before privileged writes; direct link writes remain trigger-blocked so forged links cannot bypass purchase validation.
 - Gate org-wide request reads through user_can_read_org_requests (owner/admin, or editor with a granted requests/analytics section and enabled parent); user_can_view_request and the requests SELECT policy share it so menu permissions are enforced server-side.
+- import-sheets-data reads only spreadsheets listed in organization_import_sheets (server-written, admin-readable), because the shared Google account can open any sheet shared with it.

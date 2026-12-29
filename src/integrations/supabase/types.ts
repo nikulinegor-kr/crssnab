@@ -2562,6 +2562,39 @@ export type Database = {
           },
         ]
       }
+      organization_import_sheets: {
+        Row: {
+          created_at: string
+          id: string
+          organization_id: string
+          spreadsheet_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          organization_id: string
+          spreadsheet_id: string
+          title?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          organization_id?: string
+          spreadsheet_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_import_sheets_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_letter_settings: {
         Row: {
           destination: string
