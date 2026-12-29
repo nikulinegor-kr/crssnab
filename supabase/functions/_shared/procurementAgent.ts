@@ -22,6 +22,13 @@ export function searchSources(output: unknown): SearchSource[] {
   }
   return [...found.values()].slice(0,20);
 }
+export function completedSearch(status: unknown, output: unknown) {
+  if (status !== "completed" || !Array.isArray(output)) return null;
+  const text = output.filter(o => o?.type === "message").flatMap(o => Array.isArray(o.content) ? o.content : [])
+    .filter(p => p?.type === "output_text" && typeof p.text === "string").map(p => p.text).join("\n");
+  const sources = searchSources(output);
+  return text.trim() && sources.length ? { text, sources } : null;
+}
 export function rfqDraft(product: string, quantity: unknown, unit: unknown) {
   return `Добрый день! Просим предоставить коммерческое предложение на ${product}${quantity ? ` в количестве ${quantity} ${unit || ""}` : ""}. Укажите производителя, артикул, цену с НДС, наличие, срок и условия поставки, условия оплаты. Спасибо!`;
 }
