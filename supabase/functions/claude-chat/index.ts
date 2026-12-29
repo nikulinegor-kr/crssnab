@@ -8,7 +8,7 @@ import { routeIntelligence } from "../_shared/intelligenceRouting.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
-import { callClaude } from "../_shared/claude.ts";
+import { assistantProvider, callAssistantModel } from "../_shared/claude.ts";
 Deno.serve(async req=>{
  const json=(error:string,status:number)=>new Response(JSON.stringify({error}),{status,headers:{...corsHeaders,"Content-Type":"application/json"}});
  if(req.method==="OPTIONS")return new Response("ok",{headers:corsHeaders});
@@ -29,6 +29,6 @@ Deno.serve(async req=>{
    const text=reply.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");
    return new Response(`data: ${JSON.stringify({choices:[{delta:{content:text},index:0}]})}\n\ndata: [DONE]\n\n`,{headers:{...corsHeaders,"Content-Type":"text/event-stream"}});
  }
- const key=Deno.env.get("ANTHROPIC_API_KEY");if(!key)return json("Claude ожидает настройки",503);
- const reply=await callClaude(key,{system:"Отвечай кратко по-русски. Данные CRM не предоставлены: не выдумывай факты, цены, сроки, поставщиков. Для заявки используйте помощника в её карточке.",messages});const text=reply.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");return new Response(`data: ${JSON.stringify({choices:[{delta:{content:text},index:0}]})}\n\ndata: [DONE]\n\n`,{headers:{...corsHeaders,"Content-Type":"text/event-stream"}});}catch(e){if(e instanceof IntelligenceGatewayError)return json(e.message,e.status);return materialErrorResponse(e,corsHeaders);}
+ const target=assistantProvider(name=>Deno.env.get(name));if(!target)return json("AI ожидает настройки",503);
+ const reply=await callAssistantModel(target,{system:"Отвечай кратко по-русски. Данные CRM не предоставлены: не выдумывай факты, цены, сроки, поставщиков. Для заявки используйте помощника в её карточке.",messages});const text=reply.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");return new Response(`data: ${JSON.stringify({choices:[{delta:{content:text},index:0}]})}\n\ndata: [DONE]\n\n`,{headers:{...corsHeaders,"Content-Type":"text/event-stream"}});}catch(e){if(e instanceof IntelligenceGatewayError)return json(e.message,e.status);return materialErrorResponse(e,corsHeaders);}
 });

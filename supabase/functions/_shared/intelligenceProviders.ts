@@ -26,6 +26,21 @@ export function openAiPayload(body: Record<string, any>, model: string, maxToken
     }
     const blocks = message.content;
     const texts = blocks.filter(b => b.type === "text").map(b => b.text).join("\n");
+    // Attached files (base64 image or PDF) travel as OpenAI content parts; the gateway rejects them earlier.
+    const media = blocks.filter(b => ["image", "document"].includes(b.type));
+    if (media.length) {
+      if (blocks.length !== media.length + blocks.filter(b => b.type === "text").length || media.some(b => b.source?.type !== "base64"))
+        throw new Error("unsupported message block");
+      messages.push({ role: message.role, content: [
+        ...media.map(b => {
+          const url = `data:${b.source.media_type};base64,${b.source.data}`;
+          return b.type === "image" ? { type: "image_url", image_url: { url } }
+            : { type: "file", file: { filename: "document.pdf", file_data: url } };
+        }),
+        ...(texts ? [{ type: "text", text: texts }] : []),
+      ] });
+      continue;
+    }
     const calls = blocks.filter(b => b.type === "tool_use").map(b => ({
       id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input) },
     }));

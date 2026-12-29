@@ -7,7 +7,7 @@ import { MaterialAccessError } from "../_shared/materialStatementAccess.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
-import { callClaude } from "../_shared/claude.ts";
+import { assistantProvider, callAssistantModel } from "../_shared/claude.ts";
 import { extractAttachedInvoice } from "../_shared/invoiceExtract.ts";
 import { bearerToken, checkAssistantLimit, ASSISTANT_SYSTEM, assistantTools, executeRequestTool, sanitizeProposal } from "../_shared/requestAssistant.ts";
 const schema=z.object({request_id:z.string().uuid(),action:z.enum(["summary","supplier_letter","next_step","chat","parse_invoice"]),file_path:z.string().min(1).max(2000).optional(),force:z.boolean().optional(),conversation_id:z.string().uuid().optional(),messages:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().max(10000)})).max(30).optional(),letter_type:z.enum(["quote","shipment","invoice"]).optional(),supplier_id:z.string().uuid().optional()});
@@ -36,7 +36,7 @@ Deno.serve(async req=>{
   const {count,error:countError}=await db.from("ai_messages").select("id,ai_conversations!inner(user_id)",{count:"exact",head:true}).eq("ai_conversations.user_id",userId).eq("role","user").gte("created_at",new Date(Date.now()-3600000).toISOString());
   if(countError)throw new Error("Не удалось проверить лимит Claude.");
   try{checkAssistantLimit(count??0);}catch(e){return json({error:(e as Error).message},429);}
-  const apiKey=Deno.env.get("ANTHROPIC_API_KEY")??"";if(!apiKey&&Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true")return json({error:"Claude ожидает настройки ключа."},503);
+  const target=assistantProvider(name=>Deno.env.get(name));const apiKey=target?.key??"";if(!target&&Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true")return json({error:"AI-помощник ожидает настройки ключа."},503);
   const title="Обсуждение заявки";
   let conversationId=input.conversation_id;
   if(conversationId){const {data,error}=await db.from("ai_conversations").select("id").eq("id",conversationId).eq("user_id",userId).eq("organization_id",request.organization_id).eq("request_id",request.id).maybeSingle();if(error||!data)return json({error:"Диалог не принадлежит этой заявке."},403);}
@@ -48,7 +48,7 @@ Deno.serve(async req=>{
   const gatewayEnabledForInvoice=Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")==="true";
   if(input.action==="parse_invoice"&&input.file_path&&!apiKey&&!gatewayEnabledForInvoice)return json({error:"Распознавание счёта ожидает настройки AI."},503);
   const invoiceCall=async (key:string,body:Record<string,unknown>)=>{
-   if(!gatewayEnabledForInvoice)return callClaude(key,body);
+   if(!gatewayEnabledForInvoice){if(!target)throw new Error("Распознавание счёта ожидает настройки AI.");return callAssistantModel(target,body);}
    const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
    const url=Deno.env.get("SUPABASE_URL");
    const content=(body.messages as any[])?.[0]?.content;
@@ -62,7 +62,7 @@ Deno.serve(async req=>{
   if(!messageKey)throw new Error("Хранилище ответов недоступно.");
   const messageServer=createClient(Deno.env.get("SUPABASE_URL")??"",messageKey);
   if(input.action==="parse_invoice"&&input.file_path){const result=await extractAttachedInvoice(db,request,userId,input.file_path,Boolean(input.force),apiKey,invoiceCall,async row=>{
-   row.extraction_provider=gatewayEnabledForInvoice?"lovable":"anthropic";
+   row.extraction_provider=gatewayEnabledForInvoice?"lovable":target?.provider??"anthropic";
    const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");if(!key)throw new Error("Хранилище результатов недоступно.");
    const server=createClient(Deno.env.get("SUPABASE_URL")??"",key);
    const {error}=await server.from("request_invoice_extracts").upsert(row,{onConflict:"request_id,file_path"});
@@ -102,7 +102,7 @@ Deno.serve(async req=>{
    if (gatewayEnabled && ledger) {
     const providers=intelligenceProviders(name=>Deno.env.get(name));
     response=await intelligenceClaude({ledger,organizationId:request.organization_id,userId,profile:intelligenceProfile(domain,input.action),domain,body:payload,providers});
-   } else response=await callClaude(apiKey,payload);usage.input_tokens+=response.usage?.input_tokens??0;usage.output_tokens+=response.usage?.output_tokens??0;
+   } else {if(!target)throw new Error("AI-помощник ожидает настройки ключа.");response=await callAssistantModel(target,payload);}usage.input_tokens+=response.usage?.input_tokens??0;usage.output_tokens+=response.usage?.output_tokens??0;
    messages.push({role:"assistant",content:response.content});
    const calls=response.content.filter((b:any)=>b.type==="tool_use");
    if(!calls.length){text=response.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");break;}
