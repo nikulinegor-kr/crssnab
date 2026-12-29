@@ -704,6 +704,7 @@ export type Database = {
       }
       ai_intelligence_limits: {
         Row: {
+          lovable_budget_micro_usd: number
           monthly_budget_micro_usd: number
           organization_id: string
           updated_at: string
@@ -711,12 +712,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          lovable_budget_micro_usd?: number
           monthly_budget_micro_usd: number
           organization_id: string
           updated_at?: string
           user_budget_micro_usd: number
         }
         Update: {
+          lovable_budget_micro_usd?: number
           monthly_budget_micro_usd?: number
           organization_id?: string
           updated_at?: string
@@ -1341,6 +1344,42 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "conversations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_automation_events: {
+        Row: {
+          agent: string
+          created_at: string
+          entity_id: string | null
+          event_key: string
+          id: string
+          organization_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent: string
+          created_at?: string
+          entity_id?: string | null
+          event_key: string
+          id?: string
+          organization_id: string
+        }
+        Update: {
+          agent?: string
+          created_at?: string
+          entity_id?: string | null
+          event_key?: string
+          id?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_automation_events_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -7138,6 +7177,20 @@ export type Database = {
         }
         Returns: undefined
       }
+      configure_intelligence_hybrid: {
+        Args: {
+          p_lovable: number
+          p_monthly: number
+          p_org: string
+          p_profiles: Json
+          p_user: number
+        }
+        Returns: undefined
+      }
+      configure_lovable_budget: {
+        Args: { p_budget: number; p_org: string }
+        Returns: undefined
+      }
       confirm_intelligence_task: {
         Args: { p_hash: string; p_id: string; p_patch?: Json }
         Returns: string
@@ -7336,6 +7389,14 @@ export type Database = {
           requests: number
         }[]
       }
+      intelligence_usage_by_provider: {
+        Args: { p_org: string }
+        Returns: {
+          charged_micro_usd: number
+          provider: string
+          requests: number
+        }[]
+      }
       is_client: { Args: { _user_id: string }; Returns: boolean }
       is_telegram_configured: { Args: { _org_id: string }; Returns: boolean }
       log_audit_event: {
@@ -7348,6 +7409,25 @@ export type Database = {
           _organization_id: string
         }
         Returns: string
+      }
+      logistics_attention: {
+        Args: { p_day: string; p_org: string }
+        Returns: {
+          description: string
+          object_id: string
+          reason: string
+          request_id: string
+        }[]
+      }
+      logistics_planning: {
+        Args: { p_day: string; p_org: string }
+        Returns: {
+          kind: string
+          object_id: string
+          planned_date: string
+          request_count: number
+          route: string
+        }[]
       }
       manual_warehouse_receipt: {
         Args: {
@@ -7417,6 +7497,20 @@ export type Database = {
           reservation_id: string
         }[]
       }
+      reserve_intelligence_deep_usage: {
+        Args: {
+          p_input: number
+          p_org: string
+          p_output: number
+          p_user: string
+        }
+        Returns: {
+          max_output_tokens: number
+          model: string
+          provider: string
+          reservation_id: string
+        }[]
+      }
       reserve_intelligence_search: {
         Args: {
           p_input: number
@@ -7446,6 +7540,7 @@ export type Database = {
           reservation_id: string
         }[]
       }
+      run_logistics_automation: { Args: { p_now?: string }; Returns: number }
       save_material_statement_rows: {
         Args: { p_organization: string; p_rows: Json; p_statement: string }
         Returns: undefined
@@ -7515,6 +7610,10 @@ export type Database = {
         Returns: Json
       }
       telegram_bot_configured: { Args: { _org_id: string }; Returns: boolean }
+      tick_crm_automation: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       trust_storage_org: { Args: { _name: string }; Returns: string }
       user_can_create_requests: {
         Args: { _org_id: string; _user_id: string }
@@ -7566,6 +7665,10 @@ export type Database = {
       }
       user_is_org_admin: {
         Args: { _org_id: string; _user_id: string }
+        Returns: boolean
+      }
+      verify_crm_automation_hook: {
+        Args: { candidate: string }
         Returns: boolean
       }
       verify_push_hook_secret: { Args: { candidate: string }; Returns: boolean }
