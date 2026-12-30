@@ -212,3 +212,10 @@ test("explicit OpenAI deepening reserves the OpenAI profile without fallback",as
   providers:{openai:{key:"test",models:["approved"]}},fetcher,body:{messages:[{role:"user",content:"Вопрос и предыдущий ответ"}]}});
  expect(calls).toEqual(["intelligence_domain_allowed","reserve_intelligence_deep_usage","settle_intelligence_usage"]);
 });
+
+ test("executive tool selection is preserved for OpenAI and Lovable", () => {
+  for (const lovable of [false, true]) {
+    const payload = openAiPayload({ messages: [], tool_choice: { type: "tool", name: "executive_summary" } }, "test", 64, lovable);
+    expect(payload.tool_choice).toEqual({ type: "function", function: { name: "executive_summary" } });
+  }
+});

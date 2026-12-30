@@ -57,9 +57,12 @@ Deno.serve(async req => {
     const drafts:RequestDraft[]=[]; let answer="";
     for(let round=0;round<4;round++){
       const result=await intelligenceClaude({ledger,organizationId,userId,profile:intelligenceProfile(domain,"chat"),domain,
-        deepOpenai, body:{system,tools:intelligenceTools,messages:conversation},providers});
+        deepOpenai, body:{system,tools:intelligenceTools,messages:conversation,
+          ...(domain==="executive" && round===0 ? {tool_choice:{type:"tool",name:"executive_summary"}} : {})},providers});
       if(!Array.isArray(result.content))throw new MaterialAccessError(502,"Некорректный ответ AI.");
       const calls=result.content.filter((b:any)=>b.type==="tool_use");
+      if(domain==="executive" && round===0 && !calls.some((c:any)=>c.name==="executive_summary"))
+        throw new MaterialAccessError(502,"Модель не запросила данные CRM для сводки. Повторите запрос.");
       if(!calls.length){answer=result.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n");break;}
       conversation.push({role:"assistant",content:result.content});
       const responses=[];
@@ -72,7 +75,11 @@ Deno.serve(async req => {
           const data=await executeIntelligenceTool(db,userId,organizationId,call.name,call.input,drafts);
           sources.push(...collectIntelligenceSources(call.name, call.input, data));
           responses.push({type:"tool_result",tool_use_id:call.id,content:JSON.stringify(data)});
-        }catch{responses.push({type:"tool_result",tool_use_id:call.id,is_error:true,content:"Данные недоступны или запрос некорректен."});}
+        }catch(error){
+          if(call.name==="executive_summary") throw error instanceof MaterialAccessError ? error :
+            new MaterialAccessError(503,"Не удалось получить данные CRM для сводки. Проверьте доступ к разделам.");
+          responses.push({type:"tool_result",tool_use_id:call.id,is_error:true,content:"Данные недоступны или запрос некорректен."});
+        }
       }
       if(calls.length>8)throw new MaterialAccessError(502,"Слишком много вызовов инструментов.");
       conversation.push({role:"user",content:responses});
