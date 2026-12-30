@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+name="crss-max-test-$(date +%s)-$$"
+tmp=$(mktemp -d)
+trap 'docker stop "$name" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+docker run --pull=never --network none --rm -d --name "$name" -e POSTGRES_PASSWORD=local-test-only postgres:16-alpine >/dev/null
+for i in $(seq 1 30); do docker exec "$name" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
+sed '/^DO \$\$ BEGIN/,$d' supabase/migrations/20261231110000_crm_logistics_automation.sql >"$tmp/automation.sql"
+for file in tests/sql/intelligence22-fixture.sql tests/sql/max-report-delivery-fixture.sql "$tmp/automation.sql" supabase/migrations/20270101120000_ai_report_max_delivery.sql tests/sql/max-report-delivery-assertions.sql; do
+ docker exec -i "$name" psql -U postgres -v ON_ERROR_STOP=1 <"$file" >"$tmp/result" 2>&1 || { cat "$tmp/result"; exit 1; }
+done
+echo 'MAX report SQL checks passed.'
