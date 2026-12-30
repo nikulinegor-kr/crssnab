@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { supabase } from "@/integrations/supabase/client";
+import { EditRequestDialog } from "@/components/EditRequestDialog";
+import { ProcurementVoiceInput } from "@/components/ProcurementVoiceInput";
+import { useUserPermissions } from "@/hooks/useUserPermissions";
+import { procurementStage, type SupplierFinding, type SupplierMatch } from "../../supabase/functions/_shared/procurementWorkspace";
+import type { Request } from "@/hooks/useRequests";
+
+export type ProcurementJob = {id:string;request_id:string;status:string;step:number;error?:string;result:any;public_query:string};
+const labels:Record<SupplierMatch,string>={exact:"Точные совпадения",possible:"Возможные аналоги",unsuitable:"Не подходят",unknown:"Недостаточно данных"};
+const stages=["Требуется уточнение","Запрошены КП","Ожидаются ответы","Сравнение предложений","Готово к согласованию закупки"];
+const plain=(v:unknown)=>typeof v==="string"?v.replace(/\*\*|__|^#{1,6}\s+/gm,"").replace(/\[([^\]]+)\]\([^)]*\)/g,"$1"): "";
+const money=(f:SupplierFinding)=>f.price===null?"Не указана":`${f.price.toLocaleString("ru-RU")} ${f.currency||"валюта не указана"} / ${f.unit||"ед. не указана"}`;
+const safeLink=(value:unknown)=>{try{const u=new URL(String(value));return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}};
+export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invoke}:{
+ job:ProcurementJob;organizationId:string;title:string;onUpdate:(j:ProcurementJob)=>void;
+ invoke:(body:Record<string,unknown>)=>Promise<ProcurementJob>;
+}){
+ const [selected,setSelected]=useState<string[]>([]),[command,setCommand]=useState("");
+ const [publicQuery,setPublicQuery]=useState(""),[approved,setApproved]=useState(false),[searchMode,setSearchMode]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [editor,setEditor]=useState(false);
+ const client=useQueryClient(),{hasPermission}=useUserPermissions();
+ const request=useQuery({queryKey:["procurement-edit-request",organizationId,job.request_id],enabled:editor,queryFn:async()=>{
+  const {data,error}=await supabase.from("requests").select("*").eq("organization_id",organizationId).eq("id",job.request_id).single();
+  if(error)throw error;return data as unknown as Request;
+ }});
+ const result=job.result??{}, revisions=Array.isArray(result.revisions)?result.revisions:[];
+ const searches=[result.search,...revisions.map((r:any)=>r.search)].filter(Boolean);
+ const offers:SupplierFinding[]=searches.flatMap((s:any)=>Array.isArray(s.offers)?s.offers:[]);
+ const run=async(body:Record<string,unknown>,message="")=>{
+  if(busy)return false;setBusy(true);setError("");setNotice("");
+  try{const updated=await invoke({...body,jobId:job.id});onUpdate(updated);setNotice(message);return true;}
+  catch(e){setError(e instanceof Error?e.message:"Не удалось выполнить действие.");return false;}
+  finally{setBusy(false);}
+ };
+ const toggle=(id:string)=>setSelected(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id].slice(0,10));
+ const continueWork=async()=>{
+  const c=command.trim();if(c.length<3)return;
+  if(/подготов.*(кп|запрос)/iu.test(c)&&selected.length){
+   if(await run({action:"prepare_rfqs",offerIds:selected},"Запросы КП подготовлены."))setCommand("");
+   return;
+  }
+  if(/ищи|найди|поиск|дешевле/iu.test(c)&&!/истори|раньше|склад/iu.test(c)){
+   setSearchMode(true);setApproved(false);
+   const region=/новосибирск/iu.test(c)?"Новосибирск":/кита[йяе]/iu.test(c)?"Китай":/росси/iu.test(c)?"Россия":"";
+   const base=job.public_query.replace(/\s*·\s*[^·]+$/u,"");
+   setPublicQuery((base+(region?" · "+region:/дешевле/iu.test(c)?" · дешёвые предложения":"")).slice(0,200));return;
+  }
+  if(await run({action:"followup",command:c},"Продолжение сохранено."))setCommand("");
+ };
+ const doSearch=async()=>{
+  if(!approved||publicQuery.trim().length<3)return;
+  if(await run({action:"followup",command:command.trim()||"Повторный поиск",publicQuery:publicQuery.trim(),approved:true},"Результаты поиска добавлены.")){
+   setSearchMode(false);setApproved(false);setCommand("");setPublicQuery("");
+  }
+ };
+ return <article className="space-y-4 rounded-xl border bg-card p-3 sm:p-5">
+  <header className="flex flex-wrap items-start justify-between gap-2">
+   <div className="min-w-0"><h3 className="break-words font-semibold">{title||"Заявка"}</h3>
+    <p className="text-sm text-muted-foreground">{procurementStage(result,job.status,job.step)}</p></div>
+   <span className="rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">Отработка снабжения</span>
+  </header>
+  {result.analysis&&<div className="grid gap-2 md:grid-cols-2">
+   <section className="rounded-lg border p-3"><h4 className="font-medium">Краткий итог</h4>
+    <p className="mt-1 text-sm">{result.analysis.description} · {result.analysis.quantity||"?"} {result.analysis.unit||""}</p></section>
+   <section className="rounded-lg border p-3"><h4 className="font-medium">Необходимые уточнения</h4>
+    {[...(result.analysis.questions??[]),...(result.analysis.missingCharacteristics??[]),...(result.analysis.missing??[])].length?
+     <ul className="mt-1 list-disc pl-5 text-sm">{[...new Set([...(result.analysis.questions??[]),...(result.analysis.missingCharacteristics??[]),...(result.analysis.missing??[])])].map((x:any,i)=><li key={i}>{plain(x)}</li>)}</ul>:<p className="text-sm text-muted-foreground">Уточнения не указаны</p>}</section>
+   <section className="rounded-lg border p-3"><h4 className="font-medium">Характеристики товара</h4>
+    {result.analysis.characteristics?.length?<ul className="list-disc pl-5 text-sm">{result.analysis.characteristics.map((v:unknown,i:number)=><li key={i}>{plain(v)}</li>)}</ul>:
+     <p className="text-sm text-muted-foreground">Проверьте технические параметры перед закупкой.</p>}</section>
+   <section className="rounded-lg border p-3"><h4 className="font-medium">Наличие на складах</h4>
+    {Array.isArray(result.analysis.stock)&&result.analysis.stock.length?<ul className="text-sm">{result.analysis.stock.map((s:any,i:number)=><li key={i}>{s.name||s.material_name||"Позиция"} · {s.quantity??"—"} {s.unit||""}</li>)}</ul>:
+     <p className="text-sm text-muted-foreground">{result.analysis.stock===null?"Нет доступа к остаткам":"Совпадений не найдено"}</p>}</section>
+   <section className="rounded-lg border p-3 md:col-span-2"><h4 className="font-medium">История предыдущих закупок</h4>
+    {result.analysis.previous?.length?<ul className="space-y-1 text-sm">{result.analysis.previous.map((r:any)=><li key={r.id}><a className="text-primary underline" href={`/requests?request=${encodeURIComponent(r.id)}`}>{r.description}</a> · {r.status}</li>)}</ul>:
+     <p className="text-sm text-muted-foreground">Предыдущие закупки не найдены.</p>}</section>
+  </div>}
+  <section className="space-y-3">
+   <h4 className="font-semibold">Найденные поставщики</h4>
+   {!offers.length&&<p className="text-sm text-muted-foreground">Структурированных предложений пока нет. Повторите поиск или откройте источники.</p>}
+   {(["exact","possible","unsuitable","unknown"] as SupplierMatch[]).map(group=>{
+    const items=offers.filter(f=>f.match===group);if(!items.length)return null;
+    return <div key={group} className="space-y-2"><p className="text-sm font-medium">{labels[group]} · {items.length}</p>
+     <div className="grid gap-2 lg:grid-cols-2">{items.map(f=><div key={f.id} className="space-y-2 rounded-lg border p-3">
+      <label className="flex items-start gap-2 font-medium"><input type="checkbox" className="mt-1" checked={selected.includes(f.id)} onChange={()=>toggle(f.id)}/><span className="break-words">{f.name||"Название не указано"}</span></label>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+       {[["Местоположение",[f.country,f.city].filter(Boolean).join(", ")],["Производитель",f.manufacturer],["Артикул",f.article],
+        ["Характеристики",f.specs],["Цена",money(f)],["Наличие",f.availability],["Срок",f.delivery],["Доставка",f.shipping],
+        ["Телефон",f.phone],["Email",f.email],["Основание",f.reason]].map(([k,v])=><div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="break-words">{v||"Не указано"}</dd></div>)}
+      </dl>
+      <div className="flex flex-wrap gap-3 text-sm"><a className="inline-flex items-center gap-1 text-primary underline" href={safeLink(f.sourceUrl)??undefined} target="_blank" rel="noreferrer">Товар <ExternalLink className="size-3"/></a>
+       {safeLink(f.website)&&<a className="text-primary underline" href={safeLink(f.website)!} target="_blank" rel="noreferrer">Сайт</a>}</div>
+      <p className="text-xs text-muted-foreground">Поиск {new Date(f.checkedAt).toLocaleDateString("ru-RU")} · Соответствие требует проверки</p>
+     </div>)}</div></div>;
+   })}
+   {searches.filter((s:any)=>!s.offers?.length).flatMap((s:any)=>s.sources??[]).map((s:any,i:number)=>safeLink(s.url)&&<a key={i} className="block text-sm text-primary underline" href={safeLink(s.url)!} target="_blank" rel="noreferrer">{s.title}</a>)}
+  </section>
+  {!!offers.length&&<section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Сравнение предложений</h4>
+   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-muted-foreground"><th>Поставщик</th><th>Цена</th><th>Срок</th></tr></thead>
+    <tbody>{offers.map(f=><tr key={f.id} className="border-t"><td className="py-2 pr-3">{f.name||"Не указан"}</td><td className="pr-3">{money(f)}</td><td>{f.delivery||"Не указан"}</td></tr>)}</tbody></table></div>
+   <p className="text-xs text-muted-foreground">Цены без одинаковой единицы, валюты и условий напрямую не сравниваются.</p>
+  </section>}
+  <section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Рекомендация AI</h4>
+   <p className="text-sm">{plain(result.analysis?.recommendation)|| (offers.some(f=>f.match==="exact")?"Проверьте точные совпадения и подтвердите условия у поставщика.":"Уточните характеристики и проверьте соответствие предложений перед выбором.")}</p>
+   <h4 className="font-medium">Дальнейшие действия</h4>
+   <div className="flex flex-wrap gap-2">
+    <Button size="sm" disabled={busy||!selected.length} onClick={()=>void run({action:"save_offers",offerIds:selected},"Предложения сохранены в заявке.")}>Сохранить в заявку</Button>
+    <Button size="sm" variant="outline" disabled={busy||!selected.length} onClick={()=>void run({action:"prepare_rfqs",offerIds:selected},"Запросы КП подготовлены.")}>Подготовить запросы КП</Button>
+    {hasPermission("crm.requests")&&<Button size="sm" variant="outline" onClick={()=>setEditor(true)}>Прикрепить полученное КП</Button>}
+   </div>
+   {result.rfq&&<details><summary className="cursor-pointer text-sm">Исходный запрос КП</summary><p className="mt-2 whitespace-pre-wrap text-sm">{plain(result.rfq)}</p></details>}
+   {(result.rfqs??[]).map((r:any)=><div key={r.offerId} className="space-y-1 rounded border p-2 text-sm"><strong>{r.supplier}</strong><p className="whitespace-pre-wrap">{plain(r.text)}</p>
+    <Button size="sm" variant="outline" onClick={()=>void navigator.clipboard.writeText(r.text).then(()=>setNotice("Текст скопирован. Отправьте его через выбранный канал."),()=>setError("Не удалось скопировать текст."))}>Скопировать запрос</Button></div>)}
+   <label className="block text-sm">Этап закупки<select className="ml-2 max-w-full rounded border bg-background p-1" value="" disabled={busy}
+    onChange={e=>{if(e.target.value)void run({action:"stage",stage:e.target.value},"Этап сохранён.");}}>
+    <option value="">Изменить этап</option>{stages.map(s=><option key={s}>{s}</option>)}</select></label>
+  </section>
+  {!!revisions.length&&<details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">История продолжений · {revisions.length}</summary>
+   {revisions.map((r:any,i:number)=><div key={i} className="mt-2 border-t pt-2 text-sm"><strong>{plain(r.command)}</strong>
+    {r.text&&<p className="whitespace-pre-wrap">{plain(r.text)}</p>}{r.publicQuery&&<p className="text-muted-foreground">Поиск · {r.publicQuery}</p>}</div>)}</details>}
+  {job.error&&<p role="alert" className="text-sm text-destructive">{job.error}</p>}
+  {job.status==="completed"&&<section className="space-y-2 rounded-lg border p-3">
+   <h4 className="flex items-center gap-2 font-medium"><Sparkles className="size-4 text-primary"/>Продолжить работу</h4>
+   <Textarea value={command} maxLength={1000} onChange={e=>setCommand(e.target.value)} placeholder="Например, найди поставщиков в Новосибирске"/>
+   <ProcurementVoiceInput organizationId={organizationId} compact disabled={busy} onText={t=>setCommand(old=>(old+" "+t).trim().slice(0,1000))}/>
+   <Button size="sm" disabled={busy||command.trim().length<3} onClick={()=>void continueWork()}>{busy?"Выполняется…":"Продолжить"}</Button>
+   {searchMode&&<div className="space-y-2 rounded border p-2"><label className="text-sm">Публичный запрос для OpenAI<Input value={publicQuery} maxLength={200} onChange={e=>{setPublicQuery(e.target.value);setApproved(false);}}/></label>
+    <label className="flex gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу этого текста в интернет-поиск</label>
+    <div className="flex gap-2"><Button size="sm" disabled={busy||!approved||publicQuery.trim().length<3} onClick={()=>void doSearch()}>Искать</Button>
+     <Button size="sm" variant="ghost" onClick={()=>setSearchMode(false)}>Отмена</Button></div></div>}
+  </section>}
+  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+  <EditRequestDialog request={request.data??null} open={editor&&!!request.data} onOpenChange={open=>{setEditor(open);if(!open){void client.invalidateQueries({queryKey:["requests"]});void client.invalidateQueries({queryKey:["procurement-edit-request",organizationId,job.request_id]});}}}/>
+  {editor&&request.isError&&<p role="alert">Не удалось открыть заявку. <Button variant="ghost" onClick={()=>setEditor(false)}>Закрыть</Button></p>}
+ </article>;
+}

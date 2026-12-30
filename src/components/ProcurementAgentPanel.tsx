@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ProcurementWorkspaceCard, type ProcurementJob } from "./ProcurementWorkspaceCard";
 
 export function ProcurementRequestPicker({organizationId, onSelect, initialIds = []}: {
  organizationId:string; onSelect:(ids:string[])=>void; initialIds?:string[];
@@ -52,8 +53,7 @@ export function ProcurementRequestPicker({organizationId, onSelect, initialIds =
  </div>;
 }
 
-type Job = {id:string;request_id:string;status:string;step:number;error?:string;result:any;public_query:string};
-const stages=["Проверка заявки и истории","Поиск поставщиков","Подготовка запроса КП"];
+type Job = ProcurementJob;
 export function ProcurementAgentPanel({organizationId,requestIds}:{organizationId:string;requestIds:string[]}) {
  const [query,setQuery]=useState("");
  const [approved,setApproved]=useState(false);
@@ -115,7 +115,6 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
    }catch(e){setError(e instanceof Error?e.message:"Ошибка запуска.");}finally{setBusy(false);}
  };
  const cancel=async(id:string)=>{try{const j=await invoke({action:"cancel",jobId:id});setJobs(old=>old.map(x=>x.id===id?j:x));}catch{setError("Не удалось отменить поручение.");}};
- const review=async(id:string)=>{try{const j=await invoke({action:"review",jobId:id});setJobs(old=>old.map(x=>x.id===id?j:x));}catch{setError("Не удалось подтвердить результат.");}};
  if(!requestIds.length)return null;
  return <section className="space-y-3 rounded-lg border p-3">
    <h2 className="font-semibold">Отработка заявок с AI</h2>
@@ -133,20 +132,11 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
      requestIds.length>1&&bulkSearch&&(!approved||descriptions.data?.length!==requestIds.length||
        descriptions.data.some(r=>{const q=bulkQueries[r.id]??r.description;return q.trim().length<3||q.length>200;}))} onClick={()=>void start()}>Запустить отработку</Button>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-   {jobs.map(j=><article key={j.id} className="space-y-2 rounded-md border p-3 text-sm">
-     <p className="font-medium">{j.status==="completed"?"Завершено":j.status==="cancelled"?"Отменено":j.status==="failed"?"Ошибка":stages[j.step]??"В очереди"}</p>
-     {j.result?.analysis&&<p>{j.result.analysis.description} · Найдено предыдущих заявок {j.result.analysis.previous?.length??0}
-       {j.result.analysis.stock===null&&" · Остатки недоступны"}</p>}
-     {j.result?.analysis?.questions?.map((q:string,i:number)=><p key={i}>Уточнить: {q}</p>)}
-     {j.result?.analysis?.missingCharacteristics?.map((q:string,i:number)=><p key={i}>Характеристика: {q}</p>)}
-     {j.result?.analysis?.previous?.map((r:{id:string;description:string})=><a key={r.id} href={`/requests?request=${encodeURIComponent(r.id)}`} className="block text-primary underline">{r.description}</a>)}
-     {j.result?.search?.text&&<p className="whitespace-pre-wrap">{j.result.search.text}</p>}
-     {j.result?.search?.checkedAt&&<p className="text-muted-foreground">Проверено {new Date(j.result.search.checkedAt).toLocaleString("ru-RU")}. Цены и наличие требуют проверки.</p>}
-     {j.result?.search?.sources?.map((s:{url:string;title:string})=><a key={s.url} className="block text-primary underline" href={s.url} target="_blank" rel="noreferrer">{s.title}</a>)}
-     {j.result?.rfq&&<><p className="whitespace-pre-wrap">{j.result.rfq}</p><Button size="sm" variant="outline" onClick={()=>void navigator.clipboard.writeText(j.result.rfq)}>Скопировать запрос КП</Button></>}
-     {j.error&&<p role="alert">{j.error}</p>}
-     {j.status==="completed"&&(j.result?.reviewedAt?<p className="text-muted-foreground">Результат подтверждён и сохранён в поручении заявки.</p>:<Button size="sm" variant="outline" onClick={()=>void review(j.id)}>Подтвердить результат</Button>)}
+   {jobs.map(j=><div key={j.id} className="space-y-2">
+     <ProcurementWorkspaceCard job={j} organizationId={organizationId}
+       title={descriptions.data?.find(r=>r.id===j.request_id)?.description??"Заявка"}
+       invoke={invoke} onUpdate={updated=>setJobs(old=>old.map(x=>x.id===updated.id?updated:x))}/>
      {["queued","running"].includes(j.status)&&<Button size="sm" variant="outline" onClick={()=>void cancel(j.id)}>Отменить</Button>}
-   </article>)}
+   </div>)}
  </section>;
 }
