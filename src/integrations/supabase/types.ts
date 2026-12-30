@@ -983,6 +983,46 @@ export type Database = {
           },
         ]
       }
+      ai_report_delivery_settings: {
+        Row: {
+          enabled: boolean
+          max_group_id: string | null
+          organization_id: string
+          report_type: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          enabled?: boolean
+          max_group_id?: string | null
+          organization_id: string
+          report_type: string
+          updated_at?: string
+        }
+        Update: {
+          enabled?: boolean
+          max_group_id?: string | null
+          organization_id?: string
+          report_type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_report_delivery_settings_max_group_id_fkey"
+            columns: ["max_group_id"]
+            isOneToOne: false
+            referencedRelation: "max_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_report_delivery_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -7241,6 +7281,10 @@ export type Database = {
       decide_crss_proposal: {
         Args: { decision: string; request_key: string }
         Returns: undefined
+      }
+      enqueue_ai_report_max: {
+        Args: { p_key: string; p_org: string; p_text: string; p_type: string }
+        Returns: boolean
       }
       enqueue_notification: {
         Args: {
