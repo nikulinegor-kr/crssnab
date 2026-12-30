@@ -1,3 +1,4 @@
+import { ObjectCostReport } from "@/components/analytics/ObjectCostReport";
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -67,6 +68,7 @@ export default function AnalyticsObjectsPage() {
         <h1 className="text-2xl font-semibold">Аналитика · Объекты</h1>
         <p className="text-sm text-muted-foreground">Заявки и расходы по объектам.</p>
       </div>
+      <ObjectCostReport />
       <PeriodFilter value={period} onChange={setPeriod} />
 
       <Card className="overflow-auto">

@@ -60,9 +60,15 @@ Deno.serve(async req => {
       return Response.json({success:true},{headers});
     }
     if (input.action === "test_report_delivery") {
+      let text = "Тест доставки CRSS Intelligence · " + (input.reportType === "logistics" ? "Логистика" : "Руководитель");
+      if (input.reportType === "executive") {
+        const day = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Yakutsk"}).format(new Date());
+        const digest = await service.rpc("build_executive_max_digest",{p_org:org,p_day:day});
+        if (digest.error) throw new MaterialAccessError(503,"Не удалось подготовить сводку.");
+        text = "Тестовая сводка\n" + digest.data;
+      }
       const sent = await service.rpc("enqueue_ai_report_max", {p_org:org,p_type:input.reportType,
-        p_key:`report-test:${input.reportType}:${Math.floor(Date.now()/60000)}`,
-        p_text:"Тест доставки CRSS Intelligence · " + (input.reportType === "logistics" ? "Логистика" : "Руководитель")});
+        p_key:`report-test:${input.reportType}:${Math.floor(Date.now()/60000)}`,p_text:text});
       if (sent.error) throw new MaterialAccessError(503, "Не удалось поставить сообщение в очередь.");
       if (!sent.data) throw new MaterialAccessError(400, "Сохраните активного получателя или повторите тест через минуту.");
       return Response.json({success:true},{headers});
