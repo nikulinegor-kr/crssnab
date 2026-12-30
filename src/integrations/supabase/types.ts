@@ -141,6 +141,53 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_expense_transfers: {
+        Row: {
+          created_at: string
+          created_by: string
+          organization_id: string
+          report_id: string
+          request_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          organization_id: string
+          report_id: string
+          request_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          organization_id?: string
+          report_id?: string
+          request_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_expense_transfers_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_expense_transfers_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "agent_report_data"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_expense_transfers_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_report_data: {
         Row: {
           company_address: string | null
@@ -557,6 +604,36 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "ai_day_briefs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_executive_digest_history: {
+        Row: {
+          body: string
+          local_day: string
+          organization_id: string
+          queued_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          local_day: string
+          organization_id: string
+          queued_at?: string
+        }
+        Update: {
+          body?: string
+          local_day?: string
+          organization_id?: string
+          queued_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_executive_digest_history_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -1423,6 +1500,61 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_cost_entries: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string
+          entry_date: string
+          id: string
+          invoice_slot: number | null
+          kind: string
+          organization_id: string
+          reference: string
+          request_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by: string
+          entry_date: string
+          id?: string
+          invoice_slot?: number | null
+          kind: string
+          organization_id: string
+          reference: string
+          request_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string
+          entry_date?: string
+          id?: string
+          invoice_slot?: number | null
+          kind?: string
+          organization_id?: string
+          reference?: string
+          request_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_cost_entries_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_cost_entries_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "requests"
             referencedColumns: ["id"]
           },
         ]
@@ -7126,6 +7258,10 @@ export type Database = {
         }
         Returns: number
       }
+      apply_agent_expense_transfer: {
+        Args: { p_report: string; p_requests: string[] }
+        Returns: number
+      }
       build_assigned_message: {
         Args: {
           r: Omit<
@@ -7148,6 +7284,10 @@ export type Database = {
         }
         Returns: string
       }
+      build_executive_max_digest: {
+        Args: { p_day: string; p_org: string }
+        Returns: string
+      }
       build_incoming_message: {
         Args: {
           r: Omit<
@@ -7164,6 +7304,10 @@ export type Database = {
             Database["public"]["Tables"]["requests"]["ComputedFields"]
           >
         }
+        Returns: string
+      }
+      build_logistics_max_digest: {
+        Args: { p_day: string; p_org: string }
         Returns: string
       }
       build_request_message: {
@@ -7463,6 +7607,91 @@ export type Database = {
           request_id: string
         }[]
       }
+      logistics_delay_details: {
+        Args: { p_day: string; p_org: string }
+        Returns: {
+          days_late: number
+          deadline: string
+          description: string
+          executor: string
+          object_id: string
+          reason: string
+          request_id: string
+        }[]
+      }
+      logistics_open_requests: {
+        Args: { p_org: string }
+        Returns: {
+          actual_arrival_date: string | null
+          amount: number | null
+          amount_2: number | null
+          amount_3: number | null
+          applicant: string | null
+          applicant_justification: string | null
+          applicant_user_id: string | null
+          archived: boolean
+          availability_delivery_time: string | null
+          awaiting_comment_from: string | null
+          client_id: string | null
+          comments: string | null
+          commercial_offers: NonNullable<Json>
+          contractor: string | null
+          created_at: string | null
+          created_by: string | null
+          delivery_date: string | null
+          description: string
+          document_url: string | null
+          document_urls: string[] | null
+          equipment_id: string | null
+          estimated_delivery_days: number | null
+          executor: string | null
+          id: string
+          invoice_date: string | null
+          invoice_number: string | null
+          invoice_number_2: string | null
+          invoice_number_3: string | null
+          invoice_routed_at: string | null
+          invoice_routed_by: string | null
+          invoice_routing: string | null
+          is_project: boolean
+          object_id: string | null
+          operation_type: string | null
+          order_days: number | null
+          organization_id: string | null
+          parent_request_id: string | null
+          payment_date: string | null
+          payment_percent: number | null
+          payment_percentage: number | null
+          payment_status: string | null
+          photo_url: string | null
+          photo_urls: string[] | null
+          planned_delivery_date: string | null
+          priority: string | null
+          product_id: string | null
+          quantity: number | null
+          received_by: string | null
+          request_date: string
+          request_number: string
+          request_type: string | null
+          reserve_on_warehouse: boolean | null
+          shipment_date: string | null
+          status: string
+          telegram_message_id: number | null
+          telegram_message_ids: number[] | null
+          telegram_procurement_message_id: number | null
+          transport_company: string | null
+          unit: string | null
+          updated_at: string | null
+          warehouse_id: string | null
+          waybill_number: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "requests"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       logistics_planning: {
         Args: { p_day: string; p_org: string }
         Returns: {
@@ -7506,6 +7735,10 @@ export type Database = {
       post_warehouse_document: { Args: { _document_id: string }; Returns: Json }
       post_warehouse_inventory: {
         Args: { _confirm: boolean; _inventory_id: string }
+        Returns: Json
+      }
+      preview_agent_expense_transfer: {
+        Args: { p_report: string; p_requests: string[] }
         Returns: Json
       }
       receive_request_partial: {
@@ -7584,6 +7817,7 @@ export type Database = {
           reservation_id: string
         }[]
       }
+      run_executive_automation: { Args: { p_now?: string }; Returns: undefined }
       run_logistics_automation: { Args: { p_now?: string }; Returns: number }
       save_material_statement_rows: {
         Args: { p_organization: string; p_rows: Json; p_statement: string }
