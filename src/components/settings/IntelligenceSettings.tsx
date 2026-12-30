@@ -12,7 +12,11 @@ const labels: Record<string, string> = { fast: "Быстрый", work: "Рабо
   logistics: "Логистика", international: "Международные закупки", documents: "Документы", crm: "Оператор CRM", knowledge: "База знаний" };
 type Profile = { profile: typeof profiles[number]; provider: string; model: string; input_rate: string; output_rate: string; max_output_tokens: number };
 type Instruction = { domain: string; version: number; content: string };
+type ReportType = "logistics" | "executive";
+type ReportSetting = { report_type: ReportType; max_group_id: string | null; enabled: boolean };
 type Data = {
+  reportSettings: ReportSetting[];
+  maxGroups: Array<{id:string;group_name:string}>;
   features: Array<{domain:string;enabled:boolean}>;
   limits: null | { monthly_budget_micro_usd: number; user_budget_micro_usd: number; lovable_budget_micro_usd?: number };
   lovable?: {keyConfigured:boolean;rates:Record<string,{input:number;output:number}>};
@@ -30,6 +34,46 @@ const micros = (s: string) => {
     throw new Error("Укажите положительные суммы с точностью до 6 знаков.");
   return Math.round(n);
 };
+function ReportDelivery({ type, setting, groups, invoke, refresh }: {
+  type: ReportType; setting?: ReportSetting; groups: Data["maxGroups"];
+  invoke: (body: Record<string, unknown>) => Promise<any>; refresh: () => Promise<void>;
+}) {
+  const [group, setGroup] = useState(setting?.max_group_id ?? "");
+  const [enabled, setEnabled] = useState(setting?.enabled ?? false);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setGroup(setting?.max_group_id ?? ""); setEnabled(setting?.enabled ?? false); }, [setting?.max_group_id, setting?.enabled]);
+  const dirty = group !== (setting?.max_group_id ?? "") || enabled !== (setting?.enabled ?? false);
+  const run = async (test: boolean) => {
+    setBusy(true); setStatus("");
+    try {
+      if (test) {
+        await invoke({ action:"test_report_delivery", reportType:type });
+        setStatus("Тест поставлен в очередь MAX. Проверьте выбранный чат.");
+      } else {
+        await invoke({ action:"report_delivery", reportType:type, groupId:group || null, enabled });
+        await refresh(); setStatus("Настройки доставки сохранены.");
+      }
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Не удалось выполнить действие."); }
+    finally { setBusy(false); }
+  };
+  return <div className="space-y-2">
+    <Label htmlFor={`max-report-${type}`}>{type === "logistics" ? "Логистика и критические задержки" : "Сводки руководителя"}</Label>
+    <select id={`max-report-${type}`} className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+      value={group} onChange={e => setGroup(e.target.value)}>
+      <option value="">Выберите чат MAX</option>
+      {groups.map(g => <option key={g.id} value={g.id}>{g.group_name}</option>)}
+    </select>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled}
+      disabled={!group && !enabled} onChange={e => setEnabled(e.target.checked)} /> Доставка включена</label>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" disabled={busy || !dirty || (enabled && !group)} onClick={() => void run(false)}>Сохранить</Button>
+      <Button type="button" variant="outline" disabled={busy || dirty || !setting?.enabled || !setting?.max_group_id}
+        onClick={() => void run(true)}>Тестовая отправка</Button>
+    </div>
+    {status && <p role="status" className="text-sm text-muted-foreground">{status}</p>}
+  </div>;
+}
 export function IntelligenceSettings({ organizationId }: { organizationId: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [lovableBudget,setLovableBudget]=useState("0");
@@ -88,6 +132,17 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
   return <div className="space-y-6">
     {message && <p role={failed ? "alert" : "status"} className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{message}</p>}
     {!data ? failed ? <Button variant="outline" onClick={() => { setFailed(false); setMessage(""); void load().catch(() => { setFailed(true); setMessage("Не удалось загрузить настройки AI."); }); }}>Повторить загрузку</Button> : <p className="text-sm text-muted-foreground">Загрузка настроек AI…</p> : <>
+      <section className="space-y-3 rounded-lg border p-3">
+        <h3 className="font-semibold">Доставка сводок в MAX</h3>
+        <p className="text-sm text-muted-foreground">Логистическая сводка отправляется в 07:30 по Якутску. Выберите зарегистрированный чат MAX.</p>
+        {(["logistics","executive"] as const).map(type => <ReportDelivery key={type} type={type}
+          setting={data.reportSettings?.find(s => s.report_type === type)} groups={data.maxGroups ?? []}
+          invoke={invoke} refresh={async () => {
+            const result = await invoke({ action:"read" }) as Data;
+            setData(old => old ? { ...old, reportSettings:result.reportSettings, maxGroups:result.maxGroups } : old);
+          }} />)}
+        {!data.maxGroups?.length && <p className="text-sm text-muted-foreground">Сначала зарегистрируйте чат в настройках интеграции MAX.</p>}
+      </section>
       <section className="space-y-3 rounded-lg border p-3">
         <h3 className="font-semibold">Подключение OpenAI</h3>
         <p className="text-sm text-muted-foreground">Серверный ключ {data.openai?.keyConfigured ? "настроен." : "не настроен. Добавьте OPENAI_API_KEY в Secrets проекта Lovable Cloud / Supabase."} Ключ в CRM не вводится.</p>
