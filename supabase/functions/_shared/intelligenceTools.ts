@@ -23,7 +23,9 @@ export const intelligenceTools = [
     }, required: ["supplier","currency","amount"], additionalProperties: false } }
   }, ["target_currency","offers"]) },
   { name: "search_knowledge", description: "Поиск по корпоративным инструкциям", input_schema: schema({ query: text }, ["query"]) },
-  { name: "executive_summary", description: "Сводка доступных заявок за последние 30 дней", input_schema: schema({}, []) },
+  { name: "executive_summary", description: "Сводка руководителя по объектам, сотрудникам, заявкам и финансам. Даты YYYY-MM-DD; пустая строка означает весь период. Используй для управленческих вопросов.", input_schema: schema({
+    from:text,to:text,object:text,executor:text
+  }, ["from","to","object","executor"]) },
   { name: "validate_invoice", description: "Проверить арифметику счёта по предоставленным исходным данным", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
   { name: "validate_materials", description: "Проверить количество, массу и стоимость материалов по исходным данным", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
   { name: "validate_logistics", description: "Рассчитать перевозку по указанным тарифам и параметрам груза", input_schema: schema({ data: { type: "object", additionalProperties: true } }, ["data"]) },
@@ -142,17 +144,71 @@ export async function executeIntelligenceTool(db: any, user: string, org: string
     }
     case "executive_summary": {
       await permit("analytics.executive");
-      const since = new Date(Date.now()-30*86400000).toISOString();
-      // Aggregate in pages to avoid presenting a truncated count as a full total.
-      const groups: Record<string, number> = {}; let count = 0, overdue = 0;
-      for (let offset=0; offset<10000; offset+=1000) {
-        const rows = await read(db.from("requests").select("status,delivery_date,planned_delivery_date,actual_arrival_date").eq("organization_id",org)
-          .gte("created_at",since).order("id").range(offset,offset+999));
-        for (const r of rows ?? []) { count++; groups[r.status] = (groups[r.status] ?? 0)+1;
-          if (intelligenceDeliveryOverdue(r, new Date().toISOString().slice(0,10))) overdue++; }
-        if ((rows?.length ?? 0)<1000) return { since, count, overdue, by_status:groups, date_zone:"UTC", truncated:false };
+      const date = (v:unknown) => typeof v==="string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+      const from=date(input?.from), to=date(input?.to);
+      const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Yakutsk"}).format(new Date());
+      const objects=await read(db.from("request_objects").select("id,name,contract_number").eq("organization_id",org).limit(1000));
+      const objectQuery=clean(input?.object).toLowerCase(), executorQuery=clean(input?.executor).toLowerCase();
+      const objectIds=new Set((objects??[]).filter((o:any)=>!objectQuery || (o.name+" "+(o.contract_number??"")).toLowerCase().includes(objectQuery)).map((o:any)=>o.id));
+      const groups:Record<string,any>={}, people:Record<string,any>={}, sources:any[]=[];
+      let count=0, overdue=0, knownPaid=0, knownOutstanding=0, unknownPayment=0, truncated=false;
+      const closed=new Set(["Выполнено","Доставлено","Закрыто","Отменено","Отмена","Отклонено"]);
+      // Bounded reads are explicitly marked incomplete when the limit is reached.
+      for(let offset=0;offset<10000;offset+=1000){
+        let q=db.from("requests").select("id,description,object_id,executor,status,priority,request_date,updated_at,amount,amount_2,amount_3,payment_percent,planned_delivery_date,delivery_date,actual_arrival_date,archived,is_project")
+          .eq("organization_id",org).eq("is_project",false).order("id").range(offset,offset+999);
+        if(from)q=q.gte("request_date",from);if(to)q=q.lte("request_date",to);
+        const rows=await read(q);
+        for(const r of rows??[]){
+          if(objectQuery&&!objectIds.has(r.object_id) || executorQuery && !(r.executor??"").toLowerCase().includes(executorQuery))continue;
+          if(["Отменено","Отмена","Отклонено"].includes(r.status))continue;
+          const o=(objects??[]).find((x:any)=>x.id===r.object_id), key=o?.name??"Без объекта", who=r.executor||"Не назначен";
+          const g=groups[key]??={requests:0,active:0,emergency:0,overdue:0,invoiceTotal:0};
+          const p=people[who]??={requests:0,active:0,overdue:0};
+          const active=!r.archived&&!closed.has(r.status), due=r.planned_delivery_date||r.delivery_date;
+          // Legacy dates are not sufficient to prove an overdue shipment. Use the corrected logistics RPC below.
+          const total=[r.amount,r.amount_2,r.amount_3].reduce((s,n)=>s+Math.round(Number(n||0)*100),0)/100;
+          g.requests++;p.requests++;count++;g.invoiceTotal+=total;
+          if(active){g.active++;p.active++;}
+          if(active && /авар/i.test(r.priority??""))g.emergency++;
+          if(r.payment_percent!=null && r.payment_percent>=0 && r.payment_percent<=100){knownPaid+=Math.round(total*r.payment_percent)/100;knownOutstanding+=Math.round(total*(100-r.payment_percent))/100;}else if(total>0)unknownPayment++;
+          if(sources.length<20 && active) sources.push({id:r.id,description:r.description,updated_at:r.updated_at});
+        }
+        if((rows?.length??0)<1000)break;
+        if(offset===9000)truncated=true;
       }
-      return { since, count, overdue, by_status:groups, date_zone:"UTC", truncated:true };
+      const late=await read(db.rpc("logistics_delay_details",{p_org:org,p_day:today}));
+      for(const r of late??[]){
+        if(objectQuery&&!objectIds.has(r.object_id)||executorQuery&&!(r.executor??"").toLowerCase().includes(executorQuery))continue;
+        const key=(objects??[]).find((x:any)=>x.id===r.object_id)?.name??"Без объекта", who=r.executor||"Не назначен";
+        if(groups[key])groups[key].overdue++;if(people[who])people[who].overdue++;overdue++;
+      }
+      const taskAccess=await db.rpc("user_has_planner_access",{_user_id:user,_org_id:org});
+      if(taskAccess.error)throw new Error("Проверка доступа к задачам недоступна.");
+      let taskSummary:Record<string,any>|null=null;
+      const taskSources:any[]=[];
+      if(taskAccess.data===true){
+        taskSummary={};let taskTruncated=false;
+        for(let offset=0;offset<10000;offset+=1000){
+          const tasks=await read(db.from("planner_tasks").select("id,title,assignee_name,object_id,status,due_date,blocked_reason,updated_at")
+            .eq("organization_id",org).is("archived_at",null).eq("hidden_auto",false).neq("status","done")
+            .or(`is_private.eq.false,created_by.eq.${user},assignee_id.eq.${user}`).order("id").range(offset,offset+999));
+          for(const t of tasks??[]){
+            if(objectQuery&&!objectIds.has(t.object_id)||executorQuery&&!(t.assignee_name??"").toLowerCase().includes(executorQuery))continue;
+            const who=t.assignee_name||"Не назначен";
+            const p=taskSummary[who]??={open:0,overdue:0,blocked:0};
+            p.open++;if(t.due_date&&t.due_date.slice(0,10)<today)p.overdue++;
+            if(t.blocked_reason)p.blocked++;
+            if(taskSources.length<10&&t.due_date&&t.due_date.slice(0,10)<today)taskSources.push(t);
+          }
+          if((tasks?.length??0)<1000)break;
+          if(offset===9000)taskTruncated=true;
+        }
+        if(taskTruncated)truncated=true;
+      }
+      return {from:from||null,to:to||null,date_zone:"Asia/Yakutsk",count,overdue,taskSummary,taskSources,knownPaidEstimate:Math.round(knownPaid*100)/100,
+        knownOutstandingEstimate:Math.round(knownOutstanding*100)/100,unknownPayment,byObject:groups,byExecutor:people,sources,truncated,
+        limitations:"Оплаты по проценту заявки являются оценкой. Просрочки по текущим открытым поставкам, независимо от периода заявок."};
     }
     case "validate_invoice":
     case "validate_materials":

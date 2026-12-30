@@ -74,6 +74,24 @@ function ReportDelivery({ type, setting, groups, invoke, refresh }: {
     {status && <p role="status" className="text-sm text-muted-foreground">{status}</p>}
   </div>;
 }
+function ExecutiveDigestHistory({ organizationId }: { organizationId: string }) {
+  const [rows,setRows]=useState<Array<{local_day:string;body:string;queued_at:string}>|null>(null);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let active=true;setRows(null);setFailed(false);
+    void (async()=>{
+      const {data,error}=await (supabase as any).from("ai_executive_digest_history")
+        .select("local_day,body,queued_at").eq("organization_id",organizationId)
+        .order("local_day",{ascending:false}).limit(30);
+      if(active){if(error)setFailed(true);else setRows(data??[]);}
+    })();
+    return ()=>{active=false;};
+  },[organizationId]);
+  return <details className="rounded-md border p-3"><summary className="cursor-pointer font-medium">История сводок руководителя</summary>
+    {failed?<p role="alert">История недоступна.</p>:rows===null?<p>Загрузка…</p>:!rows.length?<p className="text-sm text-muted-foreground">Сводок пока нет.</p>:
+      rows.map(r=><details key={r.local_day} className="mt-2 rounded border p-2"><summary className="cursor-pointer text-sm">{r.local_day} · поставлена в очередь</summary><pre className="mt-2 whitespace-pre-wrap break-words text-xs">{r.body}</pre></details>)}
+  </details>;
+}
 export function IntelligenceSettings({ organizationId }: { organizationId: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [lovableBudget,setLovableBudget]=useState("0");
@@ -135,6 +153,8 @@ export function IntelligenceSettings({ organizationId }: { organizationId: strin
       <section className="space-y-3 rounded-lg border p-3">
         <h3 className="font-semibold">Доставка сводок в MAX</h3>
         <p className="text-sm text-muted-foreground">Логистическая сводка отправляется в 07:30 по Якутску. Выберите зарегистрированный чат MAX.</p>
+        <p className="text-sm text-muted-foreground">При включённой сводке руководителя логистика входит в неё. Отдельная логистическая сводка не отправляется.</p>
+        <ExecutiveDigestHistory organizationId={organizationId}/>
         {(["logistics","executive"] as const).map(type => <ReportDelivery key={type} type={type}
           setting={data.reportSettings?.find(s => s.report_type === type)} groups={data.maxGroups ?? []}
           invoke={invoke} refresh={async () => {
