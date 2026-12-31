@@ -110,11 +110,15 @@ export function ProcurementMailDialog({organizationId,requestIds,kind,defaultSup
     {notice&&<p role="status" className="text-sm">{notice}</p>}
     <details><summary className="cursor-pointer text-sm font-medium">История запросов</summary>
      {history.isError?<p>Не удалось загрузить историю.</p>:history.data?.length?history.data.map(h=><div key={h.id} className="border-b py-2 text-sm">
-      <p>{h.subject} · {h.recipient}</p><p className="text-muted-foreground">{new Date(h.created_at).toLocaleString("ru-RU")} · {h.state==="sent"?"Отправлено, ожидается ответ":h.state==="unknown"?"Результат неизвестен":"Отправляется"}</p>
+      <p>{h.subject} · {h.recipient}</p><p className="text-muted-foreground">{new Date(h.created_at).toLocaleString("ru-RU")} · {h.state==="sent"?"Отправлено":h.state==="unknown"?"Результат неизвестен":"Отправляется"}</p>
       <Button size="sm" variant="ghost" onClick={()=>{setSubject(h.subject);setBody(h.body);setEmail(h.recipient);setSupplier(data.data!.suppliers.find(s=>s.email?.toLowerCase()===h.recipient.toLowerCase())?.id||"");setOperation(crypto.randomUUID());setConfirm(false);setNotice("Проверьте письмо перед повторной отправкой.");}}>Подготовить повторный запрос</Button>
       {h.state==="sent"&&data.data!.threadRead&&ids.length===1&&<Button size="sm" variant="ghost" disabled={busy} onClick={()=>void loadThread(h.id)}>Проверить ответы</Button>}
      </div>):<p className="text-sm text-muted-foreground">Запросов пока нет.</p>}
-     {thread&&<div className="space-y-2 py-2">{thread.length?thread.flatMap(m=>m.attachments.map(a=><Button key={m.id+a.id} size="sm" variant="outline" onClick={()=>setPendingAttachment({messageId:threadRecord,gmailMessageId:m.id,attachmentId:a.id,name:a.name})}>{a.name}</Button>)):<p className="text-sm">Ответов с PDF пока нет.</p>}</div>}
+     {thread&&<div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+      <p className="text-sm font-medium">{thread.length?"Получено ответов: "+thread.length:"Ответов пока нет"}</p>
+      {thread.length>0&&!thread.some(m=>m.attachments.length>0)&&<p className="text-xs text-muted-foreground">В ответах нет PDF-вложений. Откройте переписку в Gmail.</p>}
+      {thread.flatMap(m=>m.attachments.map(a=><Button key={m.id+a.id} size="sm" variant="outline" onClick={()=>setPendingAttachment({messageId:threadRecord,gmailMessageId:m.id,attachmentId:a.id,name:a.name})}>{a.name}</Button>))}
+     </div>}
      {pendingAttachment&&<div className="space-y-2 rounded border p-2"><p className="text-sm">Прикрепить «{pendingAttachment.name}» к текущей заявке?</p><Button size="sm" disabled={busy} onClick={()=>void attach()}>Подтвердить прикрепление</Button> <Button size="sm" variant="ghost" onClick={()=>setPendingAttachment(null)}>Отмена</Button></div>}
     </details>
    </div>}
