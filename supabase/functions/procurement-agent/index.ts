@@ -3,7 +3,7 @@ import { z } from "npm:zod@3.23.8";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
-import { selectedRequestDetails, executeIntelligenceTool } from "../_shared/intelligenceTools.ts";
+import { selectedRequestDetails } from "../_shared/intelligenceTools.ts";
 import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
 import { findingSchema, normalizeFindings, findingOffer, type SupplierFinding } from "../_shared/procurementWorkspace.ts";
@@ -185,7 +185,6 @@ Deno.serve(async req=>{
       }
       let stock:unknown=null;
       try{
-        await executeIntelligenceTool(db,userId,p.organizationId,"search_warehouse",{query:String(request.description).slice(0,60)},[]);
         const insight=await db.rpc("request_warehouse_insight",{_request:request.id});
         if(insight.error)throw insight.error;
         stock=insight.data;

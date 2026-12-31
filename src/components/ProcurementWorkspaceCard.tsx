@@ -27,6 +27,10 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [editor,setEditor]=useState(false);
  const client=useQueryClient(),{hasPermission}=useUserPermissions();
+ const stock=useQuery({queryKey:["request-warehouse-insight",organizationId,job.request_id],
+  enabled:hasPermission("erp.warehouse")&&hasPermission("crm.requests"),
+  queryFn:async()=>{const {data,error}=await supabase.rpc("request_warehouse_insight",{_request:job.request_id});
+   if(error)throw error;return data;}});
  const request=useQuery({queryKey:["procurement-edit-request",organizationId,job.request_id],enabled:editor,queryFn:async()=>{
   const {data,error}=await supabase.from("requests").select("*").eq("organization_id",organizationId).eq("id",job.request_id).single();
   if(error)throw error;return data as unknown as Request;
@@ -77,7 +81,10 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
     {result.analysis.characteristics?.length?<ul className="list-disc pl-5 text-sm">{result.analysis.characteristics.map((v:unknown,i:number)=><li key={i}>{plain(v)}</li>)}</ul>:
      <p className="text-sm text-muted-foreground">Проверьте технические параметры перед закупкой.</p>}</section>
    <section className="rounded-lg border p-3"><h4 className="font-medium">Наличие на складах</h4>
-    <WarehouseInsight stock={result.analysis.stock} />
+    {!hasPermission("erp.warehouse")?<p className="text-sm text-muted-foreground">Нет доступа к складам.</p>:
+     stock.isLoading?<p className="text-sm text-muted-foreground">Проверяем остатки…</p>:
+     stock.isError?<p role="alert" className="text-sm text-destructive">Не удалось проверить остатки. <Button size="sm" variant="ghost" onClick={()=>void stock.refetch()}>Повторить</Button></p>:
+     <WarehouseInsight stock={stock.data} />}
    </section>
    <section className="rounded-lg border p-3 md:col-span-2"><h4 className="font-medium">История предыдущих закупок</h4>
     {result.analysis.previous?.length?<ul className="space-y-1 text-sm">{result.analysis.previous.map((r:any)=><li key={r.id}><a className="text-primary underline" href={`/requests?request=${encodeURIComponent(r.id)}`}>{r.description}</a> · {r.status}</li>)}</ul>:
