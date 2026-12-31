@@ -6,17 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
-import { mailDraft, validEmail, type MailKind, type MailLine } from "../../supabase/functions/_shared/procurementMail";
+import { mailDraft, validEmail, supplierReplyStatus, type MailKind, type MailLine } from "../../supabase/functions/_shared/procurementMail";
 
 const db=supabase as any;
 type Line=MailLine & {id:string};
 type Supplier={id:string;name:string;email:string|null};
-type History={id:string;recipient:string;subject:string;body:string;state:string;created_at:string;kind:MailKind};
+type History={id:string;recipient:string;subject:string;body:string;state:string;created_at:string;sent_at:string|null;supplier_id:string;request_ids:string[];kind:MailKind};
 export function ProcurementMailDialog({organizationId,requestIds,kind,defaultSupplierId}:{organizationId:string;requestIds:string[];kind:MailKind;defaultSupplierId?:string}){
  const [open,setOpen]=useState(false),[supplier,setSupplier]=useState(""),[email,setEmail]=useState("");
  const [subject,setSubject]=useState(""),[body,setBody]=useState(""),[selected,setSelected]=useState<string[]>([]);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
- const [thread,setThread]=useState<{id:string;attachments:{id:string;name:string}[] }[]|null>(null),[threadRecord,setThreadRecord]=useState("");
+ const [thread,setThread]=useState<{id:string;snippet?:string;receivedAt?:string|null;attachments:{id:string;name:string}[] }[]|null>(null),[threadRecord,setThreadRecord]=useState("");
+ const [historyOpen,setHistoryOpen]=useState(false);
  const [pendingAttachment,setPendingAttachment]=useState<{messageId:string;gmailMessageId:string;attachmentId:string;name:string}|null>(null);
  const [operation,setOperation]=useState(""),[search,setSearch]=useState("");
  const client=useQueryClient(), ids=[...new Set(requestIds)].sort(), key=ids.join(",");
@@ -34,12 +35,20 @@ export function ProcurementMailDialog({organizationId,requestIds,kind,defaultSup
   return {lines,suppliers:(s.data??[]) as Supplier[],signature:c.data?.signature||"",cardPath:c.data?.card_path as string|null,configured:g.data?.configured===true,threadRead:g.data?.threadRead===true};
  }});
  const history=useQuery({queryKey:["procurement-mail-history",organizationId,key],enabled:open&&ids.length>0,queryFn:async()=>{
-  const {data,error}=await db.from("procurement_mail_messages").select("id,recipient,subject,body,state,created_at,kind").eq("organization_id",organizationId).overlaps("request_ids",ids).order("created_at",{ascending:false}).limit(50);
+  const {data,error}=await db.from("procurement_mail_messages").select("id,recipient,subject,body,state,created_at,sent_at,supplier_id,request_ids,kind").eq("organization_id",organizationId).overlaps("request_ids",ids).order("created_at",{ascending:false}).limit(50);
   if(error)throw error;return data as History[];
  }});
+ const tracked=(history.data??[]).filter(h=>h.state==="sent").slice(0,10);
+ const tracking=useQuery({queryKey:["procurement-mail-tracking",organizationId,tracked.map(h=>h.id).join(",")],
+  enabled:open&&historyOpen&&data.data?.threadRead===true&&tracked.length>0,refetchInterval:60000,refetchIntervalInBackground:false,
+  queryFn:async()=>{
+   const {data,error}=await supabase.functions.invoke("procurement-mail",{body:{action:"threads",organizationId,messageIds:tracked.map(h=>h.id)}});
+   if(error)throw error;
+   return data as {results:{id:string;count:number|null}[];checkedAt:string};
+  }});
  useEffect(()=>{
   if(!open)return;
-  setSupplier(defaultSupplierId??"");setEmail("");setThread(null);setPendingAttachment(null);setConfirm(false);setNotice("");setSearch("");setOperation(crypto.randomUUID());
+  setHistoryOpen(false);setSupplier(defaultSupplierId??"");setEmail("");setThread(null);setPendingAttachment(null);setConfirm(false);setNotice("");setSearch("");setOperation(crypto.randomUUID());
  },[open,key,defaultSupplierId]);
  useEffect(()=>{
   if(!open||!data.data)return;
@@ -63,7 +72,7 @@ export function ProcurementMailDialog({organizationId,requestIds,kind,defaultSup
   finally{setBusy(false);void client.invalidateQueries({queryKey:["procurement-mail-history",organizationId]});}
  };
  const loadThread=async(id:string)=>{
-  setBusy(true);setNotice("");setThread(null);setThreadRecord(id);
+  setBusy(true);setNotice("");setThread(null);setPendingAttachment(null);setThreadRecord(id);
   try{
    const {data,error}=await supabase.functions.invoke("procurement-mail",{body:{action:"thread",organizationId,messageId:id}});
    if(error)throw error;setThread(data.replies??[]);
@@ -108,16 +117,26 @@ export function ProcurementMailDialog({organizationId,requestIds,kind,defaultSup
      <Button variant="outline" onClick={()=>{void navigator.clipboard.writeText(subject+"\n\n"+body).then(()=>setNotice("Письмо скопировано.")).catch(()=>setNotice("Не удалось скопировать."));}}>Копировать текст</Button>
     </div>
     {notice&&<p role="status" className="text-sm">{notice}</p>}
-    <details><summary className="cursor-pointer text-sm font-medium">История запросов</summary>
+    <details open={historyOpen} onToggle={e=>setHistoryOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">История запросов</summary>
+     {data.data.threadRead&&tracked.length>0&&<div className="text-xs text-muted-foreground py-2">
+      {tracking.isError?"Не удалось обновить ответы.":tracking.isFetching?"Проверяем ответы Gmail…":tracking.data?"Проверено: "+new Date(tracking.data.checkedAt).toLocaleString("ru-RU"):"Ожидаем проверки."} · проверка последних десяти отправленных писем каждую минуту при открытой истории. Срок ожидания — 48 часов.
+      <Button size="sm" variant="ghost" disabled={tracking.isFetching} onClick={()=>void tracking.refetch()}>Обновить</Button>
+     </div>}
      {history.isError?<p>Не удалось загрузить историю.</p>:history.data?.length?history.data.map(h=><div key={h.id} className="border-b py-2 text-sm">
-      <p>{h.subject} · {h.recipient}</p><p className="text-muted-foreground">{new Date(h.created_at).toLocaleString("ru-RU")} · {h.state==="sent"?"Отправлено":h.state==="unknown"?"Результат неизвестен":"Отправляется"}</p>
-      <Button size="sm" variant="ghost" onClick={()=>{setSubject(h.subject);setBody(h.body);setEmail(h.recipient);setSupplier(data.data!.suppliers.find(s=>s.email?.toLowerCase()===h.recipient.toLowerCase())?.id||"");setOperation(crypto.randomUUID());setConfirm(false);setNotice("Проверьте письмо перед повторной отправкой.");}}>Подготовить повторный запрос</Button>
-      {h.state==="sent"&&data.data!.threadRead&&ids.length===1&&<Button size="sm" variant="ghost" disabled={busy} onClick={()=>void loadThread(h.id)}>Проверить ответы</Button>}
+      <p>{h.subject} · {h.recipient}</p>
+      {h.state==="sent"&&data.data!.threadRead&&(()=>{const count=tracking.isError?null:tracking.data?.results.find(r=>r.id===h.id)?.count??null;const state=supplierReplyStatus(count,h.sent_at);return <p className={state==="overdue"?"text-amber-700":"text-muted-foreground"}>{state==="replied"?"Получено ответов: "+count:state==="overdue"?"Нет ответа более 48 часов":state==="waiting"?"Ожидается ответ":"Ответы не проверены"}</p>;})()}<p className="text-muted-foreground">{new Date(h.created_at).toLocaleString("ru-RU")} · {h.state==="sent"?"Отправлено":h.state==="unknown"?"Результат неизвестен":"Отправляется"}</p>
+      <Button size="sm" variant="ghost" onClick={()=>{setSubject(h.subject);setBody(h.body);setEmail(h.recipient);setSupplier(data.data!.suppliers.some(s=>s.id===h.supplier_id)?h.supplier_id:"");setOperation(crypto.randomUUID());setConfirm(false);setNotice("Проверьте письмо перед повторной отправкой.");}}>Подготовить повторный запрос</Button>
+      {h.state==="sent"&&data.data!.threadRead&&<Button size="sm" variant="ghost" disabled={busy} onClick={()=>void loadThread(h.id)}>Проверить ответы</Button>}
      </div>):<p className="text-sm text-muted-foreground">Запросов пока нет.</p>}
      {thread&&<div className="space-y-2 rounded-lg border bg-muted/30 p-3">
       <p className="text-sm font-medium">{thread.length?"Получено ответов: "+thread.length:"Ответов пока нет"}</p>
-      {thread.length>0&&!thread.some(m=>m.attachments.length>0)&&<p className="text-xs text-muted-foreground">В ответах нет PDF-вложений. Откройте переписку в Gmail.</p>}
-      {thread.flatMap(m=>m.attachments.map(a=><Button key={m.id+a.id} size="sm" variant="outline" onClick={()=>setPendingAttachment({messageId:threadRecord,gmailMessageId:m.id,attachmentId:a.id,name:a.name})}>{a.name}</Button>))}
+      {thread.length>0&&!thread.some(m=>m.attachments.length>0)&&<p className="text-xs text-muted-foreground">В ответах нет PDF-вложений. </p>}
+      {thread.map(m=><div key={m.id} className="border-t pt-2 space-y-1">
+       {m.receivedAt&&<p className="text-xs text-muted-foreground">{new Date(m.receivedAt).toLocaleString("ru-RU")}</p>}
+       {m.snippet&&<p className="text-sm whitespace-pre-wrap break-words">{m.snippet}</p>}
+       {m.attachments.length>0&&history.data?.find(h=>h.id===threadRecord)?.request_ids.length!==1&&<p className="text-xs text-muted-foreground">Переписка относится к нескольким заявкам. Прикрепите документ вручную к нужной заявке.</p>}
+       {m.attachments.map(a=><Button key={a.id} size="sm" variant="outline" disabled={busy||ids.length!==1||history.data?.find(h=>h.id===threadRecord)?.request_ids.length!==1} onClick={()=>setPendingAttachment({messageId:threadRecord,gmailMessageId:m.id,attachmentId:a.id,name:a.name})}>{a.name}</Button>)}
+      </div>)}
      </div>}
      {pendingAttachment&&<div className="space-y-2 rounded border p-2"><p className="text-sm">Прикрепить «{pendingAttachment.name}» к текущей заявке?</p><Button size="sm" disabled={busy} onClick={()=>void attach()}>Подтвердить прикрепление</Button> <Button size="sm" variant="ghost" onClick={()=>setPendingAttachment(null)}>Отмена</Button></div>}
     </details>

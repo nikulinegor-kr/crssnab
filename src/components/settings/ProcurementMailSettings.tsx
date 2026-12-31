@@ -7,8 +7,9 @@ import { DEFAULT_SIGNATURE } from "../../../supabase/functions/_shared/procureme
 const db=supabase as any;
 export function ProcurementMailSettings({organizationId}:{organizationId:string}){
  const [signature,setSignature]=useState(""),[path,setPath]=useState<string|null>(null),[file,setFile]=useState<File|null>(null);
+ const [gmailState,setGmailState]=useState(""),[checking,setChecking]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[loaded,setLoaded]=useState(false);
- useEffect(()=>{let live=true;setLoaded(false);
+ useEffect(()=>{let live=true;setLoaded(false);setGmailState("");
   void Promise.all([db.from("procurement_mail_settings").select("signature,card_path").eq("organization_id",organizationId).maybeSingle(),
    supabase.from("organizations").select("name").eq("id",organizationId).single()]).then(([settings,org])=>{
     if(!live)return;
@@ -17,6 +18,14 @@ export function ProcurementMailSettings({organizationId}:{organizationId:string}
     setPath(settings.data?.card_path??null);setLoaded(true);
   });return()=>{live=false;};
  },[organizationId]);
+ const checkGmail=async()=>{
+  setChecking(true);setGmailState("");
+  try{
+   const {data,error}=await supabase.functions.invoke("procurement-mail",{body:{action:"status",organizationId,check:true}});
+   if(error)throw error;
+   setGmailState(!data?.configured?"Gmail не настроен на сервере.":data.connection!=="connected"?"Не удалось подтвердить подключение Gmail.":data.threadRead?"Подключение Gmail подтверждено, чтение ответов включено.":"Подключение Gmail подтверждено, чтение ответов выключено.");
+  }catch{setGmailState("Проверка подключения недоступна.");}finally{setChecking(false);}
+ };
  const save=async()=>{
   if(!loaded||!signature.trim())return;
   setBusy(true);setMessage("");
@@ -41,6 +50,7 @@ export function ProcurementMailSettings({organizationId}:{organizationId:string}
   <label className="block space-y-1 text-sm">Карточка предприятия, PDF<input type="file" accept="application/pdf,.pdf" className="block max-w-full text-sm" onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
   <p className="text-xs text-muted-foreground">{path?"Карточка сохранена":"Карточка не загружена"}</p>
   <Button size="sm" disabled={busy||!loaded||!signature.trim()} onClick={()=>void save()}>Сохранить настройки</Button>
+  <div className="space-y-1"><Button variant="outline" size="sm" disabled={checking} onClick={()=>void checkGmail()}>{checking?"Проверяем Gmail…":"Проверить Gmail без отправки"}</Button>{gmailState&&<p role="status" className="text-sm">{gmailState}</p>}</div>
   {message&&<p role="status" className="text-sm">{message}</p>}
  </div>;
 }

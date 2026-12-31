@@ -1,5 +1,5 @@
 import { describe,expect,test } from "bun:test";
-import { DEFAULT_SIGNATURE,gmailMime,latestPurchaseDate,mailDraft,validEmail } from "../supabase/functions/_shared/procurementMail";
+import { DEFAULT_SIGNATURE,gmailMime,latestPurchaseDate,mailDraft,validEmail,supplierReplies,supplierReplyStatus } from "../supabase/functions/_shared/procurementMail";
 import { allocateNeeds } from "../supabase/functions/_shared/procurementPlanning";
 describe("procurement mail",()=>{
  test("drafts contain only requested signature and line fields",()=>{
@@ -51,4 +51,25 @@ test("stock coverage requires exact matches, matching units and sufficient unres
 test("repeated product lines cannot reuse the same stock",()=>{
  const row={match_count:1,product_id:"p",quantity:2,unit:"шт",product_unit:"шт",warehouses:[{available:3}]};
  expect(stockCoversRequest([row,row])).toBe(false);
+});
+
+test("supplier replies exclude original, sent copies, drafts, old mail and unexpected senders",()=>{
+ const message=(id:string,from:string,internalDate:string,labelIds:string[]=[])=>({id,internalDate,labelIds,payload:{headers:[{name:"From",value:from}]}});
+ const result=supplierReplies([
+  message("original","sales@example.com","2000"),
+  message("sent","sales@example.com","2000",["SENT"]),
+  message("draft","sales@example.com","2000",["DRAFT"]),
+  message("old","sales@example.com","999"),
+  message("other","someone@example.com","3000"),
+  message("reply","Sales <SALES@example.com>","3000")
+ ],"sales@example.com","original",new Date(1000).toISOString());
+ expect(result.map(m=>m.id)).toEqual(["reply"]);
+});
+test("unknown reply check is never counted as overdue",()=>{
+ const sent=new Date(0).toISOString();
+ expect(supplierReplyStatus(null,sent,200000000)).toBe("unchecked");
+ expect(supplierReplyStatus(0,sent,47*3600000)).toBe("waiting");
+ expect(supplierReplyStatus(0,sent,48*3600000)).toBe("overdue");
+ expect(supplierReplyStatus(2,sent,200000000)).toBe("replied");
+ expect(validEmail("a@x.ru,b@y.ru")).toBe(false);
 });
