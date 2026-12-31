@@ -86,6 +86,7 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
   </section>}
   {result.analysis?.items?.length>0&&<section className="rounded-lg border p-3"><h4 className="font-medium">Позиции заявки</h4>
    {result.analysis.items.map((i:any)=><p key={i.id} className="text-sm">{i.name} · {i.article||"Без артикула"} · {i.quantity} {i.unit}</p>)}</section>}
+  {result.analysis?.aiNotice&&<p role="status" className="text-sm text-muted-foreground">Данные CRM проверены без AI. {result.analysis.aiNotice}</p>}
   {result.analysis&&<div className="grid gap-2 md:grid-cols-2">
    <section className="rounded-lg border p-3"><h4 className="font-medium">Краткий итог</h4>
     <p className="mt-1 text-sm">{result.analysis.description} · {result.analysis.quantity||"?"} {result.analysis.unit||""}</p></section>

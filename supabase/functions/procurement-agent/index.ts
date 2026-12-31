@@ -198,20 +198,24 @@ Deno.serve(async req=>{
           crmSuppliers=matchCrmSuppliers(description,found.data??[]);
         }else crmSuppliers=[];
       } catch {/* No access or unavailable: do not expose supplier records. */}
-      if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true") throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
-      const analysis=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,
-        domain:"procurement",profile:await geminiProfile(service,p.organizationId),expectedProvider:"lovable",providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:1024,
-        body:{messages:[{role:"user",content:JSON.stringify({
-          task:"Определи недостающие технические характеристики для закупки. Верни JSON с массивами missing, questions, characteristics и строкой recommendation. Указывай только известные характеристики и обоснованные рекомендации. Не выдумывай данные.",
-          description:request.description,quantity:request.quantity,unit:request.unit,
-          items:items.map((i:any)=>({name:i.name,article:i.article,quantity:i.quantity,unit:i.unit})),
-          previous:history.filter((r:any)=>r.amount>0||r.invoice_number).slice(0,10).map((r:any)=>({description:r.description,status:r.status})),
-          stock:stockContext(stock),crmSupplierCount:crmSuppliers?.length??null
-        })}]}});
-      let advice:any={};
-      try { const raw=analysis.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("").trim();
-        advice=JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1)); } catch { /* retain deterministic checks */ }
-      result.analysis={items,crmSuppliers,description:request.description,quantity:request.quantity,unit:request.unit,
+      let advice:any={}, aiNotice="";
+      try {
+        if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true") throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
+        const analysis=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,
+          domain:"procurement",profile:await geminiProfile(service,p.organizationId),expectedProvider:"lovable",providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:1024,
+          body:{messages:[{role:"user",content:JSON.stringify({
+            task:"Определи недостающие технические характеристики для закупки. Верни JSON с массивами missing, questions, characteristics и строкой recommendation. Указывай только известные характеристики и обоснованные рекомендации. Не выдумывай данные.",
+            description:request.description,quantity:request.quantity,unit:request.unit,
+            items:items.map((i:any)=>({name:i.name,article:i.article,quantity:i.quantity,unit:i.unit})),
+            previous:history.filter((r:any)=>r.amount>0||r.invoice_number).slice(0,10).map((r:any)=>({description:r.description,status:r.status})),
+            stock:stockContext(stock),crmSupplierCount:crmSuppliers?.length??null
+          })}]}});
+        try { const raw=analysis.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("").trim();
+          advice=JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1)); } catch { /* retain deterministic checks */ }
+      } catch(e) {
+        aiNotice=e instanceof IntelligenceGatewayError?e.message:"Анализ Gemini временно недоступен.";
+      }
+      result.analysis={items,crmSuppliers,aiNotice,description:request.description,quantity:request.quantity,unit:request.unit,
         characteristics:Array.isArray(advice.characteristics)?advice.characteristics.filter((v:any)=>typeof v==="string").slice(0,15):[],
         recommendation:typeof advice.recommendation==="string"?advice.recommendation.slice(0,1000):"",
         missing:[!request.quantity&&"Количество",!request.unit&&"Единица измерения"].filter(Boolean),
