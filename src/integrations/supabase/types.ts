@@ -3847,6 +3847,171 @@ export type Database = {
           },
         ]
       }
+      procurement_mail_messages: {
+        Row: {
+          body: string
+          card_path: string
+          created_at: string
+          created_by: string
+          gmail_message_id: string | null
+          gmail_thread_id: string | null
+          id: string
+          kind: string
+          operation_key: string
+          organization_id: string
+          recipient: string
+          request_ids: string[]
+          response_linked_at: string | null
+          sent_at: string | null
+          state: string
+          subject: string
+          supplier_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          card_path: string
+          created_at?: string
+          created_by: string
+          gmail_message_id?: string | null
+          gmail_thread_id?: string | null
+          id?: string
+          kind: string
+          operation_key: string
+          organization_id: string
+          recipient: string
+          request_ids: string[]
+          response_linked_at?: string | null
+          sent_at?: string | null
+          state: string
+          subject: string
+          supplier_id: string
+        }
+        Update: {
+          body?: string
+          card_path?: string
+          created_at?: string
+          created_by?: string
+          gmail_message_id?: string | null
+          gmail_thread_id?: string | null
+          id?: string
+          kind?: string
+          operation_key?: string
+          organization_id?: string
+          recipient?: string
+          request_ids?: string[]
+          response_linked_at?: string | null
+          sent_at?: string | null
+          state?: string
+          subject?: string
+          supplier_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "procurement_mail_messages_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "procurement_mail_messages_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      procurement_mail_settings: {
+        Row: {
+          card_path: string | null
+          organization_id: string
+          signature: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          card_path?: string | null
+          organization_id: string
+          signature?: string
+          updated_at?: string
+        }
+        Update: {
+          card_path?: string | null
+          organization_id?: string
+          signature?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "procurement_mail_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      procurement_material_needs: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          lead_days: number
+          needed_by: string
+          object_id: string
+          organization_id: string
+          product_id: string
+          quantity: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          lead_days?: number
+          needed_by: string
+          object_id: string
+          organization_id: string
+          product_id: string
+          quantity: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          lead_days?: number
+          needed_by?: string
+          object_id?: string
+          organization_id?: string
+          product_id?: string
+          quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "procurement_material_needs_object_id_fkey"
+            columns: ["object_id"]
+            isOneToOne: false
+            referencedRelation: "request_objects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "procurement_material_needs_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "procurement_material_needs_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "warehouse_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       procurements: {
         Row: {
           created_at: string
@@ -7839,6 +8004,16 @@ export type Database = {
       preview_agent_expense_transfer: {
         Args: { p_report: string; p_requests: string[] }
         Returns: Json
+      }
+      procurement_planned_stock: {
+        Args: { p_org: string }
+        Returns: {
+          available: number
+          object_id: string
+          product_id: string
+          warehouse_id: string
+          warehouse_name: string
+        }[]
       }
       receive_request_partial: {
         Args: {
