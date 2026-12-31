@@ -9,7 +9,7 @@ export function mailDraft(kind:MailKind,lines:MailLine[],signature:string){
  const ask=kind==="quote"?"Просим предоставить коммерческое предложение с указанием стоимости, наличия, сроков поставки и условий оплаты.":"Просим выставить счёт и сообщить о наличии товара и сроках отгрузки.";
  return {subject,body:`Добрый день!\n\n${ask}\n\n${table}\n\n${signature.trim()}`};
 }
-export function validEmail(s:string){return s.length<=254&&/^[^\s@\r\n]+@[^\s@\r\n]+\.[^\s@\r\n]+$/.test(s);}
+export function validEmail(s:string){return s.length<=254&&/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(s);}
 export function base64(bytes:Uint8Array):string{
  let s="";for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);
 }
@@ -51,4 +51,22 @@ export function latestPurchaseDate(neededBy:string,leadDays:number):string|null{
  const d=new Date(neededBy+"T00:00:00Z");
  if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==neededBy)return null;
  d.setUTCDate(d.getUTCDate()-leadDays);return d.toISOString().slice(0,10);
+}
+
+/** Only the recipient's actual incoming messages count; Gmail snippets are plain text. */
+export function supplierReplies(messages: any[], recipient: string, originalId: string, sentAt: string|null) {
+ const sentMs=sentAt?Date.parse(sentAt):NaN;
+ return messages.filter(m=>{
+  if(!m || m.id===originalId || m.labelIds?.includes("SENT") || m.labelIds?.includes("DRAFT"))return false;
+  const from=(m.payload?.headers??[]).find((h:any)=>String(h.name).toLowerCase()==="from")?.value??"";
+  const address=(String(from).match(/<([^<>]+)>/)?.[1]||String(from)).trim().toLowerCase();
+  const ms=Number(m.internalDate);
+  return address===recipient.trim().toLowerCase() && Number.isFinite(ms) && ms>0 && (!Number.isFinite(sentMs)||ms>=sentMs);
+ });
+}
+export function supplierReplyStatus(count:number|null, sentAt:string|null, now=Date.now(), waitHours=48) {
+ if(count===null)return "unchecked";
+ if(count>0)return "replied";
+ const sent=sentAt?Date.parse(sentAt):NaN;
+ return Number.isFinite(sent)&&now-sent>=waitHours*3600000?"overdue":"waiting";
 }
