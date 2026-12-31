@@ -9,10 +9,10 @@ describe("procurement mail",()=>{
   expect(mailDraft("invoice",[],DEFAULT_SIGNATURE).body).toContain("выставить счёт");
  });
  test("MIME carries a PDF and rejects header injection",()=>{
-  const raw=gmailMime("Запрос КП","supplier@example.com","Текст",new TextEncoder().encode("%PDF-test"),"crss_abc-123");
+  const raw=gmailMime("Запрос КП","supplier@example.com","Текст",new TextEncoder().encode("%PDF-test"),"crss_abc-123","sender@example.com");
   const mime=atob(raw.replace(/-/g,"+").replace(/_/g,"/"));
   expect(mime).toContain("application/pdf");expect(mime).toContain(btoa("%PDF-test"));
-  expect(()=>gmailMime("x\r\nBcc: bad","supplier@example.com","",new Uint8Array(),"crss_abc")).toThrow();
+  expect(()=>gmailMime("x\r\nBcc: bad","supplier@example.com","",new Uint8Array(),"crss_abc","sender@example.com")).toThrow();
   expect(validEmail("a@b.ru\nBcc:x")).toBe(false);
  });
  test("purchase dates use calendar days and reject invalid input",()=>{

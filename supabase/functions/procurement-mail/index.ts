@@ -17,7 +17,7 @@ const input=z.discriminatedUnion("action",[
 ]);
 const fail=(status:number,message:string):never=>{throw new MaterialAccessError(status,message);};
 const env=(name:string)=>Deno.env.get(name)||"";
-function configured(org:string){return env("GMAIL_ORGANIZATION_ID")===org&&!!env("GMAIL_CLIENT_ID")&&!!env("GMAIL_CLIENT_SECRET")&&!!env("GMAIL_REFRESH_TOKEN");}
+function configured(org:string){return env("GMAIL_ORGANIZATION_ID")===org&&!!env("GMAIL_CLIENT_ID")&&!!env("GMAIL_CLIENT_SECRET")&&!!env("GMAIL_REFRESH_TOKEN")&&validEmail(env("GMAIL_SENDER_EMAIL"));}
 async function token(){
  const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",body:new URLSearchParams({
   client_id:env("GMAIL_CLIENT_ID"),client_secret:env("GMAIL_CLIENT_SECRET"),refresh_token:env("GMAIL_REFRESH_TOKEN"),grant_type:"refresh_token"
@@ -70,7 +70,7 @@ Deno.serve(async req=>{
    const pdf=new Uint8Array(await file.data.arrayBuffer());
    if(new TextDecoder().decode(pdf.slice(0,5))!=="%PDF-")fail(400,"Карточка должна быть PDF.");
    const access=await token();
-   const raw=gmailMime(p.subject,p.recipient,p.body,pdf,"crss_"+p.operationKey);
+   const raw=gmailMime(p.subject,p.recipient,p.body,pdf,"crss_"+p.operationKey,env("GMAIL_SENDER_EMAIL"));
    const inserted=await service.from("procurement_mail_messages").insert({organization_id:p.organizationId,
     operation_key:p.operationKey,request_ids:ids,supplier_id:p.supplierId,recipient:p.recipient,kind:p.kind,
     subject:p.subject,body:p.body,card_path:p.cardPath,created_by:userId,state:"sending"}).select("id").single();

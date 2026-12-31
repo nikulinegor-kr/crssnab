@@ -28,8 +28,8 @@ function mailHtml(body:string){
  }
  return '<html><body style="font-family:Arial,sans-serif;font-size:14px">'+out.join("")+"</body></html>";
 }
-export function gmailMime(subject:string,to:string,body:string,pdf:Uint8Array,boundary:string){
- if(!validEmail(to)||/[\r\n]/.test(subject)||subject.length>200||!/^crss_[a-zA-Z0-9-]+$/.test(boundary))throw new Error("Некорректное письмо.");
+export function gmailMime(subject:string,to:string,body:string,pdf:Uint8Array,boundary:string,from:string){
+ if(!validEmail(from)||!validEmail(to)||/[\r\n]/.test(subject)||subject.length>200||!/^crss_[a-zA-Z0-9-]+$/.test(boundary))throw new Error("Некорректное письмо.");
  const alt=boundary+"_alternative", chars=Array.from(subject), words:string[]=[];
  let chunk="";
  for(const ch of chars){
@@ -38,7 +38,7 @@ export function gmailMime(subject:string,to:string,body:string,pdf:Uint8Array,bo
  }
  if(chunk)words.push("=?UTF-8?B?"+utf8(chunk)+"?=");
  const lines=[
-  `To: ${to}`,`Subject: ${words.join("\r\n ")}`,"MIME-Version: 1.0",`Content-Type: multipart/mixed; boundary="${boundary}"`,"",
+  `From: ${from}`,`To: ${to}`,`Subject: ${words.join("\r\n ")}`,"MIME-Version: 1.0",`Content-Type: multipart/mixed; boundary="${boundary}"`,"",
   `--${boundary}`,`Content-Type: multipart/alternative; boundary="${alt}"`,"",
   `--${alt}`,'Content-Type: text/plain; charset="UTF-8"',"Content-Transfer-Encoding: base64","",wrap(utf8(body)),
   `--${alt}`,'Content-Type: text/html; charset="UTF-8"',"Content-Transfer-Encoding: base64","",wrap(utf8(mailHtml(body))),`--${alt}--`,
