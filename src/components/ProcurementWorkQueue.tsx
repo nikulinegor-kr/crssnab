@@ -1,3 +1,4 @@
+import { ProcurementFollowupButton } from "@/components/ProcurementFollowupButton";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -51,7 +52,11 @@ export function ProcurementWorkQueue({organizationId}:{organizationId:string}){
    {query.data?.rows.map(r=><div key={r.id} className="space-y-1 border-t pt-2 text-sm">
     <Link className="text-primary underline font-medium" to={intelligenceRequestPath([r.id])}>{r.description}</Link>
     <p className="text-muted-foreground">{r.status} · {r.priority||"Без приоритета"} · {r.executor||"Исполнитель не указан"}{r.planned_delivery_date?" · до "+r.planned_delivery_date:""}</p>
-    {r.actions.map(a=><p key={a.label}><strong>{a.label}</strong> · {a.reason}</p>)}
+    {r.actions.map(a=><div key={a.label} className="flex flex-wrap items-center gap-2">
+     <p><strong>{a.label}</strong> · {a.reason}</p>
+     <ProcurementFollowupButton organizationId={organizationId} requestId={r.id} description={r.description}
+       executor={r.executor} action={a.label} reason={a.reason} dueDate={r.planned_delivery_date??r.delivery_date}/>
+    </div>)}
    </div>)}
    {query.data&&!query.data.rows.length&&<p className="text-sm">На этой странице действий нет.</p>}
    <div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={!page} onClick={()=>setPage(p=>p-1)}>Назад</Button>

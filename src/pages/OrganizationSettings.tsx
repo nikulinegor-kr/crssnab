@@ -13,6 +13,7 @@ import { MaxDirectDebug } from "@/components/settings/MaxDirectDebug";
 import { NotificationRoutingInfo } from "@/components/settings/NotificationRoutingInfo";
 import { NotificationScenarioTester } from "@/components/settings/NotificationScenarioTester";
 import { ProductionNotificationsPanel } from "@/components/settings/ProductionNotificationsPanel";
+import { ProcurementMailSettings } from "@/components/settings/ProcurementMailSettings";
 import { GeneralSettings } from "@/components/settings/GeneralSettings";
 import { BrandingSettings } from "@/components/settings/BrandingSettings";
 import { RequestSettings } from "@/components/settings/RequestSettings";
@@ -164,6 +165,9 @@ const OrganizationSettings = () => {
           <TabsContent value="general" className="space-y-8">
             <SettingsSection title="Общие настройки" description="Основная информация об организации" icon={Settings}>
               <GeneralSettings organizationId={currentOrgId!} />
+            </SettingsSection>
+            <SettingsSection title="Письма поставщикам" description="Карточка предприятия и подпись" icon={Send}>
+              <ProcurementMailSettings key={currentOrgId!} organizationId={currentOrgId!} />
             </SettingsSection>
             <SettingsSection title="Брендинг" description="Логотип и цветовая схема организации" icon={Palette}>
               <BrandingSettings organizationId={currentOrgId!} />

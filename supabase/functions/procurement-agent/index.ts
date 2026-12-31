@@ -1,3 +1,4 @@
+import { stockCoversRequest } from "../_shared/procurementPlanning.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
@@ -215,7 +216,9 @@ Deno.serve(async req=>{
         missingCharacteristics:Array.isArray(advice.missing)?advice.missing.filter((v:any)=>typeof v==="string").slice(0,10):[],
         previous:(history??[]).filter((r:any)=>r.id!==request.id&&(r.amount>0||r.invoice_number)).slice(0,20),stock};
     } else if(job.step===1){
-      result.search=job.public_query ? await searchPublic(job.public_query,service,p.organizationId,userId) : {sources:[],note:"Публичный запрос не подтверждён."};
+      result.search=stockCoversRequest(result.analysis?.stock)
+        ? {sources:[],note:"Доступных остатков достаточно. Проверьте перемещение до новой закупки."}
+        : job.public_query ? await searchPublic(job.public_query,service,p.organizationId,userId) : {sources:[],note:"Публичный запрос не подтверждён."};
     } else if(job.step===2){
       result.rfq=rfqDraft(String(request.description),request.quantity,request.unit);
     }

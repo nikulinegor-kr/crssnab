@@ -1,3 +1,4 @@
+import { ProcurementNeedsPlanner } from "@/components/ProcurementNeedsPlanner";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -120,6 +121,7 @@ export default function ProcurementPlanPage() {
         </div>
       </div>
 
+      {currentOrgId&&<ProcurementNeedsPlanner organizationId={currentOrgId}/>}
       {/* Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <Card>

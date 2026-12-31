@@ -71,3 +71,6 @@ verify_jwt = true
 
 [functions.crm-automation-tick]
 verify_jwt = false
+
+[functions.procurement-mail]
+verify_jwt = true
