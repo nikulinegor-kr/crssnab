@@ -80,7 +80,7 @@ Deno.serve(async req=>{
         revision.publicQuery=query;
       }else{
         if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true")throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
-        const reply=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,domain:"procurement",profile:"work",deepOpenai:p.deep,
+        const reply=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,domain:"procurement",profile:p.deep?"work":await geminiProfile(service,p.organizationId),deepOpenai:p.deep,expectedProvider:p.deep?"openai":"lovable",
           providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:900,
           body:{messages:[{role:"user",content:JSON.stringify({
             instruction:"Ответь кратко обычным текстом без Markdown. Выполни поручение по имеющемуся контексту. Не заявляй о поиске, отправке или изменении данных. Для нового интернет-поиска предложи подтвердить публичный запрос.",
@@ -167,16 +167,6 @@ Deno.serve(async req=>{
   try {
     const result={...job.result};
     if(job.step===0){
-      if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true") throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
-      const analysis=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,
-        domain:"procurement",profile:"work",providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:1024,
-        body:{messages:[{role:"user",content:JSON.stringify({
-          task:"Определи недостающие технические характеристики для закупки. Верни JSON с массивами missing, questions, characteristics и строкой recommendation. Указывай только известные характеристики и обоснованные рекомендации. Не выдумывай данные.",
-          description:request.description,quantity:request.quantity,unit:request.unit
-        })}]}});
-      let advice:any={};
-      try { const raw=analysis.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("").trim();
-        advice=JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1)); } catch { /* retain deterministic checks */ }
       const term=String(request.description).match(/[\p{L}\p{N}]{4,}/gu)?.sort((a,b)=>b.length-a.length)[0] ?? "";
       let history:any[]=[];
       if(term){
@@ -208,7 +198,24 @@ Deno.serve(async req=>{
           crmSuppliers=matchCrmSuppliers(description,found.data??[]);
         }else crmSuppliers=[];
       } catch {/* No access or unavailable: do not expose supplier records. */}
-      result.analysis={items,crmSuppliers,description:request.description,quantity:request.quantity,unit:request.unit,
+      let advice:any={}, aiNotice="";
+      try {
+        if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true") throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
+        const analysis=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,
+          domain:"procurement",profile:await geminiProfile(service,p.organizationId),expectedProvider:"lovable",providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:1024,
+          body:{messages:[{role:"user",content:JSON.stringify({
+            task:"Определи недостающие технические характеристики для закупки. Верни JSON с массивами missing, questions, characteristics и строкой recommendation. Указывай только известные характеристики и обоснованные рекомендации. Не выдумывай данные.",
+            description:request.description,quantity:request.quantity,unit:request.unit,
+            items:items.map((i:any)=>({name:i.name,article:i.article,quantity:i.quantity,unit:i.unit})),
+            previous:history.filter((r:any)=>r.amount>0||r.invoice_number).slice(0,10).map((r:any)=>({description:r.description,status:r.status})),
+            stock:stockContext(stock),crmSupplierCount:crmSuppliers?.length??null
+          })}]}});
+        try { const raw=analysis.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("").trim();
+          advice=JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1)); } catch { /* retain deterministic checks */ }
+      } catch(e) {
+        aiNotice=e instanceof IntelligenceGatewayError?e.message:"Анализ Gemini временно недоступен.";
+      }
+      result.analysis={items,crmSuppliers,aiNotice,description:request.description,quantity:request.quantity,unit:request.unit,
         characteristics:Array.isArray(advice.characteristics)?advice.characteristics.filter((v:any)=>typeof v==="string").slice(0,15):[],
         recommendation:typeof advice.recommendation==="string"?advice.recommendation.slice(0,1000):"",
         missing:[!request.quantity&&"Количество",!request.unit&&"Единица измерения"].filter(Boolean),
@@ -295,4 +302,25 @@ function schedule(req:Request,url:string,jobId:string,organizationId:string) {
      if(job.status!=="queued") return;
    }
  })().catch(()=>{/* queued jobs can be resumed by an authenticated client */}));
+}
+
+// Select an existing Gemini profile without silently falling back to a paid provider.
+async function geminiProfile(ledger:any,org:string):Promise<"work"|"fast"> {
+ const {data,error}=await ledger.from("ai_intelligence_profiles").select("profile,provider,model")
+  .eq("organization_id",org).eq("provider","lovable").in("profile",["work","fast"]);
+ if(error)throw new IntelligenceGatewayError(503,"Настройки Gemini недоступны.");
+ const profile=["work","fast"].find(p=>data?.some((r:any)=>r.profile===p&&String(r.model).startsWith("google/gemini-")));
+ if(!profile)throw new IntelligenceGatewayError(503,"Настройте профиль Gemini в AI-центре.");
+ return profile as "work"|"fast";
+}
+// Do not transmit supplier contacts, invoice numbers or internal IDs to the model.
+function stockContext(value:unknown):unknown {
+ if(!Array.isArray(value))return null;
+ return value.slice(0,50).map((r:any)=>({
+   name:typeof r?.name==="string"?r.name:undefined,
+   quantity:Number(r?.quantity)||null,unit:typeof r?.unit==="string"?r.unit:undefined,
+   matched:r?.match_count===1,
+   available:r?.match_count===1&&Array.isArray(r.warehouses)
+    ?r.warehouses.reduce((sum:number,w:any)=>sum+Math.max(0,Number(w.available)||0),0):null
+ }));
 }
