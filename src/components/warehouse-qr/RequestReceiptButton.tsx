@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ProcurementVoiceInput } from '@/components/ProcurementVoiceInput';
 import { TaskLookupSelect } from '@/components/tasks/TaskLookupSelect';
 import { loadReceiptLabels, warehouseRows } from '@/lib/simpleWarehouse';
 import { LabelExporter } from './LabelExporter';
@@ -20,7 +21,7 @@ import { acceptAllRemaining, canReceiveStatus, canSubmit, fallbackExpected, hasD
 type RequestInfo = { id: string; status: string; organization_id: string | null; request_number: string; description?: string | null; shipment_date?: string | null; actual_arrival_date?: string | null };
 type Legacy = { document_id: string; warehouse_id: string; receiver_name: string; received_at: string };
 type BatchLine = { id: string; request_item_id: string | null; expected_qty: number; accepted_qty: number; defect_qty: number; unit: string; note: string | null; photo_paths: string[] };
-type Batch = { id: string; document_id: string | null; warehouse_id: string; receiver_name: string; created_at: string; warehouse_receipt_batch_lines: BatchLine[] };
+type Batch = { id: string; created_by?: string; physical_receiver_name?: string | null; document_id: string | null; warehouse_id: string; receiver_name: string; created_at: string; warehouse_receipt_batch_lines: BatchLine[] };
 
 /** Partial request receipt: lines, actual quantity, defect with note and private photos, remaining to receive. */
 export function RequestReceiptButton({ request, openSignal = 0, compact = false, deliveryIntent, onDeliveryClose }: { request: RequestInfo; openSignal?: number; compact?: boolean; deliveryIntent?: DeliveryReceiptIntent; onDeliveryClose?: () => void }) {
@@ -29,7 +30,9 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
   const [actualDate, setActualDate] = useState(deliveryIntent?.actualDate || request.actual_arrival_date || format(new Date(), "yyyy-MM-dd"));
   const [deliveryError, setDeliveryError] = useState("");
   const [warehouse, setWarehouse] = useState<string | null>(null);
-  const [receiver, setReceiver] = useState<string | null>(null);
+  const [receiver, setReceiver] = useState('');
+  const [correcting, setCorrecting] = useState<string | null>(null);
+  const [correctName, setCorrectName] = useState('');
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false), [uploading, setUploading] = useState(false);
@@ -44,7 +47,7 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
   const { data: state, error: stateError } = useQuery({ queryKey: ['wh-receipts', request.id], enabled: !!org && allowed, queryFn: async () => {
     const [legacy, batches] = await Promise.all([
       supabase.from('warehouse_request_receipts').select('document_id,warehouse_id,receiver_name,received_at').eq('request_id', request.id).maybeSingle(),
-      supabase.from('warehouse_receipt_batches').select('id,document_id,warehouse_id,receiver_name,created_at,warehouse_receipt_batch_lines(id,request_item_id,expected_qty,accepted_qty,defect_qty,unit,note,photo_paths)').eq('request_id', request.id).order('created_at'),
+      supabase.from('warehouse_receipt_batches').select('id,document_id,warehouse_id,receiver_name,created_by,physical_receiver_name,created_at,warehouse_receipt_batch_lines(id,request_item_id,expected_qty,accepted_qty,defect_qty,unit,note,photo_paths)').eq('request_id', request.id).order('created_at'),
     ]);
     if (legacy.error) throw legacy.error; if (batches.error) throw batches.error;
     return { legacy: legacy.data as Legacy | null, batches: (batches.data ?? []) as unknown as Batch[] };
@@ -61,6 +64,27 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
     if (pe) throw pe;
     return { items: items ?? [], applicant: src?.applicant, members: (members ?? []).map(m => ({ ...m, name: profiles?.find(p => p.id === m.user_id)?.full_name ?? '—' })), userId: user?.id ?? null };
   } });
+  const { data: directory = [], error: directoryError } = useQuery({
+    queryKey: ['warehouse-receivers', org], enabled: open && !!org,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('warehouse_receivers').select('id,full_name').eq('organization_id', org).order('full_name');
+      if (error) throw error;
+      return (data ?? []) as { id: string; full_name: string }[];
+    },
+  });
+  const correctReceiver = async () => {
+    if (!correcting || correctName.trim().length < 3) return;
+    setBusy(true);
+    try {
+      const { error } = await (supabase as any).rpc('correct_receipt_receiver', { _batch: correcting, _name: correctName.trim() });
+      if (error) throw error;
+      setCorrecting(null);
+      await qc.invalidateQueries({ queryKey: ['wh-receipts'] });
+      await qc.invalidateQueries({ queryKey: ['warehouse-receivers', org] });
+      toast({ title: 'ФИО скорректировано, изменение записано в журнал' });
+    } catch (e) { toast({ title: 'Не удалось скорректировать ФИО', description: (e as Error).message, variant: 'destructive' }); }
+    finally { setBusy(false); }
+  };
   const { data: warehouses = [], error: warehouseError } = useQuery({ queryKey: ['wh-qr', 'warehouses', org], enabled: allowed && !!org, queryFn: () => warehouseRows<{ id: string; name: string; archived_at: string | null; request_objects: { name: string } | null }>((f, t) => supabase.from('warehouses').select('id,name,archived_at,request_objects!warehouses_object_id_fkey(name)').eq('organization_id', org ?? '').order('name').range(f, t)) });
   const activeWarehouses = warehouses.filter(w => !w.archived_at);
   const fbExpected = fallbackExpected(received);
@@ -73,7 +97,7 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
     const done = receivedByItem(received);
     setLines(details.items.length ? details.items.map(i => ({ id: i.id, name: i.name, expected: i.quantity, done: done.get(i.id) ?? 0, accepted: '', defect: '', note: '', unit: (received.find(l => l.request_item_id === i.id)?.unit as DraftLine['unit']) ?? 'шт', photos: [] }))
       : [{ id: null, name: request.description || '', expected: fbExpected ?? '', done: done.get(null) ?? 0, accepted: '', defect: '', note: '', unit: (received[0]?.unit as DraftLine['unit']) ?? 'шт', photos: [] }]);
-    setReceiver(r => r ?? details.userId); setConfirmed(false);
+    setConfirmed(false);
   }, [details, open, received, request.description, fbExpected]);
   const handled = useRef(0);
   useEffect(() => { if (openSignal > handled.current && allowed && (canReceiveStatus(request.status) || !!legacy || batches.length)) { handled.current = openSignal; setOpen(true); } }, [openSignal, allowed, request.status, legacy, batches.length]);
@@ -94,9 +118,9 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
     } catch (e) { toast({ title: 'Фото не загружено', description: (e as Error).message, variant: 'destructive' }); } finally { setUploading(false); }
   };
   const save = async () => {
-    if (!warehouse || !receiver || !canSubmit(lines, confirmed)) return; setBusy(true);
+    if (!warehouse || receiver.trim().length < 3 || !canSubmit(lines, confirmed)) return; setBusy(true);
     try {
-      const { data, error } = await supabase.rpc('receive_request_partial', { _operation_key: key, _request_id: request.id, _warehouse_id: warehouse, _received_by: receiver, _lines: payload(lines, fbExpected != null), _confirm_discrepancy: confirmed });
+      const { data, error } = await (supabase as any).rpc('receive_request_with_receiver', { _operation_key: key, _request_id: request.id, _warehouse_id: warehouse, _receiver_name: receiver.trim(), _lines: payload(lines, fbExpected != null), _confirm_discrepancy: confirmed });
       if (error) throw error;
       const doc = (data as { document_id?: string | null } | null)?.document_id ?? null;
       setKey(crypto.randomUUID()); setLabelDoc(doc);
@@ -152,10 +176,20 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
       </p>}
       {(warehouseError || stateError) && <p role="alert" className="text-destructive">Не удалось загрузить данные приёмки: {(warehouseError ?? stateError)?.message}</p>}
       {legacy ? <div className="space-y-3"><p className="font-medium text-success">Принято на склад</p><p>{legacy.receiver_name} · {format(new Date(legacy.received_at), 'dd.MM.yyyy HH:mm')}</p><p>{whName(legacy.warehouse_id)}</p></div> : <>
-        {batches.length > 0 && <div className="space-y-2 border-b pb-3"><h3 className="text-sm font-medium">Уже принято</h3>{batches.map(b => <div key={b.id} className="text-sm space-y-0.5"><p className="text-muted-foreground">{format(new Date(b.created_at), 'dd.MM.yyyy HH:mm')} · {b.receiver_name} · {whName(b.warehouse_id)}</p>{b.warehouse_receipt_batch_lines.map(l => <p key={l.id} className="font-numeric break-words">{(details?.items.find(i => i.id === l.request_item_id)?.name ?? request.description) || '—'}: принято {Number(l.accepted_qty)}{Number(l.defect_qty) > 0 ? `, брак ${Number(l.defect_qty)}` : ''} {l.unit}{l.note ? ` · ${l.note}` : ''}{l.photo_paths.length ? ` · фото ${l.photo_paths.length}` : ''}</p>)}<Button variant="link" className="h-auto p-0 text-xs" disabled={!b.document_id} onClick={() => setLabelDoc(b.document_id)}>Наклейки этой приёмки</Button></div>)}</div>}
+        {batches.length > 0 && <div className="space-y-2 border-b pb-3"><h3 className="text-sm font-medium">Уже принято</h3>{batches.map(b => <div key={b.id} className="text-sm space-y-0.5"><p className="text-muted-foreground">{format(new Date(b.created_at), 'dd.MM.yyyy HH:mm')} · {b.physical_receiver_name || b.receiver_name} · {whName(b.warehouse_id)}</p>{b.warehouse_receipt_batch_lines.map(l => <p key={l.id} className="font-numeric break-words">{(details?.items.find(i => i.id === l.request_item_id)?.name ?? request.description) || '—'}: принято {Number(l.accepted_qty)}{Number(l.defect_qty) > 0 ? `, брак ${Number(l.defect_qty)}` : ''} {l.unit}{l.note ? ` · ${l.note}` : ''}{l.photo_paths.length ? ` · фото ${l.photo_paths.length}` : ''}</p>)}<p className="text-xs text-muted-foreground">Зарегистрировал: {details?.members.find(m => m.user_id === b.created_by)?.name ?? (b.created_by ? 'Сотрудник CRM' : 'Не указан')}</p>
+          {correcting === b.id ? <div className="flex flex-wrap gap-2"><Input value={correctName} maxLength={200} onChange={e => setCorrectName(e.target.value)} aria-label="Исправленное ФИО" /><Button size="sm" disabled={busy || correctName.trim().length < 3} onClick={() => void correctReceiver()}>Сохранить ФИО</Button><Button size="sm" variant="ghost" onClick={() => setCorrecting(null)}>Отмена</Button></div>
+            : <Button size="sm" variant="ghost" onClick={() => { setCorrecting(b.id); setCorrectName(b.physical_receiver_name || b.receiver_name); }}>Исправить ФИО</Button>}
+          <Button variant="link" className="h-auto p-0 text-xs" disabled={!b.document_id} onClick={() => setLabelDoc(b.document_id)}>Наклейки этой приёмки</Button></div>)}</div>}
         {!fullyDone && !receiptUnavailable && (isLoading ? <Loader2 className="animate-spin" /> : error ? <p className="text-destructive">Не удалось загрузить позиции и сотрудников</p> : <div className="space-y-4">
           <Label>Склад</Label><TaskLookupSelect label="Выберите склад" value={warehouse} onChange={setWarehouse} options={activeWarehouses.map(w => ({ id: w.id, name: whLabel(w) }))} />
-          <Label>Кто принял</Label><TaskLookupSelect label="Сотрудник" value={receiver} onChange={setReceiver} options={(details?.members ?? []).map(m => ({ id: m.user_id, name: m.name }))} />
+          <div className="space-y-2">
+            <Label htmlFor="physical-receiver">Кто принял</Label>
+            <Input id="physical-receiver" list="physical-receiver-list" value={receiver} maxLength={200} placeholder="Выберите или введите ФИО" onChange={e => setReceiver(e.target.value)} />
+            <datalist id="physical-receiver-list">{[...new Set([...(details?.members ?? []).map(m => m.name), ...directory.map(d => d.full_name)])].filter(n => n && n !== '—').map(n => <option key={n} value={n} />)}</datalist>
+            <ProcurementVoiceInput organizationId={org!} compact domain="logistics" onText={t => setReceiver(t.replace(/^.*?(?:принял[аи]?|принимающий)\s*[:,-]?\s*/iu, '').trim())} />
+            {directoryError && <p role="alert" className="text-destructive text-xs">Справочник принимающих недоступен.</p>}
+            <p className="text-xs text-muted-foreground">Новое ФИО сохранится в справочнике при подтверждении приёмки.</p>
+          </div>
           <p className="text-sm text-muted-foreground">Дата: {format(new Date(), 'dd.MM.yyyy')}</p>
           <Button type="button" variant="outline" className="min-h-11" disabled={busy || uploading || !lines.some(l => remaining(l.expected, l.done) > 0)} onClick={() => { setLines(acceptAllRemaining); setConfirmed(false); }}>
             <PackageCheck className="mr-2 h-4 w-4" />Принять всё
@@ -175,7 +209,7 @@ export function RequestReceiptButton({ request, openSignal = 0, compact = false,
           </div>; })}
           {discrepancy && lines.some(l => Number(l.accepted) || Number(l.defect)) && <label className="flex items-start gap-2 text-sm"><Checkbox checked={confirmed} onCheckedChange={v => setConfirmed(v === true)} className="mt-0.5" /><span>Подтверждаю расхождение: недостача или брак. Остаток можно принять позже.</span></label>}
         </div>)}
-        {!fullyDone && !receiptUnavailable && <DialogFooter className="gap-2"><Button className="min-h-11" disabled={busy || uploading || !warehouse || !receiver || !canSubmit(lines, confirmed)} onClick={save}>{busy ? 'Сохранение…' : 'Подтвердить приёмку'}</Button></DialogFooter>}
+        {!fullyDone && !receiptUnavailable && <DialogFooter className="gap-2"><Button className="min-h-11" disabled={busy || uploading || !warehouse || receiver.trim().length < 3 || !canSubmit(lines, confirmed)} onClick={save}>{busy ? 'Сохранение…' : 'Подтвердить приёмку'}</Button></DialogFooter>}
       </>}
       {deliveryIntent && fullyDone && <div className="space-y-2">
         <Label htmlFor="request-final-arrival">Фактическая дата прихода</Label>

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentOrganization } from "@/hooks/useCurrentOrganization";
@@ -16,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Plus, PackagePlus, PackageMinus, ArrowRightLeft, Search, Warehouse, ChevronsUpDown, Check, ClipboardCheck, BookOpen } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { EquipmentSidebar } from "@/components/warehouse/EquipmentSidebar";
 
@@ -49,6 +49,8 @@ export default function WarehousePage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const handledMove = useRef(false);
   const [search, setSearch] = useState("");
   const [movementSearch, setMovementSearch] = useState("");
 
@@ -341,6 +343,18 @@ export default function WarehousePage() {
     setMovComment("");
     setMovRequestId("");
   };
+
+  useEffect(() => {
+    const productId=params.get("moveProduct"), from=params.get("from"), to=params.get("to"), qty=Number(params.get("quantity"));
+    if(handledMove.current || !productId || !currentOrgId || !products.length || !warehouses.length)return;
+    const product=products.find(p=>p.id===productId);
+    if(!product || from===to || !warehouses.some(w=>w.id===from&&!w.archived_at) || !warehouses.some(w=>w.id===to&&!w.archived_at) || !Number.isFinite(qty) || qty<=0)return;
+    handledMove.current=true;
+    setMovementOpType("MOVE"); setMovProductId(product.id); setMovProductLabel(product.name);
+    setMovWarehouseId(from!); setMovToWarehouseId(to!); setMovQuantity(String(qty)); setShowMovementDialog(true);
+    const next=new URLSearchParams(params); for(const key of ["moveProduct","from","to","quantity"])next.delete(key);
+    setParams(next,{replace:true});
+  }, [params, currentOrgId, products, warehouses, setParams]);
 
   const openMovementDialog = (type: "IN" | "OUT" | "MOVE" | "INVENTORY") => {
     setMovementOpType(type);

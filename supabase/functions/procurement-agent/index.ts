@@ -184,7 +184,12 @@ Deno.serve(async req=>{
         history=prior.data??[];
       }
       let stock:unknown=null;
-      try{stock=await executeIntelligenceTool(db,userId,p.organizationId,"search_warehouse",{query:String(request.description).slice(0,60)},[]);}catch{/* warehouse access may be absent */}
+      try{
+        await executeIntelligenceTool(db,userId,p.organizationId,"search_warehouse",{query:String(request.description).slice(0,60)},[]);
+        const insight=await db.rpc("request_warehouse_insight",{_request:request.id});
+        if(insight.error)throw insight.error;
+        stock=insight.data;
+      }catch{/* Warehouse access or insight may be unavailable. */}
       result.analysis={description:request.description,quantity:request.quantity,unit:request.unit,
         characteristics:Array.isArray(advice.characteristics)?advice.characteristics.filter((v:any)=>typeof v==="string").slice(0,15):[],
         recommendation:typeof advice.recommendation==="string"?advice.recommendation.slice(0,1000):"",

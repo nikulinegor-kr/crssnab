@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { warehouseSuggestions, type WarehouseInsight } from "@/lib/warehouseIntelligence";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -76,8 +77,8 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
     {result.analysis.characteristics?.length?<ul className="list-disc pl-5 text-sm">{result.analysis.characteristics.map((v:unknown,i:number)=><li key={i}>{plain(v)}</li>)}</ul>:
      <p className="text-sm text-muted-foreground">Проверьте технические параметры перед закупкой.</p>}</section>
    <section className="rounded-lg border p-3"><h4 className="font-medium">Наличие на складах</h4>
-    {Array.isArray(result.analysis.stock)&&result.analysis.stock.length?<ul className="text-sm">{result.analysis.stock.map((s:any,i:number)=><li key={i}>{s.name||s.material_name||"Позиция"} · {s.quantity??"—"} {s.unit||""}</li>)}</ul>:
-     <p className="text-sm text-muted-foreground">{result.analysis.stock===null?"Нет доступа к остаткам":"Совпадений не найдено"}</p>}</section>
+    <WarehouseInsight stock={result.analysis.stock} />
+   </section>
    <section className="rounded-lg border p-3 md:col-span-2"><h4 className="font-medium">История предыдущих закупок</h4>
     {result.analysis.previous?.length?<ul className="space-y-1 text-sm">{result.analysis.previous.map((r:any)=><li key={r.id}><a className="text-primary underline" href={`/requests?request=${encodeURIComponent(r.id)}`}>{r.description}</a> · {r.status}</li>)}</ul>:
      <p className="text-sm text-muted-foreground">Предыдущие закупки не найдены.</p>}</section>
@@ -140,4 +141,30 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
   <EditRequestDialog request={request.data??null} open={editor&&!!request.data} onOpenChange={open=>{setEditor(open);if(!open){void client.invalidateQueries({queryKey:["requests"]});void client.invalidateQueries({queryKey:["procurement-edit-request",organizationId,job.request_id]});}}}/>
   {editor&&request.isError&&<p role="alert">Не удалось открыть заявку. <Button variant="ghost" onClick={()=>setEditor(false)}>Закрыть</Button></p>}
  </article>;
+}
+
+function WarehouseInsight({stock}:{stock:unknown}) {
+ if(stock===null||stock===undefined)return <p className="text-sm text-muted-foreground">Складские данные недоступны.</p>;
+ if(!Array.isArray(stock)||!stock.length)return <p className="text-sm text-muted-foreground">Нет данных для сопоставления.</p>;
+ if(!stock.some(x=>Array.isArray(x.warehouses)))return <p className="text-sm text-muted-foreground">Повторите отработку для проверки резервов и остатков по складам.</p>;
+ return <div className="space-y-2">{stock.map((item:any,i:number)=><div key={i} className="text-sm">
+  <strong>{item.name}</strong> · Потребность {item.quantity} {item.unit}
+  {item.match_count!==1?<p className="text-muted-foreground">{item.match_count>1?"Неоднозначная номенклатура":"Точное совпадение не найдено"}</p>:
+   <>{item.warehouses.map((w:any)=><div key={w.id} className="border-t py-1">
+    {w.name} · факт {w.actual} · резерв {w.reserved} · доступно {w.available}
+   </div>)}
+   {!item.warehouses.length&&<p>Складов нет.</p>}
+   {item.warehouses.filter((w:any)=>w.object_id===item.object_id&&item.object_id&&Number(w.available)<Number(item.quantity)).map((w:any)=><p key={w.id} className="text-amber-700">
+    Дефицит на объекте: {Number(item.quantity)-Number(w.available)} {item.unit}
+   </p>)}
+   {item.warehouses.filter((w:any)=>Number(item.min_stock)>0&&Number(w.available)>Number(item.min_stock)).map((w:any)=><p key={w.id} className="text-muted-foreground">
+    {w.name}: выше минимального уровня на {Number(w.available)-Number(item.min_stock)} {item.unit}
+   </p>)}
+   {item.warehouses.filter((w:any)=>w.last_movement&&Date.now()-Date.parse(w.last_movement)>90*86400000&&Number(w.available)>0).map((w:any)=><p key={w.id} className="text-muted-foreground">{w.name}: нет движений более 90 дней, проверьте неликвид.</p>)}
+   {warehouseSuggestions(item as WarehouseInsight).map(s=><div key={s.source.id} className="rounded bg-muted p-2">
+    Переместить {s.quantity} {item.unit}: {s.source.name} → {s.target.name}
+    <a className="ml-2 text-primary underline" href={`/warehouse?moveProduct=${encodeURIComponent(s.productId)}&from=${encodeURIComponent(s.source.id)}&to=${encodeURIComponent(s.target.id)}&quantity=${s.quantity}`}>Подготовить</a>
+   </div>)}
+   <a className="text-primary underline" href="/warehouse">Проверить пополнение и резервы</a></>}
+ </div>)}<p className="text-xs text-muted-foreground">Остатки рассчитаны по журналу движений. Перед перемещением проверьте единицы и потребность объекта.</p></div>;
 }
