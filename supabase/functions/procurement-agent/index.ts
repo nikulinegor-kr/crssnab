@@ -250,9 +250,9 @@ async function searchPublic(query:string,ledger:any,org:string,user:string){
   const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
    signal:AbortSignal.timeout(100000),body:JSON.stringify({model:r.model,store:false,max_output_tokens:Math.min(1500,r.max_output_tokens),max_tool_calls:1,
     ...(r.model==="gpt-6-luna" ? {reasoning:{effort:"none"}} : {reasoning:{effort:"low"}}),
-    tools:[{type:"web_search",search_context_size:"low"}],
+    tools:[{type:"web_search",search_context_size:"low"}],tool_choice:"required",include:["web_search_call.action.sources"],
     text:{format:{type:"json_schema",name:"supplier_findings",strict:true,schema:findingSchema}},
-    input:`Найди до пяти публичных предложений поставщиков по запросу: ${query}. Верни структурированные предложения. sourceUrl должен быть точной ссылкой на товар из найденного источника с цитатой. Не придумывай сведения, неизвестные поля null. match оцени относительно запроса: exact только при подтверждении характеристик, possible для аналога, unsuitable при противоречии, unknown при нехватке данных. Цена за указанную единицу, без пересчёта.`})});
+    input:`Найди до пяти публичных предложений поставщиков по запросу: ${query}. Верни структурированные предложения. sourceUrl должен быть точным URL из источников выполненного поиска. Используй только реальные найденные ссылки. Не придумывай сведения, неизвестные поля null. match оцени относительно запроса: exact только при подтверждении характеристик, possible для аналога, unsuitable при противоречии, unknown при нехватке данных. Цена за указанную единицу, без пересчёта.`})});
   if(!response.ok) throw new Error("provider");
   const body=await response.json();
   if(!Number.isSafeInteger(body.usage?.input_tokens)||!Number.isSafeInteger(body.usage?.output_tokens)) throw new Error("usage");

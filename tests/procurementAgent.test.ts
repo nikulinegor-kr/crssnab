@@ -20,6 +20,11 @@ test("search requires completed text and citations",()=>{
  expect(completedSearch("completed",[{type:"message",content:[{type:"output_text",text:"Без источника"}]}])).toBeNull();
  expect(completedSearch("completed",output)).toEqual({text:"Каталог",sources:[{url:"https://supplier.example/catalog",title:"Каталог"}]});
 });
+test("structured responses can cite completed web-search sources without inline annotations",()=>{
+ const output=[{type:"web_search_call",status:"completed",action:{type:"search",sources:[{url:"https://supplier.example/product"},{url:"http://unsafe.example"}]}},
+ {type:"message",content:[{type:"output_text",text:'{"offers":[]}'}]}];
+ expect(completedSearch("completed",output)?.sources).toEqual([{url:"https://supplier.example/product",title:"supplier.example"}]);
+});
 test("RFQ is a draft with no sending action",()=>{
  expect(rfqDraft("Цепи",2,"шт.")).toContain("Цепи в количестве 2 шт.");
 });
