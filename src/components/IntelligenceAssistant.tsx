@@ -1,3 +1,4 @@
+import { ProcurementWorkQueue } from "./ProcurementWorkQueue";
 import { ProcurementAgentPanel, ProcurementRequestPicker } from "./ProcurementAgentPanel";
 import { ProcurementVoiceInput } from "./ProcurementVoiceInput";
 import { useState } from "react";
@@ -84,6 +85,7 @@ function Assistant({ organizationId }: { organizationId: string }) {
               })}</ul>
             </>}
           </section>
+          <ProcurementWorkQueue organizationId={organizationId} />
           {!!requestIds.length && <ProcurementAgentPanel key={requestIds.join(",")} organizationId={organizationId} requestIds={requestIds} />}
           {!!requestIds.length && <div className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">Выбрано заявок: {requestIds.length}</p>

@@ -10,6 +10,7 @@ import { EditRequestDialog } from "@/components/EditRequestDialog";
 import { ProcurementVoiceInput } from "@/components/ProcurementVoiceInput";
 import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { procurementStage, type SupplierFinding, type SupplierMatch } from "../../supabase/functions/_shared/procurementWorkspace";
+import { comparableOfferOrder } from "../../supabase/functions/_shared/procurementWork";
 import type { Request } from "@/hooks/useRequests";
 
 export type ProcurementJob = {id:string;request_id:string;status:string;step:number;error?:string;result:any;public_query:string};
@@ -25,10 +26,10 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
  const [selected,setSelected]=useState<string[]>([]),[command,setCommand]=useState("");
  const [publicQuery,setPublicQuery]=useState(""),[approved,setApproved]=useState(false),[searchMode,setSearchMode]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
- const [editor,setEditor]=useState(false);
+ const [editor,setEditor]=useState(false),[stockOpen,setStockOpen]=useState(false);
  const client=useQueryClient(),{hasPermission}=useUserPermissions();
  const stock=useQuery({queryKey:["request-warehouse-insight",organizationId,job.request_id],
-  enabled:hasPermission("erp.warehouse")&&hasPermission("crm.requests"),
+  enabled:stockOpen&&hasPermission("erp.warehouse")&&hasPermission("crm.requests"),staleTime:60000,
   queryFn:async()=>{const {data,error}=await supabase.rpc("request_warehouse_insight",{_request:job.request_id});
    if(error)throw error;return data;}});
  const request=useQuery({queryKey:["procurement-edit-request",organizationId,job.request_id],enabled:editor,queryFn:async()=>{
@@ -38,6 +39,7 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
  const result=job.result??{}, revisions=Array.isArray(result.revisions)?result.revisions:[];
  const searches=[result.search,...revisions.map((r:any)=>r.search)].filter(Boolean);
  const offers:SupplierFinding[]=searches.flatMap((s:any)=>Array.isArray(s.offers)?s.offers:[]);
+ const priceOrder=comparableOfferOrder(offers);
  const run=async(body:Record<string,unknown>,message="")=>{
   if(busy)return false;setBusy(true);setError("");setNotice("");
   try{const updated=await invoke({...body,jobId:job.id});onUpdate(updated);setNotice(message);return true;}
@@ -71,6 +73,14 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
     <p className="text-sm text-muted-foreground">{procurementStage(result,job.status,job.step)}</p></div>
    <span className="rounded-full bg-primary/10 px-3 py-1 text-xs text-primary">Отработка снабжения</span>
   </header>
+  {result.analysis?.crmSuppliers!==undefined&&<section className="rounded-lg border p-3"><h4 className="font-medium">Проверенные поставщики CRM</h4>
+   {result.analysis.crmSuppliers===null?<p className="text-sm text-muted-foreground">Справочник недоступен.</p>:
+    result.analysis.crmSuppliers.length?<ul className="space-y-1 text-sm">{result.analysis.crmSuppliers.map((s:any)=><li key={s.id}><a href="/suppliers" className="text-primary underline">{s.name}</a> · {[s.city,s.phone,s.email].filter(Boolean).join(" · ")}<p className="text-muted-foreground">{s.nomenclature}</p></li>)}</ul>:
+    <p className="text-sm text-muted-foreground">Совпадений по номенклатуре не найдено.</p>}
+   <p className="text-xs text-muted-foreground">Отметка надёжности взята из CRM. Соответствие товара уточняется отдельно.</p>
+  </section>}
+  {result.analysis?.items?.length>0&&<section className="rounded-lg border p-3"><h4 className="font-medium">Позиции заявки</h4>
+   {result.analysis.items.map((i:any)=><p key={i.id} className="text-sm">{i.name} · {i.article||"Без артикула"} · {i.quantity} {i.unit}</p>)}</section>}
   {result.analysis&&<div className="grid gap-2 md:grid-cols-2">
    <section className="rounded-lg border p-3"><h4 className="font-medium">Краткий итог</h4>
     <p className="mt-1 text-sm">{result.analysis.description} · {result.analysis.quantity||"?"} {result.analysis.unit||""}</p></section>
@@ -80,8 +90,8 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
    <section className="rounded-lg border p-3"><h4 className="font-medium">Характеристики товара</h4>
     {result.analysis.characteristics?.length?<ul className="list-disc pl-5 text-sm">{result.analysis.characteristics.map((v:unknown,i:number)=><li key={i}>{plain(v)}</li>)}</ul>:
      <p className="text-sm text-muted-foreground">Проверьте технические параметры перед закупкой.</p>}</section>
-   <section className="rounded-lg border p-3"><h4 className="font-medium">Наличие на складах</h4>
-    {!hasPermission("erp.warehouse")?<p className="text-sm text-muted-foreground">Нет доступа к складам.</p>:
+   <section className="rounded-lg border p-3"><h4 className="font-medium">Наличие на складах</h4><Button size="sm" variant="ghost" onClick={()=>setStockOpen(!stockOpen)}>{stockOpen?"Скрыть":"Показать текущие остатки"}</Button>
+    {!stockOpen?null:!hasPermission("erp.warehouse")?<p className="text-sm text-muted-foreground">Нет доступа к складам.</p>:
      stock.isLoading?<p className="text-sm text-muted-foreground">Проверяем остатки…</p>:
      stock.isError?<p role="alert" className="text-sm text-destructive">Не удалось проверить остатки. <Button size="sm" variant="ghost" onClick={()=>void stock.refetch()}>Повторить</Button></p>:
      <WarehouseInsight stock={stock.data} />}
@@ -100,7 +110,7 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
       <label className="flex items-start gap-2 font-medium"><input type="checkbox" className="mt-1" checked={selected.includes(f.id)} onChange={()=>toggle(f.id)}/><span className="break-words">{f.name||"Название не указано"}</span></label>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
        {[["Местоположение",[f.country,f.city].filter(Boolean).join(", ")],["Производитель",f.manufacturer],["Артикул",f.article],
-        ["Характеристики",f.specs],["Цена",money(f)],["Наличие",f.availability],["Срок",f.delivery],["Доставка",f.shipping],
+        ["Характеристики",f.specs],["Цена",money(f)],["Наличие",f.availability],["Срок",f.delivery],["Доставка",f.shipping],["Оплата",f.payment],
         ["Телефон",f.phone],["Email",f.email],["Основание",f.reason]].map(([k,v])=><div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="break-words">{v||"Не указано"}</dd></div>)}
       </dl>
       <div className="flex flex-wrap gap-3 text-sm"><a className="inline-flex items-center gap-1 text-primary underline" href={safeLink(f.sourceUrl)??undefined} target="_blank" rel="noreferrer">Товар <ExternalLink className="size-3"/></a>
@@ -111,9 +121,9 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
    {searches.filter((s:any)=>!s.offers?.length).flatMap((s:any)=>s.sources??[]).map((s:any,i:number)=>safeLink(s.url)&&<a key={i} className="block text-sm text-primary underline" href={safeLink(s.url)!} target="_blank" rel="noreferrer">{s.title}</a>)}
   </section>
   {!!offers.length&&<section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Сравнение предложений</h4>
-   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-muted-foreground"><th>Поставщик</th><th>Цена</th><th>Срок</th></tr></thead>
-    <tbody>{offers.map(f=><tr key={f.id} className="border-t"><td className="py-2 pr-3">{f.name||"Не указан"}</td><td className="pr-3">{money(f)}</td><td>{f.delivery||"Не указан"}</td></tr>)}</tbody></table></div>
-   <p className="text-xs text-muted-foreground">Цены без одинаковой единицы, валюты и условий напрямую не сравниваются.</p>
+   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-muted-foreground"><th>Поставщик</th><th>Цена</th><th>Наличие</th><th>Срок</th><th>Оплата</th><th>Доставка</th></tr></thead>
+    <tbody>{offers.map(f=><tr key={f.id} className="border-t"><td className="py-2 pr-3">{f.name||"Не указан"}</td><td className="pr-3">{money(f)}</td><td>{f.availability||"Не указано"}</td><td>{f.delivery||"Не указан"}</td><td>{f.payment||"Не указана"}</td><td>{f.shipping||"Не указана"}</td></tr>)}</tbody></table></div>
+   {priceOrder.cheapest&&<p className="text-sm">Минимальная указанная цена среди точных совпадений: {priceOrder.cheapest.name||"Поставщик"} · {money(priceOrder.cheapest)}</p>}<p className="text-xs text-muted-foreground">Цены без одинаковой единицы, валюты и условий напрямую не сравниваются.</p>
   </section>}
   <section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Рекомендация AI</h4>
    <p className="text-sm">{plain(result.analysis?.recommendation)|| (offers.some(f=>f.match==="exact")?"Проверьте точные совпадения и подтвердите условия у поставщика.":"Уточните характеристики и проверьте соответствие предложений перед выбором.")}</p>
@@ -137,6 +147,7 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
   {job.status==="completed"&&<section className="space-y-2 rounded-lg border p-3">
    <h4 className="flex items-center gap-2 font-medium"><Sparkles className="size-4 text-primary"/>Продолжить работу</h4>
    <Textarea value={command} maxLength={1000} onChange={e=>setCommand(e.target.value)} placeholder="Например, найди поставщиков в Новосибирске"/>
+   <Button size="sm" variant="outline" disabled={busy} onClick={()=>void run({action:"followup",deep:true,command:"Углуби анализ заявки и найденных предложений, объясни рекомендацию и риски."},"Углублённый анализ сохранён.")}>Углубить через OpenAI</Button>
    <ProcurementVoiceInput organizationId={organizationId} compact disabled={busy} onText={t=>setCommand(old=>(old+" "+t).trim().slice(0,1000))}/>
    <Button size="sm" disabled={busy||command.trim().length<3} onClick={()=>void continueWork()}>{busy?"Выполняется…":"Продолжить"}</Button>
    {searchMode&&<div className="space-y-2 rounded border p-2"><label className="text-sm">Публичный запрос для OpenAI<Input value={publicQuery} maxLength={200} onChange={e=>{setPublicQuery(e.target.value);setApproved(false);}}/></label>

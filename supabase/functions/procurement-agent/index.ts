@@ -7,13 +7,14 @@ import { selectedRequestDetails } from "../_shared/intelligenceTools.ts";
 import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
 import { findingSchema, normalizeFindings, findingOffer, type SupplierFinding } from "../_shared/procurementWorkspace.ts";
+import { matchCrmSuppliers, type CrmSupplier } from "../_shared/procurementWork.ts";
 import { publicProductQuery, completedSearch, rfqDraft } from "../_shared/procurementAgent.ts";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Content-Type":"application/json"};
 const input=z.union([
  z.object({action:z.literal("start"),organizationId:z.string().uuid(),requestId:z.string().uuid(),publicQuery:z.string().max(200).default(""),approved:z.boolean().default(false)}),
  z.object({action:z.enum(["advance","cancel","get","review"]),organizationId:z.string().uuid(),jobId:z.string().uuid()}),
  z.object({action:z.literal("followup"),organizationId:z.string().uuid(),jobId:z.string().uuid(),
-   command:z.string().trim().min(3).max(1000),publicQuery:z.string().max(200).default(""),approved:z.boolean().default(false)}),
+   command:z.string().trim().min(3).max(1000),deep:z.boolean().default(false),publicQuery:z.string().max(200).default(""),approved:z.boolean().default(false)}),
  z.object({action:z.enum(["save_offers","prepare_rfqs"]),organizationId:z.string().uuid(),jobId:z.string().uuid(),
    offerIds:z.array(z.string().uuid()).min(1).max(10)}),
  z.object({action:z.literal("stage"),organizationId:z.string().uuid(),jobId:z.string().uuid(),
@@ -78,7 +79,7 @@ Deno.serve(async req=>{
         revision.publicQuery=query;
       }else{
         if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true")throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
-        const reply=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,domain:"procurement",profile:"work",
+        const reply=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,domain:"procurement",profile:"work",deepOpenai:p.deep,
           providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:900,
           body:{messages:[{role:"user",content:JSON.stringify({
             instruction:"Ответь кратко обычным текстом без Markdown. Выполни поручение по имеющемуся контексту. Не заявляй о поиске, отправке или изменении данных. Для нового интернет-поиска предложи подтвердить публичный запрос.",
@@ -189,7 +190,24 @@ Deno.serve(async req=>{
         if(insight.error)throw insight.error;
         stock=insight.data;
       }catch{/* Warehouse access or insight may be unavailable. */}
-      result.analysis={description:request.description,quantity:request.quantity,unit:request.unit,
+      const itemRead=await db.from("request_items").select("id,name,article,quantity,unit")
+        .eq("organization_id",p.organizationId).eq("request_id",request.id).limit(100);
+      if(itemRead.error)throw new Error("items");
+      const items=itemRead.data??[];
+      let crmSuppliers:CrmSupplier[]|null=null;
+      try {
+        await requireAiOrganization(db,userId,p.organizationId,"erp.suppliers");
+        const description=[request.description,...items.map((i:any)=>i.name+" "+(i.article??""))].join(" ");
+        const terms=[...new Set(description.match(/[\p{L}\p{N}]{4,}/gu)??[])].sort((a,b)=>b.length-a.length).slice(0,5);
+        if(terms.length){
+          const found=await db.from("suppliers").select("id,name,category,nomenclature,city,phone,email,reliability,status")
+            .eq("organization_id",p.organizationId).eq("status","Активный").eq("reliability","Надёжный")
+            .or(terms.map(t=>`nomenclature.ilike.%${t}%`).join(",")).limit(100);
+          if(found.error)throw found.error;
+          crmSuppliers=matchCrmSuppliers(description,found.data??[]);
+        }else crmSuppliers=[];
+      } catch {/* No access or unavailable: do not expose supplier records. */}
+      result.analysis={items,crmSuppliers,description:request.description,quantity:request.quantity,unit:request.unit,
         characteristics:Array.isArray(advice.characteristics)?advice.characteristics.filter((v:any)=>typeof v==="string").slice(0,15):[],
         recommendation:typeof advice.recommendation==="string"?advice.recommendation.slice(0,1000):"",
         missing:[!request.quantity&&"Количество",!request.unit&&"Единица измерения"].filter(Boolean),

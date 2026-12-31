@@ -74,6 +74,7 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
    }
  },[descriptions.data,requestIds]);
  const [jobs,setJobs]=useState<Job[]>([]);
+ const [showHistory,setShowHistory]=useState(false);
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
  const invoke=async(body:Record<string,unknown>)=>{
@@ -132,7 +133,8 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
      requestIds.length>1&&bulkSearch&&(!approved||descriptions.data?.length!==requestIds.length||
        descriptions.data.some(r=>{const q=bulkQueries[r.id]??r.description;return q.trim().length<3||q.length>200;}))} onClick={()=>void start()}>Запустить отработку</Button>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-   {jobs.map(j=><div key={j.id} className="space-y-2">
+   {jobs.length>1&&<Button size="sm" variant="ghost" onClick={()=>setShowHistory(!showHistory)}>{showHistory?"Скрыть предыдущие результаты":"Показать предыдущие результаты"}</Button>}
+   {jobs.filter((j,i)=>showHistory||jobs.findIndex(x=>x.request_id===j.request_id)===i).map(j=><div key={j.id} className="space-y-2">
      <ProcurementWorkspaceCard job={j} organizationId={organizationId}
        title={descriptions.data?.find(r=>r.id===j.request_id)?.description??"Заявка"}
        invoke={invoke} onUpdate={updated=>setJobs(old=>old.map(x=>x.id===updated.id?updated:x))}/>

@@ -4,10 +4,10 @@ export type SupplierMatch = "exact" | "possible" | "unsuitable" | "unknown";
 export type SupplierFinding = {
  id:string; name:string|null; country:string|null; city:string|null; manufacturer:string|null;
  article:string|null; specs:string|null; price:number|null; currency:string|null; unit:string|null;
- availability:string|null; delivery:string|null; shipping:string|null; phone:string|null; email:string|null;
+ payment?:string|null; availability:string|null; delivery:string|null; shipping:string|null; phone:string|null; email:string|null;
  website:string|null; sourceUrl:string; checkedAt:string; match:SupplierMatch; reason:string|null;
 };
-const fields = ["name","country","city","manufacturer","article","specs","currency","unit","availability","delivery","shipping","phone","email","website","sourceUrl","reason"] as const;
+const fields = ["name","country","city","manufacturer","article","specs","currency","unit","availability","payment","delivery","shipping","phone","email","website","sourceUrl","reason"] as const;
 export const findingSchema = {
  type:"object", additionalProperties:false, properties:{
   offers:{type:"array",items:{type:"object",additionalProperties:false,properties:{
@@ -43,7 +43,7 @@ export function procurementStage(result:any, status:string, step:number):string 
 export function findingOffer(f:SupplierFinding) {
  return {id:f.id,supplier:f.name||new URL(f.sourceUrl).hostname,total:null,currency:f.currency||"",rate:null,
   terms:[f.price!==null?`Цена за единицу: ${f.price} ${f.currency||""} / ${f.unit||"не указана"}`:"",
-   f.delivery?`Срок: ${f.delivery}`:"",f.shipping?`Доставка: ${f.shipping}`:"",`Источник: ${f.sourceUrl}`,
+   f.payment?`Оплата: ${f.payment}`:"",f.delivery?`Срок: ${f.delivery}`:"",f.shipping?`Доставка: ${f.shipping}`:"",`Источник: ${f.sourceUrl}`,
    `Проверено поиском: ${f.checkedAt.slice(0,10)}`].filter(Boolean).join("; "),
   destination:"",basket:f.specs||f.article||"Предложение из поиска"};
 }
