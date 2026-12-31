@@ -70,3 +70,21 @@ export function supplierReplyStatus(count:number|null, sentAt:string|null, now=D
  const sent=sentAt?Date.parse(sentAt):NaN;
  return Number.isFinite(sent)&&now-sent>=waitHours*3600000?"overdue":"waiting";
 }
+
+export type MailObservation = {reply_count:number|null;reply_checked_at:string|null;reply_check_error:boolean};
+export function freshReplyCount(row:MailObservation,now=Date.now()):number|null {
+ const checked=row.reply_checked_at?Date.parse(row.reply_checked_at):NaN;
+ if(row.reply_check_error||!Number.isFinite(checked)||checked>now+60000||now-checked>2*3600000||
+    row.reply_count===null||!Number.isInteger(row.reply_count)||row.reply_count<0)return null;
+ return row.reply_count;
+}
+export type MailFollowupRow=MailObservation&{id:string;request_ids:string[];supplier_id:string;kind:MailKind;state:string;sent_at:string|null;created_at:string};
+/** Only the newest attempt for the same request/supplier/purpose can trigger a follow-up. */
+export function overdueSupplierRequests(rows:MailFollowupRow[],requestId:string,now=Date.now()):number {
+ const latest=new Map<string,MailFollowupRow>();
+ for(const row of rows.filter(r=>r.request_ids.includes(requestId))){
+  const key=row.supplier_id+":"+row.kind,old=latest.get(key);
+  if(!old||row.created_at>old.created_at||(row.created_at===old.created_at&&row.id>old.id))latest.set(key,row);
+ }
+ return [...latest.values()].filter(r=>r.state==="sent"&&supplierReplyStatus(freshReplyCount(r,now),r.sent_at,now)==="overdue").length;
+}

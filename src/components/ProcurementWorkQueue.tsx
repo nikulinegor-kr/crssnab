@@ -11,6 +11,7 @@ import { CLOSED_REQUEST_STATUSES } from "@/lib/requestStaleness";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { intelligenceRequestPath } from "@/lib/intelligenceRequests";
+import { overdueSupplierRequests, type MailFollowupRow } from "../../supabase/functions/_shared/procurementMail";
 import { procurementActions, type WorkReceipt } from "../../supabase/functions/_shared/procurementWork";
 
 const PAGE=40, CHILD_PAGE=500, GROUP_PAGE=5;
@@ -36,33 +37,39 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
  const [expanded,setExpanded]=useState<Record<string,boolean>>({});
  const [limits,setLimits]=useState<Record<string,number>>({});
  const {hasPermission}=useUserPermissions();
- const warehouse=hasPermission("erp.warehouse");
- const query=useQuery({queryKey:["procurement-work-queue",organizationId,warehouse],enabled:open&&hasPermission("crm.requests"),staleTime:60000,queryFn:async()=>{
+ const warehouse=hasPermission("erp.warehouse"),supplierAccess=hasPermission("erp.suppliers");
+ const query=useQuery({queryKey:["procurement-work-queue",organizationId,warehouse,supplierAccess],enabled:open&&hasPermission("crm.requests"),staleTime:60000,refetchInterval:open?60000:false,refetchIntervalInBackground:false,queryFn:async()=>{
   const requests=await allRows((from,to)=>supabase.from("requests")
    .select("id,description,status,archived,priority,planned_delivery_date,delivery_date,actual_arrival_date,invoice_number,payment_percent,payment_status,shipment_date,executor,request_objects(name)")
    .eq("organization_id",organizationId).eq("archived",false).eq("is_project",false).not("status","in",closed)
    .order("id").range(from,to),PAGE);
   const date=today();
-  let receiptUnknown=!warehouse;
+  let receiptUnknown=!warehouse,mailUnknown=false;
+  const mailSince=new Date(Date.now()-30*86400000).toISOString();
+  const beforeOrder=new Set(["Входящая заявка","Новая заявка","Новая","КП","Коммерческое предложение","Запрос КП","Ожидание КП","В работе","На доработке","На доработку","Обновить счёт","Счёт"]);
   const rows=[];
   for(let from=0;from<requests.length;from+=PAGE){
    const chunk=requests.slice(from,from+PAGE),ids=chunk.map(r=>r.id);
-   const [items,receipts]=await Promise.all([
+   const [items,receipts,mail]=await Promise.all([
     allRows((first,last)=>supabase.from("request_items").select("id,request_id,quantity").eq("organization_id",organizationId).in("request_id",ids).order("id").range(first,last)),
     warehouse?allRows((first,last)=>supabase.from("warehouse_receipt_batch_lines")
      .select("id,request_item_id,accepted_qty,defect_qty,warehouse_receipt_batches!inner(request_id)")
-     .eq("organization_id",organizationId).eq("warehouse_receipt_batches.organization_id",organizationId).in("warehouse_receipt_batches.request_id",ids).order("id").range(first,last)).catch(()=>null):Promise.resolve(null)
+     .eq("organization_id",organizationId).eq("warehouse_receipt_batches.organization_id",organizationId).in("warehouse_receipt_batches.request_id",ids).order("id").range(first,last)).catch(()=>null):Promise.resolve(null),
+    supplierAccess?allRows<MailFollowupRow>((first,last)=>(supabase as any).from("procurement_mail_messages").select("id,request_ids,supplier_id,kind,state,sent_at,created_at,reply_count,reply_checked_at,reply_check_error").eq("organization_id",organizationId).overlaps("request_ids",ids).gte("created_at",mailSince).order("id").range(first,last)).catch(()=>null):Promise.resolve([] as MailFollowupRow[])
    ]);
    if(receipts===null)receiptUnknown=true;
+   if(supplierAccess&&mail===null)mailUnknown=true;
    for(const r of chunk){
     const received:WorkReceipt[]|null=receipts===null?null:receipts.filter(b=>b.warehouse_receipt_batches?.request_id===r.id);
     const actions=procurementActions(r,items.filter(i=>i.request_id===r.id),received,date);
+    const outstanding=beforeOrder.has(r.status.trim())?overdueSupplierRequests(mail??[],r.id):0;
+    if(outstanding>0)actions.push({label:"Уточнить ответ поставщика",reason:"Нет ответа более 48 часов · запросов: "+outstanding,rank:0});
     if(actions.length)rows.push({...r,actions});
    }
   }
   rows.sort((a,b)=>Math.min(...a.actions.map(x=>x.rank))-Math.min(...b.actions.map(x=>x.rank))||priority(a.priority)-priority(b.priority)||
    (a.planned_delivery_date??a.delivery_date??"9999").localeCompare(b.planned_delivery_date??b.delivery_date??"9999"));
-  return {rows,receiptUnknown};
+  return {rows,receiptUnknown,mailUnknown};
  }});
  if(!hasPermission("crm.requests"))return null;
  const rows=query.data?.rows??[];
@@ -87,6 +94,7 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
     </div>
     <div className="relative"><Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/><Input className="pl-9" value={search} onChange={e=>{setSearch(e.target.value);setLimits({});}} aria-label="Поиск по очереди" placeholder="Заявка, объект, исполнитель"/></div>
     <p className="text-xs text-muted-foreground">Заявки с действиями: {matches.length} из {rows.length} · по статусам CRM</p>
+    {query.data.mailUnknown&&<p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">Контроль переписки недоступен. Отсутствие ответа не подтверждено.</p>}
     {query.data.receiptUnknown&&<p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">Часть данных приёмки недоступна. Остатки требуют ручной проверки.</p>}
     <div className="max-h-[42rem] space-y-2 overflow-y-auto pr-1">
      {groups.map((g,index)=>{

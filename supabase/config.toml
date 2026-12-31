@@ -74,3 +74,6 @@ verify_jwt = false
 
 [functions.procurement-mail]
 verify_jwt = true
+
+[functions.procurement-mail-sync]
+verify_jwt = false

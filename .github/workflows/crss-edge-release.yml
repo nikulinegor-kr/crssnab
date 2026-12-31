@@ -33,4 +33,5 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           supabase functions deploy procurement-mail --project-ref cfdwsdydbtwaljnidirf
+          supabase functions deploy procurement-mail-sync --project-ref cfdwsdydbtwaljnidirf
           supabase functions deploy procurement-agent --project-ref cfdwsdydbtwaljnidirf
