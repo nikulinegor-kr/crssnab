@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentOrganization } from "./useCurrentOrganization";
 import { useUserRole } from "./useUserRole";
+import { usePlannerAccess } from "./usePlannerAccess";
 
 // All permission keys matching sidebar structure
 export const ALL_PERMISSION_KEYS = [
@@ -101,11 +102,29 @@ export const ROUTE_PERMISSION_MAP: Record<string, PermissionKey> = {
   "/analytics/day-prep": "analytics.dashboard",
 };
 
+/**
+ * Planner keys have no checkbox in the access tree: they follow the membership
+ * flag managed in user settings, so saving section rights cannot hide tasks.
+ */
+export const resolvePermission = (
+  key: PermissionKey,
+  permissions: Record<string, boolean>,
+  isAdmin: boolean,
+  hasPlannerAccess: boolean,
+): boolean => {
+  if (isAdmin) return true;
+  if (key === "planner" || key === "planner.access") return hasPlannerAccess;
+  const parent = key.split(".")[0];
+  if (parent !== key && permissions[parent] === false) return false;
+  return permissions[key] === true;
+};
+
 export const useUserPermissions = () => {
   const { currentOrgId } = useCurrentOrganization();
   const { isAdmin, loading: roleLoading } = useUserRole();
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
+  const { hasPlannerAccess, loading: plannerLoading } = usePlannerAccess();
 
   useEffect(() => {
     const fetchPermissions = async () => {
@@ -163,14 +182,9 @@ export const useUserPermissions = () => {
   }, [currentOrgId, isAdmin, roleLoading]);
 
   const hasPermission = useCallback(
-    (key: PermissionKey): boolean => {
-      if (isAdmin) return true;
-      // Check parent permission first
-      const parent = key.split(".")[0];
-      if (parent !== key && permissions[parent] === false) return false;
-      return permissions[key] === true;
-    },
-    [permissions, isAdmin]
+    (key: PermissionKey): boolean =>
+      resolvePermission(key, permissions, isAdmin, hasPlannerAccess),
+    [permissions, isAdmin, hasPlannerAccess]
   );
 
   const hasRouteAccess = useCallback(
@@ -183,5 +197,5 @@ export const useUserPermissions = () => {
     [hasPermission, isAdmin]
   );
 
-  return { permissions, loading, hasPermission, hasRouteAccess };
+  return { permissions, loading: loading || plannerLoading, hasPermission, hasRouteAccess };
 };

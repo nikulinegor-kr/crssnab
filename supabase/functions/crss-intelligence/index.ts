@@ -71,14 +71,19 @@ Deno.serve(async req => {
           const toolDomain = intelligenceToolDomains[call.name];
           if (!toolDomain) throw new Error("Unknown tool");
           const access = await ledger.rpc("intelligence_domain_allowed", { p_org: organizationId, p_user: userId, p_domain: toolDomain });
-          if (access.error || access.data !== true) throw new Error("Access denied");
+          if (access.error) throw new Error("Access check failed");
+          if (access.data !== true) throw new MaterialAccessError(403, "Нет доступа к разделу.");
           const data=await executeIntelligenceTool(db,userId,organizationId,call.name,call.input,drafts);
           sources.push(...collectIntelligenceSources(call.name, call.input, data));
           responses.push({type:"tool_result",tool_use_id:call.id,content:JSON.stringify(data)});
         }catch(error){
-          if(call.name==="executive_summary") throw error instanceof MaterialAccessError ? error :
+          // No access is not a failure: the model answers from the data the employee may see.
+          const denied = error instanceof MaterialAccessError && error.status === 403;
+          if(call.name==="executive_summary" && !denied) throw error instanceof MaterialAccessError ? error :
             new MaterialAccessError(503,"Не удалось получить данные CRM для сводки. Проверьте доступ к разделам.");
-          responses.push({type:"tool_result",tool_use_id:call.id,is_error:true,content:"Данные недоступны или запрос некорректен."});
+          responses.push({type:"tool_result",tool_use_id:call.id,is_error:true,content: denied
+            ? "Нет доступа к этому разделу. Ответь по выбранным заявкам и доступным инструментам, сообщи об ограничении."
+            : "Данные недоступны или запрос некорректен."});
         }
       }
       if(calls.length>8)throw new MaterialAccessError(502,"Слишком много вызовов инструментов.");

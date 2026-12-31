@@ -1,3 +1,4 @@
+import { useUserPermissions } from "@/hooks/useUserPermissions";
 import { RequestOffersSection } from "./create-request/RequestOffersSection";
 import { isOfferStatus, offerRecords, uploadOfferFiles, type RequestOffer } from "@/lib/requestOffers";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
@@ -186,6 +187,7 @@ interface CreateRequestDialogProps {
 export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange, initialData }: CreateRequestDialogProps) => {
   const navigate=useNavigate();
   const startAiAfterSave=useRef(false);
+  const canUseAi=useUserPermissions().hasPermission("ai.use");
   const [internalOpen, setInternalOpen] = useState(false);
   const open = externalOpen !== undefined ? externalOpen : internalOpen;
   const isMobile = useIsMobile();
@@ -877,8 +879,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       >
         Отмена
       </Button>
-      <Button type="submit" form={formId} variant="outline" disabled={recognizingOffers || isSubmitting}
-        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать отработку</Button>
+      {canUseAi && <Button type="button" variant="outline" disabled={recognizingOffers || isSubmitting}
+        onClick={()=>{startAiAfterSave.current=true;void form.handleSubmit(onSubmit, revealRequestErrors)();}}>Создать и начать отработку</Button>}
       <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} onClick={()=>{startAiAfterSave.current=false;}}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать заявку
@@ -898,8 +900,8 @@ export const CreateRequestDialog = ({ children, open: externalOpen, onOpenChange
       >
         Отмена
       </Button>
-      <Button type="submit" form={formId} variant="outline" disabled={recognizingOffers || isSubmitting}
-        onClick={()=>{startAiAfterSave.current=true;}}>Создать и начать отработку</Button>
+      {canUseAi && <Button type="button" variant="outline" disabled={recognizingOffers || isSubmitting}
+        onClick={()=>{startAiAfterSave.current=true;void form.handleSubmit(onSubmit, revealRequestErrors)();}}>Создать и начать отработку</Button>}
       <Button type="submit" form={formId} disabled={recognizingOffers || isSubmitting} className="w-full" onClick={()=>{startAiAfterSave.current=false;}}>
         {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
         Создать заявку
