@@ -9,7 +9,18 @@ export function publicProductQuery(value: unknown): string | null {
 export function searchSources(output: unknown): SearchSource[] {
   const found = new Map<string, SearchSource>();
   if (!Array.isArray(output)) return [];
+  const add=(value:unknown,title:unknown)=>{
+    if(typeof value!=="string")return;
+    try {
+      const url=new URL(value);
+      if(url.protocol!=="https:"||url.username||url.password||!url.hostname.includes("."))return;
+      found.set(url.href,{url:url.href,title:String(title||url.hostname).slice(0,200)});
+    } catch { /* ignore malformed source */ }
+  };
   for (const item of output) {
+    if(item?.type==="web_search_call"&&item.status==="completed"&&item.action?.type==="search"){
+      for(const source of Array.isArray(item.action.sources)?item.action.sources:[])add(source?.url,source?.title);
+    }
     if (item?.type !== "message" || !Array.isArray(item.content)) continue;
     for (const part of item.content) for (const a of part.annotations ?? []) {
       if (a.type !== "url_citation" || typeof a.url !== "string") continue;
