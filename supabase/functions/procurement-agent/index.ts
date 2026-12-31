@@ -6,11 +6,18 @@ import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
 import { selectedRequestDetails, executeIntelligenceTool } from "../_shared/intelligenceTools.ts";
 import { intelligenceClaude, IntelligenceGatewayError } from "../_shared/intelligenceGateway.ts";
 import { intelligenceProviders } from "../_shared/intelligenceProviders.ts";
+import { findingSchema, normalizeFindings, findingOffer, type SupplierFinding } from "../_shared/procurementWorkspace.ts";
 import { publicProductQuery, completedSearch, rfqDraft } from "../_shared/procurementAgent.ts";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Content-Type":"application/json"};
 const input=z.union([
  z.object({action:z.literal("start"),organizationId:z.string().uuid(),requestId:z.string().uuid(),publicQuery:z.string().max(200).default(""),approved:z.boolean().default(false)}),
- z.object({action:z.enum(["advance","cancel","get","review"]),organizationId:z.string().uuid(),jobId:z.string().uuid()})
+ z.object({action:z.enum(["advance","cancel","get","review"]),organizationId:z.string().uuid(),jobId:z.string().uuid()}),
+ z.object({action:z.literal("followup"),organizationId:z.string().uuid(),jobId:z.string().uuid(),
+   command:z.string().trim().min(3).max(1000),publicQuery:z.string().max(200).default(""),approved:z.boolean().default(false)}),
+ z.object({action:z.enum(["save_offers","prepare_rfqs"]),organizationId:z.string().uuid(),jobId:z.string().uuid(),
+   offerIds:z.array(z.string().uuid()).min(1).max(10)}),
+ z.object({action:z.literal("stage"),organizationId:z.string().uuid(),jobId:z.string().uuid(),
+   stage:z.enum(["Ожидаются ответы","Сравнение предложений","Готово к согласованию закупки","Требуется уточнение","Запрошены КП"])})
 ]);
 Deno.serve(async req=>{
  if(req.method==="OPTIONS") return new Response(null,{headers});
@@ -53,6 +60,85 @@ Deno.serve(async req=>{
     }
     return Response.json(job,{headers});
   }
+  if(p.action==="followup"){
+    if(job.status!=="completed") throw new MaterialAccessError(409,"Дождитесь окончания текущего этапа.");
+    const query=p.publicQuery ? publicProductQuery(p.publicQuery) : "";
+    if(p.publicQuery&&(!query||!p.approved))throw new MaterialAccessError(400,"Подтвердите публичный запрос без закрытых данных.");
+    const revisions=Array.isArray(job.result?.revisions)?job.result.revisions:[];
+    if(revisions.length>=30)throw new MaterialAccessError(409,"Достигнут лимит продолжений поручения.");
+    const stamp=new Date().toISOString();
+    const {data:locked,error:lockError}=await service.from("ai_procurement_jobs")
+      .update({status:"running",lease_until:new Date(Date.now()+180000).toISOString(),updated_at:stamp})
+      .eq("id",job.id).eq("status","completed").eq("updated_at",job.updated_at).select("*").maybeSingle();
+    if(lockError||!locked)throw new MaterialAccessError(409,"Поручение уже обновляется. Обновите страницу.");
+    try{
+      let revision:any={command:p.command,createdAt:stamp};
+      if(query){
+        revision.search=await searchPublic(query,service,p.organizationId,userId);
+        revision.publicQuery=query;
+      }else{
+        if(Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true")throw new IntelligenceGatewayError(503,"Шлюз AI выключен.");
+        const reply=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,domain:"procurement",profile:"work",
+          providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:900,
+          body:{messages:[{role:"user",content:JSON.stringify({
+            instruction:"Ответь кратко обычным текстом без Markdown. Выполни поручение по имеющемуся контексту. Не заявляй о поиске, отправке или изменении данных. Для нового интернет-поиска предложи подтвердить публичный запрос.",
+            command:p.command,analysis:job.result?.analysis,offers:allFindings(job.result),
+            previous:revisions.slice(-5).map((r:any)=>({command:r.command,text:r.text,publicQuery:r.publicQuery}))
+          })}]}});
+        revision.text=reply.content.filter((b:any)=>b.type==="text").map((b:any)=>b.text).join("\n").slice(0,5000);
+        if(!revision.text)throw new Error("empty");
+      }
+      const result={...job.result,revisions:[...revisions,revision],
+        ...(query?{workflowStage:"Предложения найдены"}:{})};
+      const {data,error}=await service.from("ai_procurement_jobs").update({result,status:"completed",lease_until:null,updated_at:new Date().toISOString()})
+        .eq("id",job.id).eq("status","running").eq("updated_at",stamp).select("*").maybeSingle();
+      if(error||!data)throw new Error("save");
+      return Response.json(data,{headers});
+    }catch(e){
+      await service.from("ai_procurement_jobs").update({status:"completed",lease_until:null,updated_at:new Date().toISOString()})
+       .eq("id",job.id).eq("status","running").eq("updated_at",stamp);
+      if(e instanceof IntelligenceGatewayError)throw e;
+      throw new MaterialAccessError(503,"Не удалось сохранить продолжение. Предыдущие результаты сохранены.");
+    }
+  }
+  if(p.action==="save_offers"||p.action==="prepare_rfqs"||p.action==="stage"){
+    if(job.status!=="completed")throw new MaterialAccessError(409,"Поручение ещё выполняется.");
+    if(p.action==="stage"){
+      const {data,error}=await service.from("ai_procurement_jobs").update({result:{...job.result,workflowStage:p.stage},updated_at:new Date().toISOString()})
+        .eq("id",job.id).eq("status","completed").eq("updated_at",job.updated_at).select("*").maybeSingle();
+      if(error||!data)throw new MaterialAccessError(409,"Поручение изменилось. Обновите страницу.");
+      return Response.json(data,{headers});
+    }
+    const findings=allFindings(job.result);
+    const selected=[...new Set(p.offerIds)].map(id=>findings.find(f=>f.id===id));
+    if(selected.some(f=>!f))throw new MaterialAccessError(400,"Предложение недоступно.");
+    if(p.action==="prepare_rfqs"){
+      const rfqs=(selected as SupplierFinding[]).map(f=>({offerId:f.id,supplier:f.name||new URL(f.sourceUrl).hostname,
+        text:`Добрый день, команда ${f.name||"поставщика"}! ${rfqDraft(request.description,request.quantity,request.unit).replace(/^Добрый день! /,"")}`}));
+      const {data,error}=await service.from("ai_procurement_jobs").update({result:{...job.result,rfqs,workflowStage:"Предложения найдены"},updated_at:new Date().toISOString()})
+       .eq("id",job.id).eq("status","completed").eq("updated_at",job.updated_at).select("*").maybeSingle();
+      if(error||!data)throw new MaterialAccessError(409,"Поручение изменилось. Обновите страницу.");
+      return Response.json(data,{headers});
+    }
+    // Use the caller's RLS client. Compare updated_at to avoid overwriting concurrent edits.
+    await requireAiOrganization(db,userId,p.organizationId,"crm.requests");
+    const {data:current,error:readError}=await db.from("requests").select("commercial_offers,updated_at")
+      .eq("id",job.request_id).eq("organization_id",p.organizationId).single();
+    if(readError||!current||!current.updated_at)throw new MaterialAccessError(409,"Заявка недоступна для обновления.");
+    const old=Array.isArray(current.commercial_offers)?current.commercial_offers:[];
+    const additions=(selected as SupplierFinding[]).filter(f=>!old.some((o:any)=>o.id===f.id)).map(findingOffer);
+    if(old.length+additions.length>5)throw new MaterialAccessError(409,"В заявке может быть не более пяти предложений. Освободите место в форме заявки.");
+    if(additions.length){
+      const {data:changed,error:updateError}=await db.from("requests").update({commercial_offers:[...old,...additions]})
+        .eq("id",job.request_id).eq("organization_id",p.organizationId).eq("updated_at",current.updated_at).select("id").maybeSingle();
+      if(updateError||!changed)throw new MaterialAccessError(409,"Заявка изменена или недоступна для записи. Повторите после обновления.");
+    }
+    const {data,error}=await service.from("ai_procurement_jobs").update({result:{...job.result,
+      savedOfferIds:[...new Set([...(job.result?.savedOfferIds??[]),...p.offerIds])]},updated_at:new Date().toISOString()})
+      .eq("id",job.id).eq("status","completed").eq("updated_at",job.updated_at).select("*").maybeSingle();
+    if(error||!data)throw new MaterialAccessError(409,"Предложения сохранены в заявке. Обновите поручение.");
+    return Response.json(data,{headers});
+  }
   if(p.action==="review"){
     if(job.status!=="completed") throw new MaterialAccessError(409,"Поручение ещё не завершено.");
     const {data,error}=await service.from("ai_procurement_jobs")
@@ -83,7 +169,7 @@ Deno.serve(async req=>{
       const analysis=await intelligenceClaude({ledger:service,organizationId:p.organizationId,userId,
         domain:"procurement",profile:"work",providers:intelligenceProviders(n=>Deno.env.get(n)),maxOutput:1024,
         body:{messages:[{role:"user",content:JSON.stringify({
-          task:"Определи недостающие технические характеристики для закупки. Верни JSON с массивами missing и questions. Не выдумывай данные.",
+          task:"Определи недостающие технические характеристики для закупки. Верни JSON с массивами missing, questions, characteristics и строкой recommendation. Указывай только известные характеристики и обоснованные рекомендации. Не выдумывай данные.",
           description:request.description,quantity:request.quantity,unit:request.unit
         })}]}});
       let advice:any={};
@@ -100,6 +186,8 @@ Deno.serve(async req=>{
       let stock:unknown=null;
       try{stock=await executeIntelligenceTool(db,userId,p.organizationId,"search_warehouse",{query:String(request.description).slice(0,60)},[]);}catch{/* warehouse access may be absent */}
       result.analysis={description:request.description,quantity:request.quantity,unit:request.unit,
+        characteristics:Array.isArray(advice.characteristics)?advice.characteristics.filter((v:any)=>typeof v==="string").slice(0,15):[],
+        recommendation:typeof advice.recommendation==="string"?advice.recommendation.slice(0,1000):"",
         missing:[!request.quantity&&"Количество",!request.unit&&"Единица измерения"].filter(Boolean),
         questions:Array.isArray(advice.questions)?advice.questions.filter((v:any)=>typeof v==="string").slice(0,10):[],
         missingCharacteristics:Array.isArray(advice.missing)?advice.missing.filter((v:any)=>typeof v==="string").slice(0,10):[],
@@ -121,6 +209,10 @@ Deno.serve(async req=>{
   }
  }catch(e){return materialErrorResponse(e,headers);}
 });
+function allFindings(result:any):SupplierFinding[]{
+ const lists=[result?.search?.offers,...(Array.isArray(result?.revisions)?result.revisions.map((r:any)=>r.search?.offers):[])];
+ return lists.flatMap(x=>Array.isArray(x)?x:[]).slice(0,310);
+}
 async function searchPublic(query:string,ledger:any,org:string,user:string){
  const key=Deno.env.get("OPENAI_API_KEY");
  if(!key||Deno.env.get("CRSS_INTELLIGENCE_GATEWAY_ENABLED")!=="true") throw new MaterialAccessError(503,"OpenAI не настроен.");
@@ -136,7 +228,9 @@ async function searchPublic(query:string,ledger:any,org:string,user:string){
   const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
    signal:AbortSignal.timeout(100000),body:JSON.stringify({model:r.model,store:false,max_output_tokens:Math.min(1500,r.max_output_tokens),max_tool_calls:1,
     ...(r.model==="gpt-6-luna" ? {reasoning:{effort:"none"}} : {reasoning:{effort:"low"}}),
-    tools:[{type:"web_search",search_context_size:"low"}],input:`Найди до пяти публичных предложений поставщиков по запросу: ${query}. Сравни подтверждённые характеристики, цены, наличие и сроки. Для каждого укажи источник, контакты и условия только если опубликованы. Остальное обозначь как неизвестное. Не утверждай, что предложение проверено человеком.`})});
+    tools:[{type:"web_search",search_context_size:"low"}],
+    text:{format:{type:"json_schema",name:"supplier_findings",strict:true,schema:findingSchema}},
+    input:`Найди до пяти публичных предложений поставщиков по запросу: ${query}. Верни структурированные предложения. sourceUrl должен быть точной ссылкой на товар из найденного источника с цитатой. Не придумывай сведения, неизвестные поля null. match оцени относительно запроса: exact только при подтверждении характеристик, possible для аналога, unsuitable при противоречии, unknown при нехватке данных. Цена за указанную единицу, без пересчёта.`})});
   if(!response.ok) throw new Error("provider");
   const body=await response.json();
   if(!Number.isSafeInteger(body.usage?.input_tokens)||!Number.isSafeInteger(body.usage?.output_tokens)) throw new Error("usage");
@@ -146,7 +240,11 @@ async function searchPublic(query:string,ledger:any,org:string,user:string){
   const result=completedSearch(body.status,body.output);
   if(!result)
     throw new IntelligenceGatewayError(502,"Поиск не вернул подтверждаемых источников. Уточните запрос и повторите позже.");
-  return {...result,checkedAt:new Date().toISOString(),verified:false};
+  const checkedAt=new Date().toISOString();
+  let parsed:unknown;try{parsed=JSON.parse(result.text);}catch{parsed=null;}
+  const offers=normalizeFindings(parsed,body.output,checkedAt);
+  return {offers,sources:result.sources,checkedAt,verified:false,
+    ...(offers.length?{}:{note:"Структурированные сведения не подтверждены. Откройте источники для проверки."})};
  }catch(e){
   // Retain the reservation on unknown provider usage to prevent overspending.
   if(!settledUsage) await ledger.rpc("settle_intelligence_usage",{p_id:r.reservation_id,p_input:null,p_output:null,p_failed:true});
