@@ -1,3 +1,4 @@
+import { ProcurementMailDialog } from "@/components/ProcurementMailDialog";
 import { accountingStatusError } from "@/lib/accountingStatusError";
 import { RequestAttentionReason } from "./RequestAttentionReason";
 import { WorkspaceTableDensity, useWorkspaceTableDensity } from "@/components/workspace/WorkspaceTableDensity";
@@ -1388,6 +1389,8 @@ export const RequestsTable = ({
               </SelectContent>
             </Select>
 
+            {tableOrgId&&<><ProcurementMailDialog organizationId={tableOrgId} requestIds={[...selectedRequestIds]} kind="quote"/>
+             <ProcurementMailDialog organizationId={tableOrgId} requestIds={[...selectedRequestIds]} kind="invoice"/></>}
             <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onClearSelection}>
               Снять выделение
             </Button>

@@ -1,0 +1,123 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Mail } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { supabase } from "@/integrations/supabase/client";
+import { mailDraft, validEmail, type MailKind, type MailLine } from "../../supabase/functions/_shared/procurementMail";
+
+const db=supabase as any;
+type Line=MailLine & {id:string};
+type Supplier={id:string;name:string;email:string|null};
+type History={id:string;recipient:string;subject:string;body:string;state:string;created_at:string;kind:MailKind};
+export function ProcurementMailDialog({organizationId,requestIds,kind,defaultSupplierId}:{organizationId:string;requestIds:string[];kind:MailKind;defaultSupplierId?:string}){
+ const [open,setOpen]=useState(false),[supplier,setSupplier]=useState(""),[email,setEmail]=useState("");
+ const [subject,setSubject]=useState(""),[body,setBody]=useState(""),[selected,setSelected]=useState<string[]>([]);
+ const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+ const [thread,setThread]=useState<{id:string;attachments:{id:string;name:string}[] }[]|null>(null),[threadRecord,setThreadRecord]=useState("");
+ const [pendingAttachment,setPendingAttachment]=useState<{messageId:string;gmailMessageId:string;attachmentId:string;name:string}|null>(null);
+ const [operation,setOperation]=useState(""),[search,setSearch]=useState("");
+ const client=useQueryClient(), ids=[...new Set(requestIds)].sort(), key=ids.join(",");
+ const data=useQuery({queryKey:["procurement-mail-data",organizationId,key],enabled:open&&ids.length>0&&ids.length<=20,queryFn:async()=>{
+  const [r,i,s,c,g]=await Promise.all([
+   supabase.from("requests").select("id,description,quantity,unit").eq("organization_id",organizationId).in("id",ids),
+   supabase.from("request_items").select("id,request_id,name,article,unit,quantity").eq("organization_id",organizationId).in("request_id",ids),
+   supabase.from("suppliers").select("id,name,email").eq("organization_id",organizationId).order("name").limit(1000),
+   db.from("procurement_mail_settings").select("signature,card_path").eq("organization_id",organizationId).maybeSingle(),
+   supabase.functions.invoke("procurement-mail",{body:{action:"status",organizationId}})
+  ]);
+  if(r.error||i.error||s.error||c.error||g.error||r.data?.length!==ids.length)throw new Error("Не удалось загрузить данные запроса.");
+  const lines:Line[]=(i.data??[]).map(x=>({...x,id:x.id}));
+  for(const x of r.data??[])if(!i.data?.some(y=>y.request_id===x.id))lines.push({id:x.id,name:x.description,quantity:x.quantity,unit:x.unit});
+  return {lines,suppliers:(s.data??[]) as Supplier[],signature:c.data?.signature||"",cardPath:c.data?.card_path as string|null,configured:g.data?.configured===true,threadRead:g.data?.threadRead===true};
+ }});
+ const history=useQuery({queryKey:["procurement-mail-history",organizationId,key],enabled:open&&ids.length>0,queryFn:async()=>{
+  const {data,error}=await db.from("procurement_mail_messages").select("id,recipient,subject,body,state,created_at,kind").eq("organization_id",organizationId).overlaps("request_ids",ids).order("created_at",{ascending:false}).limit(50);
+  if(error)throw error;return data as History[];
+ }});
+ useEffect(()=>{
+  if(!open)return;
+  setSupplier(defaultSupplierId??"");setEmail("");setThread(null);setPendingAttachment(null);setConfirm(false);setNotice("");setSearch("");setOperation(crypto.randomUUID());
+ },[open,key,defaultSupplierId]);
+ useEffect(()=>{
+  if(!open||!data.data)return;
+  if(defaultSupplierId)setEmail(data.data.suppliers.find(s=>s.id===defaultSupplierId)?.email??"");
+  const d=mailDraft(kind,data.data.lines,data.data.signature);
+  setSelected(data.data.lines.map(x=>x.id));setSubject(d.subject);setBody(d.body);
+ },[open,data.data,kind,defaultSupplierId]);
+ const regenerate=()=>{
+  if(!data.data)return;
+  const d=mailDraft(kind,data.data.lines.filter(x=>selected.includes(x.id)),data.data.signature);
+  setSubject(d.subject);setBody(d.body);setConfirm(false);
+ };
+ const send=async()=>{
+  if(!data.data?.cardPath||!confirm||busy||!supplier||!validEmail(email)||!operation||!selected.length)return;
+  setBusy(true);setNotice("");
+  try{
+   const {data:res,error}=await supabase.functions.invoke("procurement-mail",{body:{action:"send",organizationId,operationKey:operation,requestIds:ids,supplierId:supplier,recipient:email,kind,subject,body,cardPath:data.data.cardPath,confirmed:true}});
+   if(error||res?.state!=="sent")throw new Error("Отправка не подтверждена. Проверьте историю и Gmail перед повтором.");
+   setNotice("Письмо отправлено.");setConfirm(false);setOperation("");
+  }catch(e){setNotice(e instanceof Error?e.message:"Проверьте историю отправки.");}
+  finally{setBusy(false);void client.invalidateQueries({queryKey:["procurement-mail-history",organizationId]});}
+ };
+ const loadThread=async(id:string)=>{
+  setBusy(true);setNotice("");setThread(null);setThreadRecord(id);
+  try{
+   const {data,error}=await supabase.functions.invoke("procurement-mail",{body:{action:"thread",organizationId,messageId:id}});
+   if(error)throw error;setThread(data.replies??[]);
+  }catch{setNotice("Не удалось прочитать ответы Gmail.");}finally{setBusy(false);}
+ };
+ const attach=async()=>{
+  if(!pendingAttachment||ids.length!==1)return;
+  setBusy(true);setNotice("");
+  try{
+   const {data,error}=await supabase.functions.invoke("procurement-mail",{body:{action:"link",organizationId,
+    messageId:pendingAttachment.messageId,gmailMessageId:pendingAttachment.gmailMessageId,
+    attachmentId:pendingAttachment.attachmentId,requestId:ids[0],confirmed:true}});
+   if(error||!data?.linked)throw new Error();
+   setNotice("PDF прикреплён к заявке.");setPendingAttachment(null);setThread(null);
+   void client.invalidateQueries({queryKey:["requests"]});
+  }catch{setNotice("Не удалось прикрепить PDF. Проверьте документы заявки перед повтором.");}
+  finally{setBusy(false);}
+ };
+ return <Dialog open={open} onOpenChange={setOpen}>
+  <DialogTrigger asChild><Button type="button" variant="outline" size="sm"><Mail className="h-4 w-4"/>{kind==="quote"?"Запросить КП":"Запросить счёт"}</Button></DialogTrigger>
+  <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+   <DialogHeader><DialogTitle>{kind==="quote"?"Запрос коммерческого предложения":"Запрос счёта"}</DialogTitle></DialogHeader>
+   {ids.length>20?<p>Выберите не более 20 заявок.</p>:data.isLoading?<p>Загрузка…</p>:data.isError?<p role="alert">Не удалось загрузить настройки и позиции. <Button variant="ghost" onClick={()=>void data.refetch()}>Повторить</Button></p>:data.data&&<div className="space-y-3">
+    {!data.data.configured&&<p className="text-sm text-amber-700">Gmail не подключён для организации. Доступна подготовка письма.</p>}
+    {!data.data.signature&&<p className="text-sm text-amber-700">Настройте подпись организации.</p>}
+    {!data.data.cardPath&&<p className="text-sm text-amber-700">Администратору нужно загрузить оригинальную карточку в настройках организации.</p>}
+    <label className="block text-sm">Поиск поставщика<Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Название"/></label>
+    <label className="block text-sm">Поставщик<select className="mt-1 w-full rounded-md border bg-background p-2" value={supplier} onChange={e=>{setSupplier(e.target.value);setEmail(data.data!.suppliers.find(x=>x.id===e.target.value)?.email||"");setConfirm(false);}}>
+     <option value="">Выберите поставщика</option>{data.data.suppliers.filter(s=>s.id===supplier||s.name.toLowerCase().includes(search.toLowerCase())).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+    </select></label>
+    <label className="block text-sm">Email получателя<Input type="email" value={email} onChange={e=>{setEmail(e.target.value);setConfirm(false);}}/></label>
+    <details><summary className="cursor-pointer text-sm">Позиции письма</summary>
+     {data.data.lines.map(l=><label key={l.id} className="flex gap-2 py-1 text-sm"><input type="checkbox" checked={selected.includes(l.id)} onChange={()=>{setSelected(old=>old.includes(l.id)?old.filter(x=>x!==l.id):[...old,l.id]);setConfirm(false);}}/>{l.name} · {l.article||"—"} · {l.quantity} {l.unit}</label>)}
+     <Button type="button" size="sm" variant="outline" onClick={regenerate}>Обновить письмо по позициям</Button>
+    </details>
+    <label className="block text-sm">Тема<Input value={subject} maxLength={200} onChange={e=>{setSubject(e.target.value);setConfirm(false);}}/></label>
+    <label className="block text-sm">Текст письма<Textarea className="min-h-60" value={body} maxLength={20000} onChange={e=>{setBody(e.target.value);setConfirm(false);}}/></label>
+    <p className="text-xs text-muted-foreground">Вложение · {data.data.cardPath?"Оригинальная карточка предприятия PDF":"Карточка не загружена"}</p>
+    <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>Подтверждаю отправку письма указанному получателю</label>
+    <div className="flex flex-wrap gap-2">
+     <Button disabled={busy||!confirm||!operation||!supplier||!validEmail(email)||!data.data.configured||!data.data.cardPath||!data.data.signature||!selected.length||!subject.trim()||!body.trim()} onClick={()=>void send()}>{busy?"Отправка…":"Отправить"}</Button>
+     <Button variant="outline" onClick={()=>{void navigator.clipboard.writeText(subject+"\n\n"+body).then(()=>setNotice("Письмо скопировано.")).catch(()=>setNotice("Не удалось скопировать."));}}>Копировать текст</Button>
+    </div>
+    {notice&&<p role="status" className="text-sm">{notice}</p>}
+    <details><summary className="cursor-pointer text-sm font-medium">История запросов</summary>
+     {history.isError?<p>Не удалось загрузить историю.</p>:history.data?.length?history.data.map(h=><div key={h.id} className="border-b py-2 text-sm">
+      <p>{h.subject} · {h.recipient}</p><p className="text-muted-foreground">{new Date(h.created_at).toLocaleString("ru-RU")} · {h.state==="sent"?"Отправлено, ожидается ответ":h.state==="unknown"?"Результат неизвестен":"Отправляется"}</p>
+      <Button size="sm" variant="ghost" onClick={()=>{setSubject(h.subject);setBody(h.body);setEmail(h.recipient);setSupplier(data.data!.suppliers.find(s=>s.email?.toLowerCase()===h.recipient.toLowerCase())?.id||"");setOperation(crypto.randomUUID());setConfirm(false);setNotice("Проверьте письмо перед повторной отправкой.");}}>Подготовить повторный запрос</Button>
+      {h.state==="sent"&&data.data!.threadRead&&ids.length===1&&<Button size="sm" variant="ghost" disabled={busy} onClick={()=>void loadThread(h.id)}>Проверить ответы</Button>}
+     </div>):<p className="text-sm text-muted-foreground">Запросов пока нет.</p>}
+     {thread&&<div className="space-y-2 py-2">{thread.length?thread.flatMap(m=>m.attachments.map(a=><Button key={m.id+a.id} size="sm" variant="outline" onClick={()=>setPendingAttachment({messageId:threadRecord,gmailMessageId:m.id,attachmentId:a.id,name:a.name})}>{a.name}</Button>)):<p className="text-sm">Ответов с PDF пока нет.</p>}</div>}
+     {pendingAttachment&&<div className="space-y-2 rounded border p-2"><p className="text-sm">Прикрепить «{pendingAttachment.name}» к текущей заявке?</p><Button size="sm" disabled={busy} onClick={()=>void attach()}>Подтвердить прикрепление</Button> <Button size="sm" variant="ghost" onClick={()=>setPendingAttachment(null)}>Отмена</Button></div>}
+    </details>
+   </div>}
+  </DialogContent>
+ </Dialog>;
+}

@@ -1,3 +1,4 @@
+import { ProcurementMailDialog } from "@/components/ProcurementMailDialog";
 import { useState } from "react";
 import { warehouseSuggestions, type WarehouseInsight } from "@/lib/warehouseIntelligence";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,6 +69,10 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
   }
  };
  return <article className="space-y-4 rounded-xl border bg-card p-3 sm:p-5">
+  {hasPermission("crm.requests")&&hasPermission("erp.suppliers")&&<div className="flex flex-wrap gap-2">
+   <ProcurementMailDialog organizationId={organizationId} requestIds={[job.request_id]} kind="quote"/>
+   <ProcurementMailDialog organizationId={organizationId} requestIds={[job.request_id]} kind="invoice"/>
+  </div>}
   <header className="flex flex-wrap items-start justify-between gap-2">
    <div className="min-w-0"><h3 className="break-words font-semibold">{title||"Заявка"}</h3>
     <p className="text-sm text-muted-foreground">{procurementStage(result,job.status,job.step)}</p></div>
@@ -102,7 +107,7 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
   </div>}
   <section className="space-y-3">
    <h4 className="font-semibold">Найденные поставщики</h4>
-   {!offers.length&&<p className="text-sm text-muted-foreground">Структурированных предложений пока нет. Повторите поиск или откройте источники.</p>}
+   {!offers.length&&<p className="text-sm text-muted-foreground">{result.search?.note||"Структурированных предложений пока нет. Повторите поиск или откройте источники."}</p>}
    {(["exact","possible","unsuitable","unknown"] as SupplierMatch[]).map(group=>{
     const items=offers.filter(f=>f.match===group);if(!items.length)return null;
     return <div key={group} className="space-y-2"><p className="text-sm font-medium">{labels[group]} · {items.length}</p>
@@ -115,14 +120,21 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
       </dl>
       <div className="flex flex-wrap gap-3 text-sm"><a className="inline-flex items-center gap-1 text-primary underline" href={safeLink(f.sourceUrl)??undefined} target="_blank" rel="noreferrer">Товар <ExternalLink className="size-3"/></a>
        {safeLink(f.website)&&<a className="text-primary underline" href={safeLink(f.website)!} target="_blank" rel="noreferrer">Сайт</a>}</div>
+      {(()=>{const matches=(result.analysis?.crmSuppliers??[]).filter((s:any)=>s.name?.trim().toLowerCase()===f.name?.trim().toLowerCase());
+       return matches.length===1&&hasPermission("erp.suppliers")?<div className="flex flex-wrap gap-2">
+        <ProcurementMailDialog organizationId={organizationId} requestIds={[job.request_id]} kind="quote" defaultSupplierId={matches[0].id}/>
+        <ProcurementMailDialog organizationId={organizationId} requestIds={[job.request_id]} kind="invoice" defaultSupplierId={matches[0].id}/>
+       </div>:null;})()}
       <p className="text-xs text-muted-foreground">Поиск {new Date(f.checkedAt).toLocaleDateString("ru-RU")} · Соответствие требует проверки</p>
      </div>)}</div></div>;
    })}
    {searches.filter((s:any)=>!s.offers?.length).flatMap((s:any)=>s.sources??[]).map((s:any,i:number)=>safeLink(s.url)&&<a key={i} className="block text-sm text-primary underline" href={safeLink(s.url)!} target="_blank" rel="noreferrer">{s.title}</a>)}
   </section>
   {!!offers.length&&<section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Сравнение предложений</h4>
-   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-muted-foreground"><th>Поставщик</th><th>Цена</th><th>Наличие</th><th>Срок</th><th>Оплата</th><th>Доставка</th></tr></thead>
-    <tbody>{offers.map(f=><tr key={f.id} className="border-t"><td className="py-2 pr-3">{f.name||"Не указан"}</td><td className="pr-3">{money(f)}</td><td>{f.availability||"Не указано"}</td><td>{f.delivery||"Не указан"}</td><td>{f.payment||"Не указана"}</td><td>{f.shipping||"Не указана"}</td></tr>)}</tbody></table></div>
+   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-muted-foreground"><th aria-label="Выбор"></th><th>Поставщик</th><th>Цена</th><th>Наличие</th><th>Срок</th><th>Оплата</th><th>Доставка</th></tr></thead>
+    <tbody>{offers.map(f=><tr key={f.id} className="border-t"><td className="pr-2">
+     <input type="checkbox" aria-label={"Выбрать "+(f.name||"предложение")} checked={selected.includes(f.id)} onChange={()=>toggle(f.id)}/>
+    </td><td className="py-2 pr-3">{f.name||"Не указан"}</td><td className="pr-3">{money(f)}</td><td>{f.availability||"Не указано"}</td><td>{f.delivery||"Не указан"}</td><td>{f.payment||"Не указана"}</td><td>{f.shipping||"Не указана"}</td></tr>)}</tbody></table></div>
    {priceOrder.cheapest&&<p className="text-sm">Минимальная указанная цена среди точных совпадений: {priceOrder.cheapest.name||"Поставщик"} · {money(priceOrder.cheapest)}</p>}<p className="text-xs text-muted-foreground">Цены без одинаковой единицы, валюты и условий напрямую не сравниваются.</p>
   </section>}
   <section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Рекомендация AI</h4>

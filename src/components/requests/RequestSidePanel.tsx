@@ -1,3 +1,4 @@
+import { ProcurementMailDialog } from "@/components/ProcurementMailDialog";
 import { intelligenceRequestPath } from "@/lib/intelligenceRequests";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
 import { Link, useNavigate } from "react-router-dom";
@@ -1162,6 +1163,10 @@ export const RequestSidePanel = ({
                 onClick={() => navigate(intelligenceRequestPath([request.id]))}>
                 <Sparkles className="h-4 w-4" />Отработать заявку с AI
               </Button>}
+              {request.organization_id&&hasAiPermission("crm.requests")&&hasAiPermission("erp.suppliers")&&<>
+                <ProcurementMailDialog organizationId={request.organization_id} requestIds={[request.id]} kind="quote"/>
+                <ProcurementMailDialog organizationId={request.organization_id} requestIds={[request.id]} kind="invoice"/>
+              </>}
               {request.request_date && <p className="request-view-created">Создана {dt(request.request_date)}</p>}
               {!isPhone && (
                 <div className="request-view-toolbar" aria-label="Действия с заявкой">
