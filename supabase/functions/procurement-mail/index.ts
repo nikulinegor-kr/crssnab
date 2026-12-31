@@ -114,8 +114,8 @@ Deno.serve(async req=>{
   const path=p.requestId+"/"+crypto.randomUUID()+"-response.pdf";
   const upload=await db.storage.from("request-documents").upload(path,bytes,{contentType:"application/pdf"});
   if(upload.error)fail(503,"Не удалось сохранить PDF.");
-  const url=db.storage.from("request-documents").getPublicUrl(path).data.publicUrl;
-  let update=db.from("requests").update({document_urls:[...(request.data.document_urls??[]),url]})
+  const documentUrl=db.storage.from("request-documents").getPublicUrl(path).data.publicUrl;
+  let update=db.from("requests").update({document_urls:[...(request.data.document_urls??[]),documentUrl]})
    .eq("organization_id",p.organizationId).eq("id",p.requestId);
   update=request.data.updated_at?update.eq("updated_at",request.data.updated_at):update.is("updated_at",null);
   const linked=await update.select("id").maybeSingle();
