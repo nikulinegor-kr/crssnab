@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Search, Sparkles } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -109,9 +110,11 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
  };
  const cancel=async(id:string)=>{try{const j=await invoke({action:"cancel",jobId:id});setJobs(old=>old.map(x=>x.id===id?j:x));}catch{setError("Не удалось отменить поручение.");}};
  if(!requestIds.length)return null;
- return <section className="space-y-3 rounded-lg border p-3">
-   <h2 className="font-semibold">Отработка заявок с AI</h2>
-   <p className="text-sm text-muted-foreground">Выбрано {requestIds.length}. Проверим историю закупок и доступные остатки, подготовим запрос КП.</p>
+ return <section className="min-w-0 space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3 sm:p-4">
+   <div className="flex items-center gap-2"><Sparkles className="h-5 w-5 shrink-0 text-primary"/><h2 className="font-semibold">Анализ CRM</h2></div>
+   <p className="text-sm text-muted-foreground">Выбрано: {requestIds.length}. История закупок, складские остатки, поставщики CRM и подготовка запроса КП. Интернет-поиск не обязателен.</p>
+   <div className="space-y-3 rounded-lg border bg-background p-3">
+   <div className="flex items-center gap-2 text-sm font-medium"><Search className="h-4 w-4 text-muted-foreground"/>Внешний поиск (по выбору)</div>
    {requestIds.length===1?<><label className="flex gap-2 text-sm"><input type="checkbox" checked={bulkSearch} onChange={e=>{
        setBulkSearch(e.target.checked);setApproved(false);
        if(e.target.checked&&!query)setQuery((descriptions.data?.find(r=>r.id===requestIds[0])?.description??"").slice(0,200));
@@ -125,9 +128,10 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
            <Input maxLength={200} value={bulkQueries[r.id]??r.description} onChange={e=>{setBulkQueries(old=>({...old,[r.id]:e.target.value}));setApproved(false);}}/></label>)}
          <label className="flex gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу показанных описаний в OpenAI. Проверил отсутствие закрытых данных.</label>
        </>}</>}
-   <Button disabled={busy||descriptions.isLoading||descriptions.isError||descriptions.data?.length!==requestIds.length||requestIds.length>20||requestIds.length===1&&bulkSearch&&(!approved||query.trim().length<3)||
+   </div>
+   <Button className="w-full sm:w-auto" disabled={busy||descriptions.isLoading||descriptions.isError||descriptions.data?.length!==requestIds.length||requestIds.length>20||requestIds.length===1&&bulkSearch&&(!approved||query.trim().length<3)||
      requestIds.length>1&&bulkSearch&&(!approved||descriptions.data?.length!==requestIds.length||
-       descriptions.data.some(r=>{const q=bulkQueries[r.id]??r.description;return q.trim().length<3||q.length>200;}))} onClick={()=>void start()}>Запустить отработку</Button>
+       descriptions.data.some(r=>{const q=bulkQueries[r.id]??r.description;return q.trim().length<3||q.length>200;}))} onClick={()=>void start()}>{busy?"Запускаем…":bulkSearch?"Запустить с интернет-поиском":"Запустить отработку"}</Button>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {jobs.length>1&&<Button size="sm" variant="ghost" onClick={()=>setShowHistory(!showHistory)}>{showHistory?"Скрыть предыдущие результаты":"Показать предыдущие результаты"}</Button>}
    {jobs.filter((j,i)=>showHistory||jobs.findIndex(x=>x.request_id===j.request_id)===i).map(j=><div key={j.id} className="space-y-2">
