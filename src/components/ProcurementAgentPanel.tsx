@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,6 @@ type Job = ProcurementJob;
 export function ProcurementAgentPanel({organizationId,requestIds}:{organizationId:string;requestIds:string[]}) {
  const [query,setQuery]=useState("");
  const [approved,setApproved]=useState(false);
- const initializedQuery=useRef(false);
  const [bulkSearch,setBulkSearch]=useState(false);
  const [bulkQueries,setBulkQueries]=useState<Record<string,string>>({});
  const descriptions=useQuery({queryKey:["procurement-public-descriptions",organizationId,requestIds.join(",")],
@@ -66,13 +65,6 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
      if(error)throw error;
      return data??[];
    }});
- useEffect(()=>{
-   if(requestIds.length===1 && descriptions.data && !initializedQuery.current){
-     initializedQuery.current=true;
-     const description=descriptions.data.find(r=>r.id===requestIds[0])?.description??"";
-     setQuery(description.slice(0,200));
-   }
- },[descriptions.data,requestIds]);
  const [jobs,setJobs]=useState<Job[]>([]);
  const [showHistory,setShowHistory]=useState(false);
  const [error,setError]=useState("");
@@ -108,7 +100,7 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
    try{
      const created:Job[]=[];
      for(const requestId of requestIds.slice(0,20)){
-       const publicQuery=requestIds.length===1?query:bulkSearch?(bulkQueries[requestId]??descriptions.data?.find(r=>r.id===requestId)?.description??""):"";
+       const publicQuery=requestIds.length===1?(bulkSearch?query:""):bulkSearch?(bulkQueries[requestId]??descriptions.data?.find(r=>r.id===requestId)?.description??""):"";
        const j=await invoke({action:"start",requestId,publicQuery,approved});
        created.push(j);
        setJobs(old=>[j,...old.filter(x=>x.id!==j.id)]);
@@ -120,16 +112,20 @@ export function ProcurementAgentPanel({organizationId,requestIds}:{organizationI
  return <section className="space-y-3 rounded-lg border p-3">
    <h2 className="font-semibold">Отработка заявок с AI</h2>
    <p className="text-sm text-muted-foreground">Выбрано {requestIds.length}. Проверим историю закупок и доступные остатки, подготовим запрос КП.</p>
-   {requestIds.length===1?<><label htmlFor="procurement-public-query" className="block text-sm">Публичное описание товара для поиска</label>
+   {requestIds.length===1?<><label className="flex gap-2 text-sm"><input type="checkbox" checked={bulkSearch} onChange={e=>{
+       setBulkSearch(e.target.checked);setApproved(false);
+       if(e.target.checked&&!query)setQuery((descriptions.data?.find(r=>r.id===requestIds[0])?.description??"").slice(0,200));
+     }}/>Дополнительно искать поставщиков в интернете через OpenAI</label>
+     {bulkSearch&&<><label htmlFor="procurement-public-query" className="block text-sm">Публичное описание товара для поиска</label>
      <Input id="procurement-public-query" value={query} maxLength={200} onChange={e=>{setQuery(e.target.value);setApproved(false);}} placeholder="Цепи противоскольжения CAT160"/>
-     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу этого описания в интернет-поиск OpenAI.</label></>
+     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу этого описания в интернет-поиск OpenAI.</label></>}</>
      :<><label className="flex gap-2 text-sm"><input type="checkbox" checked={bulkSearch} onChange={e=>{setBulkSearch(e.target.checked);setApproved(false);}}/>Включить платный интернет-поиск для выбранных заявок</label>
        {bulkSearch&&<>{descriptions.isError&&<p role="alert">Не удалось загрузить описания.</p>}
          {descriptions.data?.map(r=><label key={r.id} className="block space-y-1 text-sm">Публичное описание
            <Input maxLength={200} value={bulkQueries[r.id]??r.description} onChange={e=>{setBulkQueries(old=>({...old,[r.id]:e.target.value}));setApproved(false);}}/></label>)}
          <label className="flex gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Подтверждаю передачу показанных описаний в OpenAI. Проверил отсутствие закрытых данных.</label>
        </>}</>}
-   <Button disabled={busy||descriptions.isLoading||descriptions.isError||descriptions.data?.length!==requestIds.length||requestIds.length>20||requestIds.length===1&&!!query&&(!approved||query.trim().length<3)||
+   <Button disabled={busy||descriptions.isLoading||descriptions.isError||descriptions.data?.length!==requestIds.length||requestIds.length>20||requestIds.length===1&&bulkSearch&&(!approved||query.trim().length<3)||
      requestIds.length>1&&bulkSearch&&(!approved||descriptions.data?.length!==requestIds.length||
        descriptions.data.some(r=>{const q=bulkQueries[r.id]??r.description;return q.trim().length<3||q.length>200;}))} onClick={()=>void start()}>Запустить отработку</Button>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
