@@ -126,6 +126,8 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
    {priceOrder.cheapest&&<p className="text-sm">Минимальная указанная цена среди точных совпадений: {priceOrder.cheapest.name||"Поставщик"} · {money(priceOrder.cheapest)}</p>}<p className="text-xs text-muted-foreground">Цены без одинаковой единицы, валюты и условий напрямую не сравниваются.</p>
   </section>}
   <section className="space-y-2 rounded-lg border p-3"><h4 className="font-medium">Рекомендация AI</h4>
+   {priceOrder.cheapest&&<p className="text-sm">Предварительный вариант по цене: <a className="text-primary underline" href={safeLink(priceOrder.cheapest.sourceUrl)??undefined} target="_blank" rel="noreferrer">{priceOrder.cheapest.name||"Поставщик"}</a> · {money(priceOrder.cheapest)}. Проверьте доставку, оплату и наличие перед выбором.</p>}
+   {!priceOrder.cheapest&&offers.length>0&&<p className="text-sm">Рекомендация по найденным предложениям: подтвердите характеристики и условия. {offers.some(f=>f.match==="possible")?"Есть возможные аналоги, точное соответствие требует проверки.":"Нет сопоставимых подтверждённых цен для выбора по стоимости."}</p>}
    <p className="text-sm">{plain(result.analysis?.recommendation)|| (offers.some(f=>f.match==="exact")?"Проверьте точные совпадения и подтвердите условия у поставщика.":"Уточните характеристики и проверьте соответствие предложений перед выбором.")}</p>
    <h4 className="font-medium">Дальнейшие действия</h4>
    <div className="flex flex-wrap gap-2">
