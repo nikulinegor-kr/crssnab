@@ -6974,6 +6974,8 @@ export type Database = {
           id: string
           operation_key: string
           organization_id: string
+          physical_receiver_id: string | null
+          physical_receiver_name: string | null
           received_by: string
           receiver_name: string
           request_id: string
@@ -6988,6 +6990,8 @@ export type Database = {
           id?: string
           operation_key: string
           organization_id: string
+          physical_receiver_id?: string | null
+          physical_receiver_name?: string | null
           received_by: string
           receiver_name: string
           request_id: string
@@ -7001,6 +7005,8 @@ export type Database = {
           id?: string
           operation_key?: string
           organization_id?: string
+          physical_receiver_id?: string | null
+          physical_receiver_name?: string | null
           received_by?: string
           receiver_name?: string
           request_id?: string
@@ -7022,6 +7028,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "warehouse_receipt_batches_physical_receiver_id_fkey"
+            columns: ["physical_receiver_id"]
+            isOneToOne: false
+            referencedRelation: "warehouse_receivers"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "warehouse_receipt_batches_request_id_fkey"
             columns: ["request_id"]
             isOneToOne: false
@@ -7033,6 +7046,88 @@ export type Database = {
             columns: ["warehouse_id"]
             isOneToOne: false
             referencedRelation: "warehouses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      warehouse_receiver_changes: {
+        Row: {
+          batch_id: string
+          changed_at: string
+          changed_by: string
+          id: string
+          new_name: string
+          old_name: string | null
+          organization_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id: string
+          changed_at?: string
+          changed_by: string
+          id?: string
+          new_name: string
+          old_name?: string | null
+          organization_id: string
+        }
+        Update: {
+          batch_id?: string
+          changed_at?: string
+          changed_by?: string
+          id?: string
+          new_name?: string
+          old_name?: string | null
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_receiver_changes_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "warehouse_receipt_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_receiver_changes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      warehouse_receivers: {
+        Row: {
+          created_at: string
+          created_by: string
+          full_name: string
+          id: string
+          name_key: string | null
+          organization_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          full_name: string
+          id?: string
+          name_key?: never
+          organization_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          full_name?: string
+          id?: string
+          name_key?: never
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_receivers_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -7391,6 +7486,10 @@ export type Database = {
           _shipment_date?: string
         }
         Returns: Json
+      }
+      correct_receipt_receiver: {
+        Args: { _batch: string; _name: string }
+        Returns: undefined
       }
       create_arrival_check_tasks: {
         Args: Record<PropertyKey, never>
@@ -7752,6 +7851,17 @@ export type Database = {
         }
         Returns: Json
       }
+      receive_request_with_receiver: {
+        Args: {
+          _confirm_discrepancy: boolean
+          _lines: Json
+          _operation_key: string
+          _receiver_name: string
+          _request_id: string
+          _warehouse_id: string
+        }
+        Returns: Json
+      }
       receive_warehouse_request: {
         Args: {
           _lines: Json
@@ -7765,6 +7875,7 @@ export type Database = {
         Args: { _inventory_id: string }
         Returns: Json
       }
+      request_warehouse_insight: { Args: { _request: string }; Returns: Json }
       reserve_intelligence_audio: {
         Args: { p_fee: number; p_org: string; p_user: string }
         Returns: {
