@@ -4760,6 +4760,52 @@ export type Database = {
           },
         ]
       }
+      request_supply_links: {
+        Row: {
+          balance_id: string | null
+          created_at: string
+          created_by: string
+          evidence: string
+          id: string
+          item_id: string
+          order_line: string | null
+          organization_id: string
+          qty: number
+          released_at: string | null
+          released_by: string | null
+          request_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          balance_id?: string | null
+          created_at?: string
+          created_by: string
+          evidence: string
+          id?: string
+          item_id: string
+          order_line?: string | null
+          organization_id: string
+          qty: number
+          released_at?: string | null
+          released_by?: string | null
+          request_id: string
+        }
+        Update: {
+          balance_id?: string | null
+          created_at?: string
+          created_by?: string
+          evidence?: string
+          id?: string
+          item_id?: string
+          order_line?: string | null
+          organization_id?: string
+          qty?: number
+          released_at?: string | null
+          released_by?: string | null
+          request_id?: string
+        }
+        Relationships: []
+      }
       requests: {
         Row: {
           actual_arrival_date: string | null
@@ -7631,6 +7677,17 @@ export type Database = {
         Args: { _inventory_id: string }
         Returns: Json
       }
+      change_supply_link: {
+        Args: {
+          p_balance: string
+          p_item: string
+          p_order: string
+          p_qty: number
+          p_release: string
+          p_request: string
+        }
+        Returns: string
+      }
       check_delivery_arrived: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -8100,6 +8157,7 @@ export type Database = {
         Args: { _inventory_id: string }
         Returns: Json
       }
+      request_supply_options: { Args: { p_request: string }; Returns: Json }
       request_warehouse_insight: { Args: { _request: string }; Returns: Json }
       reserve_intelligence_audio: {
         Args: { p_fee: number; p_org: string; p_user: string }
@@ -8222,6 +8280,10 @@ export type Database = {
       start_warehouse_inventory: {
         Args: { _warehouse_id: string }
         Returns: Json
+      }
+      supply_evidence: {
+        Args: { it: string; ord: string; req: string }
+        Returns: string
       }
       telegram_bot_configured: { Args: { _org_id: string }; Returns: boolean }
       tick_crm_automation: {
