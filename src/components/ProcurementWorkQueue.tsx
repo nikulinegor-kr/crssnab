@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { intelligenceRequestPath } from "@/lib/intelligenceRequests";
 import { overdueSupplierRequests, type MailFollowupRow } from "../../supabase/functions/_shared/procurementMail";
-import { procurementActions, type WorkReceipt } from "../../supabase/functions/_shared/procurementWork";
+import { procurementActions, receiptProgress, type WorkReceipt } from "../../supabase/functions/_shared/procurementWork";
 
 const PAGE=40, CHILD_PAGE=500, GROUP_PAGE=5;
 const closed="("+CLOSED_REQUEST_STATUSES.map(s=>JSON.stringify(s)).join(",")+")";
@@ -51,7 +51,7 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
   for(let from=0;from<requests.length;from+=PAGE){
    const chunk=requests.slice(from,from+PAGE),ids=chunk.map(r=>r.id);
    const [items,receipts,mail]=await Promise.all([
-    allRows((first,last)=>supabase.from("request_items").select("id,request_id,quantity").eq("organization_id",organizationId).in("request_id",ids).order("id").range(first,last)),
+    allRows((first,last)=>supabase.from("request_items").select("id,request_id,name,article,unit,quantity").eq("organization_id",organizationId).in("request_id",ids).order("id").range(first,last)),
     warehouse?allRows((first,last)=>supabase.from("warehouse_receipt_batch_lines")
      .select("id,request_item_id,accepted_qty,defect_qty,warehouse_receipt_batches!inner(request_id)")
      .eq("organization_id",organizationId).eq("warehouse_receipt_batches.organization_id",organizationId).in("warehouse_receipt_batches.request_id",ids).order("id").range(first,last)).catch(()=>null):Promise.resolve(null),
@@ -61,10 +61,12 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
    if(supplierAccess&&mail===null)mailUnknown=true;
    for(const r of chunk){
     const received:WorkReceipt[]|null=receipts===null?null:receipts.filter(b=>b.warehouse_receipt_batches?.request_id===r.id);
-    const actions=procurementActions(r,items.filter(i=>i.request_id===r.id),received,date);
+    const lines=items.filter(i=>i.request_id===r.id);
+    const progress=receiptProgress(lines,received);
+    const actions=procurementActions(r,lines,received,date,progress);
     const outstanding=beforeOrder.has(r.status.trim())?overdueSupplierRequests(mail??[],r.id):0;
     if(outstanding>0)actions.push({label:"Уточнить ответ поставщика",reason:"Нет ответа более 48 часов · запросов: "+outstanding,rank:0});
-    if(actions.length)rows.push({...r,actions});
+    if(actions.length)rows.push({...r,actions,progress});
    }
   }
   rows.sort((a,b)=>Math.min(...a.actions.map(x=>x.rank))-Math.min(...b.actions.map(x=>x.rank))||priority(a.priority)-priority(b.priority)||
@@ -77,7 +79,7 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
  const late=(r:typeof rows[number])=>r.actions.some(a=>a.rank===0);
  const filters=[{key:"all" as const,title:"Все",count:rows.length},{key:"urgent" as const,title:"Аварийные",count:rows.filter(urgent).length},{key:"late" as const,title:"Просроченные",count:rows.filter(late).length}];
  const term=search.trim().toLocaleLowerCase("ru");
- const matches=rows.filter(r=>(filter==="all"|| (filter==="urgent"?urgent(r):late(r)))&&(!term||[r.description,r.request_objects?.name,r.executor,r.status].some(v=>v?.toLocaleLowerCase("ru").includes(term))));
+ const matches=rows.filter(r=>(filter==="all"|| (filter==="urgent"?urgent(r):late(r)))&&(!term||[r.description,r.request_objects?.name,r.executor,r.status,...r.progress.flatMap(({line})=>[line.name,line.article]),...r.actions.map(a=>a.label)].some(v=>v?.toLocaleLowerCase("ru").includes(term))));
  const groups=groupRequestsByPhase(matches);
  return <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
   <button type="button" className="flex w-full items-center justify-between gap-2 p-4 text-left" aria-expanded={open} onClick={()=>setOpen(!open)}>
@@ -92,7 +94,7 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
      {filters.map(f=><Button key={f.key} size="sm" variant={filter===f.key?"secondary":"outline"} aria-pressed={filter===f.key} onClick={()=>{setFilter(f.key);setLimits({});}}
       className={filter===f.key?"border border-primary/30":""}>{f.title} · {f.count}</Button>)}
     </div>
-    <div className="relative"><Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/><Input className="pl-9" value={search} onChange={e=>{setSearch(e.target.value);setLimits({});}} aria-label="Поиск по очереди" placeholder="Заявка, объект, исполнитель"/></div>
+    <div className="relative"><Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/><Input className="pl-9" value={search} onChange={e=>{setSearch(e.target.value);setLimits({});}} aria-label="Поиск по очереди" placeholder="Заявка, объект, исполнитель, позиция, артикул или действие"/></div>
     <p className="text-xs text-muted-foreground">Заявки с действиями: {matches.length} из {rows.length} · по статусам CRM</p>
     {query.data.mailUnknown&&<p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">Контроль переписки недоступен. Отсутствие ответа не подтверждено.</p>}
     {query.data.receiptUnknown&&<p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">Часть данных приёмки недоступна. Остатки требуют ручной проверки.</p>}
@@ -116,6 +118,19 @@ export function ProcurementWorkQueue({organizationId,selectedIds=[]}:{organizati
          </div>
          <Link className="block break-words font-medium leading-snug hover:text-primary hover:underline" to={intelligenceRequestPath([r.id])}>{r.description}</Link>
          <p className="break-words text-xs text-muted-foreground">{r.request_objects?.name??"Объект не указан"} · {r.executor||"Исполнитель не указан"}{r.planned_delivery_date?" · до "+localDate(r.planned_delivery_date):""}</p>
+         {r.progress.length>0&&<details className="rounded-md bg-muted/40 p-2 text-xs">
+          <summary className="cursor-pointer font-medium">Позиции · {r.progress.length}</summary>
+          <ul className="divide-y">
+           {r.progress.map(({line,accepted,defects,remaining})=>(
+            <li key={line.id} className="space-y-1 break-words py-2">
+             <p className="font-medium">{line.name||"Без названия"}{line.article&&" · "+line.article}</p>
+             <p>Заявлено {line.quantity??"—"} {line.unit||"ед. не указана"}</p>
+             {accepted===null?<p className="text-muted-foreground">Данные приёмки недоступны</p>:
+              <p>Принято {accepted} · Брак {defects} · <strong>{remaining===null?"Остаток неизвестен":"Осталось принять "+remaining}</strong></p>}
+            </li>
+           ))}
+          </ul>
+         </details>}
          {r.actions.map(a=><div key={a.label} className="space-y-1.5 border-t pt-2">
           <p className="text-xs font-semibold">{a.label}</p>
           <p className="text-xs text-muted-foreground">{a.reason.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,"$3.$2.$1")}</p>
