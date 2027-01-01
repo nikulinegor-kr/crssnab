@@ -100,7 +100,13 @@ export const RequestsBulkActions = ({
       setSelectedRequestIds(new Set());
       setHardDeleteOpen(false);
     } catch (e: any) {
-      toast({ title: "Не удалось удалить заявки", description: "Повторите действие.", variant: "destructive" });
+      toast({
+        title: "Не удалось удалить заявки",
+        description: e?.code === "23503"
+          ? "Удаление заблокировано связанными записями. Заявки не удалены."
+          : e?.message || "Не удалось связаться с сервером. Повторите действие.",
+        variant: "destructive",
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -829,7 +835,7 @@ export const RequestsBulkActions = ({
             <AlertDialogTitle>Удалить выбранные заявки навсегда?</AlertDialogTitle>
             <AlertDialogDescription>
               Будет удалено заявок: <strong>{selectedRequestIds.size}</strong>.
-              Вместе с ними будут удалены связанные складские ТМЦ, QR-коды и документы приёмки. Отменить удаление нельзя.
+              Вместе с ними будут удалены связанные складские ТМЦ, QR-коды, документы приёмки, задания и предложения AI, а также записи затрат. Отменить удаление нельзя.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

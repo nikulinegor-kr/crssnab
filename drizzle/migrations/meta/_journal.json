@@ -421,6 +421,13 @@
       "when": 1798783953314,
       "tag": "0059_procurement_mail_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798799156004,
+      "tag": "0060_hard_delete_requests_ai_costs",
+      "breakpoints": true
     }
   ]
 }
