@@ -1,0 +1,44 @@
+create role authenticated;create role anon;create schema auth;
+create function auth.uid() returns uuid language sql as $$select current_setting('test.actor')::uuid$$;
+create function user_has_org_access(uuid,uuid) returns boolean language sql as $$select $1=$2$$;
+create function user_has_permission(uuid,uuid,text) returns boolean language sql as $$select $1=$2$$;
+create function user_can_edit_requests(uuid,uuid) returns boolean language sql as $$select $1=$2$$;
+create function user_can_use_qr_warehouse(uuid,uuid) returns boolean language sql as $$select $1=$2$$;
+create table requests(id uuid,organization_id uuid,object_id uuid,status text,actual_arrival_date text,archived boolean);
+create table request_items(id uuid,request_id uuid,organization_id uuid,quantity numeric,name text,article text,unit text);
+create table procurements(id uuid,organization_id uuid,status text);
+create table procurement_items(id uuid,procurement_id uuid,request_id uuid,qty numeric,name text);
+create table stock_movements(request_id uuid,product_id uuid,type text);
+create table warehouse_receipt_batch_lines(request_item_id uuid,organization_id uuid,accepted_qty numeric);
+create table warehouse_balances(id uuid,organization_id uuid,unit_id uuid,warehouse_id uuid,quantity numeric);
+create table warehouse_units(id uuid,organization_id uuid,product_id uuid,source_request_id uuid,unit text,name text,serial_number text,batch_number text);
+create table warehouse_products(id uuid,organization_id uuid,article text,name text,unit text);
+create table warehouses(id uuid,organization_id uuid,object_id uuid,archived_at text,name text);
+create function request_warehouse_insight(uuid) returns jsonb language sql as $$select jsonb_build_array(jsonb_build_object('product_id',$1,'match_count',1))$$;
+\ir ../supabase/migrations/20270107120000_request_supply_links.sql
+do $$
+declare k uuid:='00000000-0000-0000-0000-000000000001'; h uuid;
+begin
+ perform set_config('test.actor',k::text,false);
+ insert into requests values(k,k,k,'В работе',null,false);
+ insert into request_items values(k,k,k,10,'A',null,'шт');
+ insert into warehouses values(k,k,k,null,'W');
+ insert into warehouse_units values(k,k,k,null,'шт','A',null,null);
+ insert into warehouse_products values(k,k,null,'A','шт');
+ insert into warehouse_balances values(k,k,k,k,3);
+ insert into procurements values(k,k,'draft');
+ insert into procurement_items values(k,k,k,3,'A');
+ perform change_supply_link(k,k,k,null,3,null);
+ h:=change_supply_link(k,k,null,k,2,null);
+ assert (request_supply_options(k)->'balances'->0->>'qty')::numeric=1;
+ begin perform change_supply_link(k,k,null,k,2,null); assert false; exception when raise_exception then assert sqlerrm='Недостаточно остатка'; end;
+ begin update warehouse_balances set quantity=1; assert false; exception when raise_exception then assert sqlerrm='Сначала снимите резерв в заявке'; end;
+ perform change_supply_link(k,k,null,null,2,h);
+ update warehouse_balances set quantity=1;
+ update requests set status='В пути';
+ assert (request_supply_options(k)->'links'->0->>'stale')::boolean;
+ update requests set status='Закрыто';
+ assert jsonb_array_length(request_supply_options(k)->'links')=0;
+ perform set_config('test.actor',gen_random_uuid()::text,false);
+ begin perform request_supply_options(k); assert false; exception when raise_exception then assert sqlerrm='Нет доступа'; end;
+end $$;

@@ -11,6 +11,41 @@ permissions:
   contents: read
 
 jobs:
+  supply-db:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate supply SQL with disposable PostgreSQL
+        run: |
+          bindir=$(pg_config --bindir)
+          dir=$(mktemp -d)
+          "$bindir/initdb" -D "$dir/db" -A trust --no-locale -E UTF8
+          "$bindir/pg_ctl" -D "$dir/db" -o "-k $dir -h ''" -l "$dir/log" start
+          trap '"$bindir/pg_ctl" -D "$dir/db" stop' EXIT
+          psql -X -h "$dir" -d postgres -v ON_ERROR_STOP=1 -f tests/supply-links.sql
+      - name: Two requests competing for the last unit
+        run: |
+          bindir=$(pg_config --bindir)
+          dir=$(mktemp -d)
+          "$bindir/initdb" -D "$dir/db" -A trust --no-locale -E UTF8
+          "$bindir/pg_ctl" -D "$dir/db" -o "-k $dir -h ''" -l "$dir/log" start
+          trap '"$bindir/pg_ctl" -D "$dir/db" stop' EXIT
+          export PGHOST="$dir" PGDATABASE=postgres
+          psql -X -v ON_ERROR_STOP=1 -f tests/supply-links.sql
+          k=00000000-0000-0000-0000-000000000001
+          j=00000000-0000-0000-0000-000000000002
+          psql -X -v ON_ERROR_STOP=1 -c "update requests set status='active'; insert into requests values('$j','$k','$k','active',null,false); insert into request_items values('$j','$j','$k',10,'A',null,'шт');"
+          psql -X -v ON_ERROR_STOP=1 -c "begin; set test.actor='$k'; select change_supply_link('$k','$k',null,'$k',1,null); select pg_sleep(3); commit;" &
+          first=$!
+          for i in {1..40}; do
+            if [ "$(psql -XAtc "select count(*) from pg_stat_activity where wait_event='PgSleep'")" = 1 ]; then break; fi
+            sleep .05
+          done
+          test "$(psql -XAtc "select count(*) from pg_stat_activity where wait_event='PgSleep'")" = 1
+          if psql -X -v ON_ERROR_STOP=1 -c "set test.actor='$k'; select change_supply_link('$j','$j',null,'$k',1,null);" 2>"$dir/conflict"; then exit 1; fi
+          wait "$first"
+          grep -F 'Недостаточно остатка' "$dir/conflict"
+          test "$(psql -XAtc 'select sum(qty) from request_supply_links where released_at is null')" = 1
   verify:
     runs-on: ubuntu-latest
     steps:
