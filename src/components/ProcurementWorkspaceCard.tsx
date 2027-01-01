@@ -1,6 +1,6 @@
 import { ProcurementMailDialog } from "@/components/ProcurementMailDialog";
 import { useState } from "react";
-import { warehouseSuggestions, type WarehouseInsight } from "@/lib/warehouseIntelligence";
+import { requestCoverage, type WarehouseInsight } from "@/lib/warehouseIntelligence";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Sparkles, ClipboardCheck, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -112,7 +112,7 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
     {!stockOpen?null:!hasPermission("erp.warehouse")?<p className="text-sm text-muted-foreground">Нет доступа к складам.</p>:
      stock.isLoading?<p className="text-sm text-muted-foreground">Проверяем остатки…</p>:
      stock.isError?<p role="alert" className="text-sm text-destructive">Не удалось проверить остатки. <Button size="sm" variant="ghost" onClick={()=>void stock.refetch()}>Повторить</Button></p>:
-     <WarehouseInsight stock={stock.data} />}
+     <><Button size="sm" variant="ghost" disabled={stock.isFetching} onClick={()=>void stock.refetch()}>{stock.isFetching?"Обновление…":"Обновить остатки"}</Button><WarehouseInsight stock={stock.data} /></>}
    </section>
    <section className="rounded-lg border p-3 md:col-span-2"><h4 className="font-medium">История предыдущих закупок</h4>
     {result.analysis.previous?.length?<ul className="space-y-1 text-sm">{result.analysis.previous.map((r:any)=><li key={r.id}><a className="text-primary underline" href={`/requests?request=${encodeURIComponent(r.id)}`}>{r.description}</a> · {r.status}</li>)}</ul>:
@@ -204,24 +204,30 @@ function WarehouseInsight({stock}:{stock:unknown}) {
  if(stock===null||stock===undefined)return <p className="text-sm text-muted-foreground">Складские данные недоступны.</p>;
  if(!Array.isArray(stock)||!stock.length)return <p className="text-sm text-muted-foreground">Нет данных для сопоставления.</p>;
  if(!stock.some(x=>Array.isArray(x.warehouses)))return <p className="text-sm text-muted-foreground">Повторите отработку для проверки резервов и остатков по складам.</p>;
- return <div className="space-y-2">{stock.map((item:any,i:number)=><div key={i} className="text-sm">
+ const coverage=requestCoverage(stock as WarehouseInsight[]);
+ return <div className="space-y-2">{stock.map((item:any,i:number)=>{
+  const plan=coverage.get(i);
+  return <div key={i} className="text-sm">
   <strong>{item.name}</strong> · Потребность {item.quantity} {item.unit}
   {item.match_count!==1?<p className="text-muted-foreground">{item.match_count>1?"Неоднозначная номенклатура":"Точное совпадение не найдено"}</p>:
    <>{item.warehouses.map((w:any)=><div key={w.id} className="border-t py-1">
     {w.name} · факт {w.actual} · резерв {w.reserved} · доступно {w.available}
    </div>)}
    {!item.warehouses.length&&<p>Складов нет.</p>}
-   {item.warehouses.filter((w:any)=>w.object_id===item.object_id&&item.object_id&&Number(w.available)<Number(item.quantity)).map((w:any)=><p key={w.id} className="text-amber-700">
-    Дефицит на объекте: {Number(item.quantity)-Number(w.available)} {item.unit}
-   </p>)}
+   {plan?<div className="my-2 rounded-md bg-muted p-2">
+    <p>Из свободного остатка объекта · {plan.local} {item.unit}</p>
+    <p>Не хватает на объекте · {plan.shortage} {item.unit}</p>
+    {plan.moves.length>0&&<p>Возможное перемещение · {Number(plan.moves.reduce((sum,m)=>sum+m.quantity,0).toPrecision(15))} {item.unit}</p>}
+    <strong>{plan.moves.length?"После предложенных перемещений останется закупить":"Расчётно к закупке"} · {plan.missing} {item.unit}</strong>
+   </div>:<p className="text-amber-700">Расчёт недоступен. Проверьте объект, количество, единицы и склады.</p>}
    {item.warehouses.filter((w:any)=>Number(item.min_stock)>0&&Number(w.available)>Number(item.min_stock)).map((w:any)=><p key={w.id} className="text-muted-foreground">
     {w.name}: выше минимального уровня на {Number(w.available)-Number(item.min_stock)} {item.unit}
    </p>)}
    {item.warehouses.filter((w:any)=>w.last_movement&&Date.now()-Date.parse(w.last_movement)>90*86400000&&Number(w.available)>0).map((w:any)=><p key={w.id} className="text-muted-foreground">{w.name}: нет движений более 90 дней, проверьте неликвид.</p>)}
-   {warehouseSuggestions(item as WarehouseInsight).map(s=><div key={s.source.id} className="rounded bg-muted p-2">
+   {plan?.moves.map(s=><div key={s.source.id} className="rounded bg-muted p-2">
     Переместить {s.quantity} {item.unit}: {s.source.name} → {s.target.name}
     <a className="ml-2 text-primary underline" href={`/warehouse?moveProduct=${encodeURIComponent(s.productId)}&from=${encodeURIComponent(s.source.id)}&to=${encodeURIComponent(s.target.id)}&quantity=${s.quantity}`}>Подготовить</a>
    </div>)}
    <a className="text-primary underline" href="/warehouse">Проверить пополнение и резервы</a></>}
- </div>)}<p className="text-xs text-muted-foreground">Остатки рассчитаны по журналу движений. Перед перемещением проверьте единицы и потребность объекта.</p></div>;
+ </div>})}<p className="text-xs text-muted-foreground">Расчёт по заявленному количеству в пределах этой заявки. Резервы исключены из свободного остатка. Перед заказом сверьте собственные резервы, приёмку и поставки в пути. Перемещения требуют подтверждения.</p></div>;
 }
