@@ -32,20 +32,20 @@ revoke all on function public.check_supply_hold() from public,anon,authenticated
 create trigger check_supply_hold before update of quantity on public.warehouse_balances
  for each row when (new.quantity < old.quantity) execute function public.check_supply_hold();
 
-create function public.supply_evidence(req uuid,it uuid,ord uuid) returns text language sql stable security invoker set search_path=public,pg_temp as $
+create function public.supply_evidence(req uuid,it uuid,ord uuid) returns text language sql stable security invoker set search_path=public,pg_temp as $$
  select jsonb_build_array(
  (select jsonb_build_array(status,actual_arrival_date,object_id) from public.requests where id=req),
  (select jsonb_build_array(name,article,quantity,unit) from public.request_items where id=it and request_id=req),
  (select jsonb_build_array(pi.name,pi.qty,p.status) from public.procurement_items pi join public.procurements p on p.id=pi.procurement_id where pi.id=ord and pi.request_id=req),
  (select count(*) from public.stock_movements where request_id=req and type='IN_TRANSIT'),
  (select sum(accepted_qty) from public.warehouse_receipt_batch_lines where request_item_id=it))::text
-$;
+$$;
 revoke all on function public.supply_evidence(uuid,uuid,uuid) from public,anon,authenticated;
-create function public.release_closed_supply() returns trigger language plpgsql security definer set search_path=public,pg_temp as $
+create function public.release_closed_supply() returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  update public.request_supply_links set released_at=now(),released_by=auth.uid() where request_id=old.id and released_at is null;
  return null;
-end $;
+end $$;
 revoke all on function public.release_closed_supply() from public,anon,authenticated;
 create trigger supply_close after update of archived,status on public.requests for each row when (new.archived or new.status in ('Выполнено','Закрыто','Доставлено','Отмена','Отменено')) execute function public.release_closed_supply();
 create trigger supply_delete after delete on public.requests for each row execute function public.release_closed_supply();
@@ -79,8 +79,8 @@ begin
   if not found then raise exception 'Проверьте закупку'; end if;
  else
   select * into strict b from public.warehouse_balances where id=p_balance and organization_id=r.organization_id for update;
-  select u.product_id into strict product from public.warehouse_units u join public.warehouses w on w.id=b.warehouse_id
-   join public.warehouse_products wp on wp.id=u.product_id and wp.organization_id=r.organization_id
+  select wp.id into strict product from public.warehouse_units u join public.warehouses w on w.id=b.warehouse_id
+   join public.warehouse_products wp on wp.id=coalesce(u.product_id,(select (array_agg(c.id))[1] from public.warehouse_products c where c.organization_id=u.organization_id and lower(trim(c.name))=lower(trim(u.name)) and lower(trim(c.unit))=lower(trim(u.unit)) having count(*)=1)) and wp.organization_id=r.organization_id
    where u.id=b.unit_id and u.organization_id=r.organization_id and w.organization_id=r.organization_id
    and w.object_id=r.object_id and w.archived_at is null and u.source_request_id is distinct from r.id
    and lower(trim(u.unit))=lower(trim(i.unit)) and lower(trim(wp.unit))=lower(trim(i.unit))
@@ -105,8 +105,8 @@ begin
  return jsonb_build_object(
  'links',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'item',item_id,'order',order_line,'qty',qty,'stale',evidence<>public.supply_evidence(r.id,item_id,order_line))) from public.request_supply_links l where l.request_id=r.id and released_at is null),'[]'),
  'orders',coalesce((select jsonb_agg(jsonb_build_object('id',pi.id,'name',pi.name,'qty',pi.qty,'status',p.status)) from public.procurement_items pi join public.procurements p on p.id=pi.procurement_id where pi.request_id=r.id and p.organization_id=r.organization_id and pi.qty>0),'[]'),
- 'balances',coalesce((select jsonb_agg(jsonb_build_object('id',b.id,'product',u.product_id,'name',w.name,'batch',coalesce(u.serial_number,u.batch_number,u.name),'unit',u.unit,'qty',b.quantity-coalesce((select sum(qty) from public.request_supply_links where balance_id=b.id and released_at is null),0))) from public.warehouse_balances b join public.warehouse_units u on u.id=b.unit_id join public.warehouses w on w.id=b.warehouse_id
- where b.organization_id=r.organization_id and u.organization_id=r.organization_id and w.organization_id=r.organization_id and w.object_id=r.object_id and w.archived_at is null and b.quantity>0 and u.source_request_id is distinct from r.id and u.product_id in (select (j->>'product_id')::uuid from jsonb_array_elements(public.request_warehouse_insight(r.id)) j where j->>'match_count'='1')),'[]'));
+ 'balances',coalesce((select jsonb_agg(jsonb_build_object('id',b.id,'product',coalesce(u.product_id,(select (array_agg(c.id))[1] from public.warehouse_products c where c.organization_id=u.organization_id and lower(trim(c.name))=lower(trim(u.name)) and lower(trim(c.unit))=lower(trim(u.unit)) having count(*)=1)),'name',w.name,'batch',concat_ws(' · ',u.name,u.serial_number,u.batch_number),'unit',u.unit,'qty',b.quantity-coalesce((select sum(qty) from public.request_supply_links where balance_id=b.id and released_at is null),0))) from public.warehouse_balances b join public.warehouse_units u on u.id=b.unit_id join public.warehouses w on w.id=b.warehouse_id
+ where b.organization_id=r.organization_id and u.organization_id=r.organization_id and w.organization_id=r.organization_id and w.object_id=r.object_id and w.archived_at is null and b.quantity>0 and u.source_request_id is distinct from r.id and coalesce(u.product_id,(select (array_agg(c.id))[1] from public.warehouse_products c where c.organization_id=u.organization_id and lower(trim(c.name))=lower(trim(u.name)) and lower(trim(c.unit))=lower(trim(u.unit)) having count(*)=1)) in (select (j->>'product_id')::uuid from jsonb_array_elements(public.request_warehouse_insight(r.id)) j where j->>'match_count'='1')),'[]'));
 end $$;
 revoke all on function public.request_supply_options(uuid) from public,anon;
 grant execute on function public.request_supply_options(uuid) to authenticated;
