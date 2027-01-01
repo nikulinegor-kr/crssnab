@@ -25,6 +25,7 @@ import type { LabelPeople } from '@/lib/labelPeople';
 import { WarehouseWorkspace } from '@/components/warehouse-qr/WarehouseWorkspace';
 import type { WarehouseProduct } from '@/lib/warehouseView';
 import type { WhBalance, WhUnit, WhWarehouse } from '@/components/warehouse-qr/types';
+import { CatalogReview } from '@/components/warehouse-qr/CatalogReview';
 export default function QrWarehousePage(){
  const {currentOrgId:org}=useCurrentOrganization();const {toast}=useToast();const [params,setParams]=useSearchParams();
  const navigate=useNavigate(),qc=useQueryClient();
@@ -38,11 +39,12 @@ export default function QrWarehousePage(){
  const [exportUnits,setExportUnits]=useState<WhUnit[]>([]);
  const [printBusy,setPrintBusy]=useState(false),[printError,setPrintError]=useState(''),[labelPeople,setLabelPeople]=useState<Map<string,LabelPeople>>(new Map());
  const {data:allowed=false,isLoading:permissionLoading,error:permissionError}=useQuery({queryKey:['wh-permission',org],enabled:!!org,queryFn:async()=>{if(!org)return false;const {data:{user}}=await supabase.auth.getUser();if(!user)return false;const {data,error}=await supabase.rpc('user_can_use_qr_warehouse',{_user:user.id,_org:org});if(error)throw error;return data===true;}});
+ const [review,setReview]=useState(false);
  const enabled=!!org&&allowed;
  const {data:warehouses=[],error:we,isLoading:warehousesLoading}=useQuery({queryKey:['wh-qr','warehouses',org],enabled,queryFn:()=>warehouseRows<WhWarehouse&{description:string|null;archived_at:string|null;request_objects:{name:string}|null}>((f,t)=>supabase.from('warehouses').select('id,name,description,archived_at,request_objects!warehouses_object_id_fkey(name)').eq('organization_id',org??'').order('name').range(f,t))});
- const {data:units=[],error:ue,isLoading}=useQuery({queryKey:['wh-qr','units',org],enabled,queryFn:()=>warehouseRows<WhUnit>((f,t)=>supabase.from('warehouse_units').select('id,kind,name,request_title,request_number,source_request_id,serial_number,batch_number,unit,qr_token,product_id,created_at').eq('organization_id',org??'').order('created_at',{ascending:false}).range(f,t))});
+ const {data:units=[],error:ue,isLoading}=useQuery({queryKey:['wh-qr','units',org],enabled,queryFn:()=>warehouseRows<WhUnit & {request_item_id:string|null}>((f,t)=>supabase.from('warehouse_units').select('id,kind,name,request_item_id,request_title,request_number,source_request_id,serial_number,batch_number,unit,qr_token,product_id,created_at').eq('organization_id',org??'').order('created_at',{ascending:false}).range(f,t))});
  const {data:balances=[],error:be,isLoading:balancesLoading}=useQuery({queryKey:['wh-qr','balances',org],enabled,queryFn:()=>warehouseRows<WhBalance>((f,t)=>supabase.from('warehouse_balances').select('id,unit_id,warehouse_id,cell_id,quantity').eq('organization_id',org??'').gt('quantity',0).order('id').range(f,t))});
- const {data:products=[],error:productError,isLoading:productsLoading}=useQuery({queryKey:['wh-qr','products',org],enabled,queryFn:()=>warehouseRows<WarehouseProduct>((f,t)=>supabase.from('warehouse_products').select('id,article,category,min_stock,unit').eq('organization_id',org??'').order('id').range(f,t))});
+ const {data:products=[],error:productError,isLoading:productsLoading}=useQuery({queryKey:['wh-qr','products',org],enabled,queryFn:()=>warehouseRows<WarehouseProduct & {name:string}>((f,t)=>supabase.from('warehouse_products').select('id,name,article,category,min_stock,unit').eq('organization_id',org??'').order('id').range(f,t))});
  const {data:damaged=[]}=useQuery({queryKey:['wh-qr','damaged',org],enabled,queryFn:()=>warehouseRows<{unit_id:string;warehouse_id:string;quantity:number}>((f,t)=>supabase.from('warehouse_damaged_balances').select('unit_id,warehouse_id,quantity').eq('organization_id',org??'').gt('quantity',0).order('id').range(f,t))});
  const {data:cardInfo}=useQuery({queryKey:['wh-qr','unit-card',card?.id],enabled:!!card,queryFn:async()=>{const [iss,req]=await Promise.all([supabase.from('warehouse_issues').select('id,organization_id,unit_id,warehouse_id,recipient_name,recipient_user_id,equipment_id,object_id,operation_date,created_at,issued_qty,returned_qty,installed_qty,consumed_qty,note,received_confirmed_at,received_confirmed_proxy').eq('unit_id',card?.id??'').order('created_at',{ascending:false}).limit(100),card?.source_request_id?supabase.from('requests').select('id,description,request_number').eq('id',card.source_request_id).maybeSingle():Promise.resolve({data:null,error:null})]);if(iss.error)throw iss.error;if(req.error)throw req.error;return {issues:(iss.data??[]) as ActionIssue[],request:req.data as {id:string;description:string|null;request_number:string}|null};}});
  const openCode=(raw:string)=>{setScanner(false);const code=parseQrInput(raw);if(code?.kind==='request'){navigate(`/requests?request=${encodeURIComponent(code.token)}`,{state:{qrEntry:true}});return;}const unit=code?.kind!=='cell'?units.find(u=>u.qr_token===code?.token):null;if(unit){setCard(unit);setSource(undefined);}else toast({title:code?'ТМЦ не найдена в вашей организации':'Код не распознан',variant:'destructive'});};
@@ -54,7 +56,10 @@ export default function QrWarehousePage(){
  if(permissionLoading)return <p className="p-4">Загрузка…</p>;
  if(permissionError)return <p role="alert" className="text-destructive p-4">Не удалось проверить доступ: {permissionError.message}</p>;
  if(!allowed)return <div className="p-4"><h1 className="text-xl font-semibold">Нет доступа к складу</h1><p className="text-muted-foreground mt-2">Требуется существующее право «Склад».</p></div>;
+ if(review&&org)return <CatalogReview key={org} org={org} units={units} balances={balances} products={products} warehouses={warehouses}
+   close={()=>setReview(false)} loading={warehousesLoading||isLoading||balancesLoading||productsLoading} failed={!!(we||ue||be||productError)} />;
  return <div className="min-w-0 w-full">
+ <div className="flex justify-end mb-2"><Button size="sm" variant="outline" onClick={()=>setReview(true)}>Сверка номенклатуры</Button></div>
  <WarehouseWorkspace
    warehouses={warehouses} units={units} balances={balances} products={products} warehouseId={warehouse}
    loading={warehousesLoading||isLoading||balancesLoading||productsLoading}
