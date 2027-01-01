@@ -38,6 +38,7 @@ interface Props {
   warehouses: (WhWarehouse & { archived_at?: string | null })[];
   balances: WhBalance[];
   fromWarehouseId?: string;
+  proposal?: {target:string;qty:number;verify:()=>Promise<void>;done:()=>void};
 }
 type Mode = "equipment" | "object" | "employee";
 export function OperationDialog({
@@ -49,7 +50,7 @@ export function OperationDialog({
   units = [],
   warehouses,
   balances,
-  fromWarehouseId,
+  fromWarehouseId, proposal,
 }: Props) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -106,8 +107,8 @@ export function OperationDialog({
     if (!open) return;
     setUnitId(null);
     setSource(fromWarehouseId ?? null);
-    setTarget(null);
-    setQty("1");
+    setTarget(proposal?.target??null);
+    setQty(String(proposal?.qty??1));
     setRecipient("");
     setRecipientUser(null);
     setManualRecipient(false);
@@ -197,6 +198,8 @@ export function OperationDialog({
   const quantity = Number(qty.replace(",", "."));
   const available = stocks.find((stock) => stock.id === source)?.quantity ?? 0;
   const errors: string[] = [];
+  if(proposal&&(target!==proposal.target||source!==fromWarehouseId||quantity!==proposal.qty))
+    errors.push("Измените маршрут и количество в расчёте заявки");
   if (!unit) errors.push("Выберите ТМЦ");
   if (!Number.isFinite(quantity) || quantity <= 0)
     errors.push("Укажите количество больше нуля");
@@ -234,8 +237,9 @@ export function OperationDialog({
       return;
     submitting.current = true;
     setBusy(true);
-    setAttempted(true);
     try {
+      if(proposal&&!attempted)await proposal.verify();
+      setAttempted(true);
       const result =
         type === "move"
           ? await supabase.rpc("simple_warehouse_operation", {
@@ -278,6 +282,7 @@ export function OperationDialog({
               ? "Выдано и списано"
               : "Выдано сотруднику",
       });
+      proposal?.done();
       onOpenChange(false);
     } catch (error) {
       toast({
@@ -375,7 +380,7 @@ export function OperationDialog({
                     inputMode="decimal"
                     value={qty}
                     disabled={unit?.kind === "item"}
-                    onChange={(event) => setQty(event.target.value)}
+                    readOnly={!!proposal} onChange={(event) => setQty(event.target.value)}
                   />
                 </div>
                 <div className="wh-field">

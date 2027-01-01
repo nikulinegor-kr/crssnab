@@ -1,3 +1,4 @@
+import { RequestTransfers } from "./RequestTransfers";
 import { RequestSupplyActions } from "./RequestSupplyActions";
 import type { SupplyOptions } from "@/lib/requestSupply";
 import { useState } from "react";
@@ -20,7 +21,7 @@ export function RequestSupplyPanel({organizationId,requestId,defaultOpen=false,r
    const id=requestId;
    const [s,r,i,m,b]=await Promise.all([
     supabase.rpc("request_warehouse_insight",{_request:id}),
-    supabase.from("requests").select("status,actual_arrival_date,reserve_on_warehouse,product_id").eq("organization_id",organizationId).eq("id",id).single(),
+    supabase.from("requests").select("archived,status,actual_arrival_date,reserve_on_warehouse,product_id").eq("organization_id",organizationId).eq("id",id).single(),
     supabase.from("request_items").select("id,name,quantity,unit,price",{count:"exact"}).eq("organization_id",organizationId).eq("request_id",id),
     supabase.from("stock_movements").select("product_id,warehouse_id,type,quantity",{count:"exact"}).eq("organization_id",organizationId).eq("request_id",id).in("type",["RESERVE","UNRESERVE","IN_TRANSIT"]),
     supabase.from("warehouse_receipt_batch_lines").select("request_item_id,accepted_qty,unit,warehouse_receipt_batches!inner(request_id)",{count:"exact"}).eq("organization_id",organizationId).eq("warehouse_receipt_batches.organization_id",organizationId).eq("warehouse_receipt_batches.request_id",id)
@@ -28,7 +29,7 @@ export function RequestSupplyPanel({organizationId,requestId,defaultOpen=false,r
    if(s.error||r.error||i.error||m.error||b.error||[i,m,b].some(x=>x.count!==x.data?.length))throw new Error("Неполные данные склада");
    const options=await (supabase as any).rpc("request_supply_options",{p_request:id});
    if(options.error)throw options.error;
-   return {stock:s.data,snap:{options:options.data as SupplyOptions,items:i.data,moves:m.data,receipts:b.data,status:r.data.status,arrived:!!r.data.actual_arrival_date,reserved:!!r.data.reserve_on_warehouse,product:r.data.product_id}};
+   return {archived:r.data.archived,stock:s.data,snap:{options:options.data as SupplyOptions,items:i.data,moves:m.data,receipts:b.data,status:r.data.status,arrived:!!r.data.actual_arrival_date,reserved:!!r.data.reserve_on_warehouse,product:r.data.product_id}};
   }});
 
  if(!allowed)return null;
@@ -37,12 +38,12 @@ export function RequestSupplyPanel({organizationId,requestId,defaultOpen=false,r
     {!stockOpen?null:!hasPermission("erp.warehouse")?<p className="text-sm text-muted-foreground">Нет доступа к складам.</p>:
      stock.isLoading?<p className="text-sm text-muted-foreground">Проверяем остатки…</p>:
      stock.isError?<p role="alert" className="text-sm text-destructive">Не удалось проверить остатки. <Button type="button" size="sm" variant="ghost" onClick={()=>void stock.refetch()}>Повторить</Button></p>:
-     <><Button type="button" size="sm" variant="ghost" disabled={stock.isFetching} onClick={()=>void stock.refetch()}>{stock.isFetching?"Обновление…":"Обновить остатки"}</Button>{stock.data&&<WarehouseInsight requestId={requestId} {...stock.data} readOnly={readOnly} canQuote={!readOnly&&hasPermission('erp.suppliers')} />}</>}
+     <><Button type="button" size="sm" variant="ghost" disabled={stock.isFetching} onClick={()=>void stock.refetch()}>{stock.isFetching?"Обновление…":"Обновить остатки"}</Button>{stock.data&&<WarehouseInsight key={requestId} org={organizationId} verify={async()=>{const fresh=await stock.refetch({throwOnError:true});if(JSON.stringify(fresh.data)!==JSON.stringify(stock.data))throw new Error("Обеспечение изменилось. Повторите подбор")}} requestId={requestId} {...stock.data} readOnly={readOnly} canQuote={!readOnly&&hasPermission('erp.suppliers')} />}</>}
    </section>
  );
 }
 
-function WarehouseInsight({stock,snap,canQuote,readOnly,requestId}:{requestId:string;stock:unknown;snap:Snapshot;canQuote:boolean;readOnly:boolean}) {
+function WarehouseInsight({stock,snap,canQuote,readOnly,requestId,org,verify,archived}:{org:string;verify:()=>Promise<void>;archived:boolean|null;requestId:string;stock:unknown;snap:Snapshot;canQuote:boolean;readOnly:boolean}) {
  const [move,setMove]=useState(false),[draft,setDraft]=useState(false);
  if(stock===null||stock===undefined)return <p className="text-sm text-muted-foreground">Складские данные недоступны.</p>;
  if(!Array.isArray(stock)||!stock.length)return <p className="text-sm text-muted-foreground">Нет данных для сопоставления.</p>;
@@ -67,6 +68,7 @@ function WarehouseInsight({stock,snap,canQuote,readOnly,requestId}:{requestId:st
     {!!priced&&!review&&<p>По ценам заявки · {total.toLocaleString("ru-RU",{maximumFractionDigits:2})} ₽</p>}
    </div>
   </div>
+  {!readOnly&&!archived&&snap.options&&!["Выполнено","Закрыто","Доставлено","Отмена","Отменено","Завершено"].includes(snap.status)&&<RequestTransfers key={org+requestId} org={org} request={requestId} rows={rows} verify={verify}/>}
   {!readOnly&&snap.options&&<RequestSupplyActions rows={rows} options={snap.options} requestId={requestId}/>}
   {rows.some(r=>r.plan?.moves.length)&&<label className="flex gap-2"><input type="checkbox" checked={move} onChange={e=>{setMove(e.target.checked);setDraft(false)}}/>Учесть предложенные перемещения в расчёте закупки</label>}
   <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Расчёт по позициям · {rows.length}</summary>
@@ -98,7 +100,7 @@ function WarehouseInsight({stock,snap,canQuote,readOnly,requestId}:{requestId:st
    {item.warehouses.filter((w:any)=>w.last_movement&&Date.now()-Date.parse(w.last_movement)>90*86400000&&Number(w.available)>0).map((w:any)=><p key={w.id} className="text-muted-foreground">{w.name}: нет движений более 90 дней, проверьте неликвид.</p>)}
    {plan?.moves.map(s=><div key={s.source.id} className="rounded bg-muted p-2">
     Переместить {s.quantity} {item.unit}: {s.source.name} → {s.target.name}
-    {!readOnly&&<a className="ml-2 text-primary underline" href={`/warehouse?moveProduct=${encodeURIComponent(s.productId)}&from=${encodeURIComponent(s.source.id)}&to=${encodeURIComponent(s.target.id)}&quantity=${s.quantity}`}>Подготовить</a>}
+    <span> · расчёт по складскому учёту. Для проведения проверьте партии ТМЦ выше.</span>
    </div>)}
    <a className="text-primary underline" href="/warehouse">Проверить пополнение и резервы</a></>}
  </div>})}</details><p className="text-xs text-muted-foreground">Закупка учитывает свободные остатки объекта. При наличии приёмки по товару свободный запас повторно не вычитается. Перемещения требуют подтверждения. Учтены только подтверждённые остатки заказов. Свободные партии ТМЦ учитываются после резервирования.</p></div>;
