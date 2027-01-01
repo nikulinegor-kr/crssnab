@@ -2,7 +2,12 @@ import { requestCoverage, type WarehouseInsight } from "./warehouseIntelligence"
 type Item={id:string;name:string;quantity:number|null;unit:string|null;price:number};
 type Movement={product_id:string;warehouse_id:string;type:string;quantity:number};
 type Receipt={request_item_id:string|null;accepted_qty:number;unit:string};
-export type Snapshot={items:Item[];moves:Movement[];receipts:Receipt[];status:string;arrived:boolean;reserved:boolean;product:string|null};
+export type SupplyOptions={
+ links:{id:string;item:string;order:string|null;qty:number;stale:boolean}[];
+ orders:{id:string;name:string;qty:number;status:string}[];
+ balances:{id:string;product:string;name:string;unit:string;qty:number;batch:string}[];
+};
+export type Snapshot={options?:SupplyOptions;items:Item[];moves:Movement[];receipts:Receipt[];status:string;arrived:boolean;reserved:boolean;product:string|null};
 const unit=(s:string|null)=>s?.trim().toLowerCase().replace(/\.$/,"");
 const clean=(n:number)=>Number(n.toPrecision(14));
 export function calculateCoverage(stock:WarehouseInsight[],snap:Snapshot){
@@ -36,12 +41,21 @@ export function calculateCoverage(stock:WarehouseInsight[],snap:Snapshot){
   if((reserve||transit&&shipments.length)&&stock.filter(i=>i.product_id===product).length>1)issue="Распределите обеспечение между строками";
   const road=transit&&shipments.length===1?clean(Math.max(0,shipments[0].quantity-accepted)):0;
   if(accepted>q||clean(accepted+reserve+road)>q||road>0&&reserve>0)issue="Возможно пересечение поставки и резерва";
-  const gap=clean(Math.max(0,q-clean(accepted+reserve+road)));
-  return {item,q,accepted,reserve,road,gap,issue,price:line?.price};
+  const links=snap.options?.links??[];
+  const mine=links.filter(l=>l.item===line?.id);
+  const ordered=mine.reduce((v,l)=>v+(l.order?Number(l.qty):0),0);
+  const held=mine.reduce((v,l)=>v+(!l.order?Number(l.qty):0),0);
+  if(mine.some(l=>l.stale)||links.some(l=>!snap.items.some(x=>x.id===l.item)))
+   issue="Данные изменились. Снимите старую привязку и подтвердите остаток заново";
+  if(held&&reserve)issue="Сверьте резерв ТМЦ и старый склад";
+  reserve+=held;
+  if(clean(accepted+reserve+road+ordered)>q)issue="Проверьте заказ и движения";
+  const gap=clean(Math.max(0,q-clean(accepted+reserve+road+ordered)));
+  return {item,lineId:line?.id,ordered,held,q,accepted,reserve,road,gap,issue,price:line?.price};
  });
  // Received goods can also be present in free stock. Never suggest using them twice.
  const plans=requestCoverage(rows.map(r=>({...r.item,quantity:r.issue?null:r.gap,
-  warehouses:rows.some(x=>x.item.product_id===r.item.product_id&&(x.accepted>0||x.issue))
+  warehouses:rows.some(x=>x.item.product_id===r.item.product_id&&(x.accepted>0||x.held>0||x.issue))
    ?r.item.warehouses.map(w=>({...w,available:0})):r.item.warehouses})));
  return rows.map((r,i)=>({...r,plan:plans.get(i)}));
 }
