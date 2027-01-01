@@ -4,6 +4,7 @@ import {supabase} from '@/integrations/supabase/client'
 import {Button} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 import {useUserPermissions} from '@/hooks/useUserPermissions'
+import {warehouseRows} from '@/lib/simpleWarehouse'
 import {matchCatalog,norm,type Product} from '@/lib/catalogReview'
 import type {WhBalance,WhUnit,WhWarehouse} from './types'
 
@@ -57,16 +58,27 @@ export function CatalogReview({org,units,balances,products,warehouses,loading,fa
  const current=shown.find(r=>r.u.id===focus)??shown[0]
  const batch=shown.filter(r=>r.state===1&&r.match.bulk&&checked[r.u.id]===r.match.exact[0].id)
  const refresh=()=>Promise.all(['wh-qr','request-warehouse-insight-v2'].map(k=>client.invalidateQueries({queryKey:[k]})))
- async function save(entries:{u:Unit;p:Product}[]){
+ async function save(entries:{u:Unit;p:Product}[],bulk=false){
    if(!entries.length||busy)return
-   if(!window.confirm('Подтвердить связи для всех мест хранения? Позиций: '+entries.length+'\n'+entries.slice(0,10).map(({u,p})=>u.name+' → '+p.name+' · '+(p.article||'без артикула')).join('\n')))return
+   if(!window.confirm('Подтвердить связи для всех мест хранения? Позиций: '+entries.length+'\n'+entries.map(({u,p})=>u.name+' → '+p.name+' · '+(p.article||'без артикула')).join('\n')))return
    setBusy(true);report('')
    let count=0
    try{
+     const fresh=await client.fetchQuery<Product[]>({queryKey:['wh-qr','products',org],staleTime:0,
+       queryFn:()=>warehouseRows<Product>((f,t)=>supabase.from('warehouse_products').select('id,name,unit,article,category,min_stock').eq('organization_id',org).order('id').range(f,t))})
+     const items=read&&ids.length?await source.refetch({throwOnError:true}):null
      for(const {u,p} of entries){
-       const {data,error}=await supabase.from('warehouse_products').select('id,name,unit,article').eq('organization_id',org).eq('id',p.id).single()
-       if(error||!data||data.name!==p.name||data.article!==p.article||data.unit!==p.unit||norm(data.unit)!==norm(u.unit))break
-       const result=await supabase.from('warehouse_units').update({product_id:p.id}).eq('organization_id',org).eq('id',u.id).eq('name',u.name).eq('unit',u.unit).is('product_id',null).select('id').single()
+       const itemId=u.request_item_id??''
+       const item=items?.data?.get(itemId)
+       const old=read?source.data?.get(itemId):undefined
+       if(item?.article!==old?.article||item?.name!==old?.name||item?.unit!==old?.unit)break
+       const snapshot=matchCatalog(u,fresh,item)
+       const data=snapshot.options.find(candidate=>candidate.id===p.id)
+       if(!data||data.name!==p.name||data.article!==p.article||data.unit!==p.unit||data.category!==p.category)break
+       if(bulk&&(!snapshot.bulk||snapshot.exact[0]?.id!==p.id))break
+       const update=supabase.from('warehouse_units').update({product_id:p.id})
+         .eq('organization_id',org).eq('id',u.id).eq('name',u.name).eq('unit',u.unit).is('product_id',null)
+       const result=await (itemId?update.eq('request_item_id',itemId):update.is('request_item_id',null)).select('id').single()
        if(result.error||!result.data)break
        count++
      }
@@ -90,7 +102,7 @@ export function CatalogReview({org,units,balances,products,warehouses,loading,fa
   <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
    <section className="border rounded-xl bg-card min-w-0">
     <div className="p-3 space-y-2"><Input value={query} onChange={e=>{setQuery(e.target.value);check({})}} placeholder="Название, склад, партия или артикул"/>
-    <Button disabled={busy||!batch.length} onClick={()=>save(batch.map(r=>({u:r.u,p:r.match.exact[0]})))}>Подтвердить выбранные · {batch.length}</Button>
+    <Button disabled={busy||source.isFetching||source.isError||!batch.length} onClick={()=>save(batch.map(r=>({u:r.u,p:r.match.exact[0]})),true)}>Подтвердить выбранные · {batch.length}</Button>
     <p className="text-xs text-muted-foreground">Массовая сверка доступна при совпадении названия, единицы и уникального артикула заявки.</p></div>
     <div className="max-h-[46vh] lg:max-h-[60vh] overflow-auto">
     {!shown.length&&<p className="p-4">Нет подходящих позиций</p>}
