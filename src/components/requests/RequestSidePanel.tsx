@@ -1,3 +1,5 @@
+import { RequestSupplyPanel } from "@/components/RequestSupplyPanel";
+import { CLOSED_REQUEST_STATUSES } from "@/lib/requestStaleness";
 import { ProcurementMailDialog } from "@/components/ProcurementMailDialog";
 import { intelligenceRequestPath } from "@/lib/intelligenceRequests";
 import { requestDocumentAccept, requestAttachmentPath } from "@/lib/requestAttachment";
@@ -1040,6 +1042,16 @@ export const RequestSidePanel = ({
       <RequestViewSection section="items" title={`Позиции · ${items?.length || 0}`} onToggle={setPositionsOpen}>
         {positionsOpen && itemsBlock}
       </RequestViewSection>
+      {open && request.organization_id && request.organization_id === currentOrgId &&
+        !CLOSED_REQUEST_STATUSES.includes(request.status.trim()) && (
+          <RequestSupplyPanel
+            key={request.id}
+            requestId={request.id}
+            organizationId={request.organization_id}
+            defaultOpen
+            readOnly={readOnly}
+          />
+        )}
       <RequestViewSection section="docs" title="Файлы и документы">
         {docsBlock}
       </RequestViewSection>
