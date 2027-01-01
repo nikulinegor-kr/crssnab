@@ -3,7 +3,8 @@ import { z } from "npm:zod@3.23.8";
 import { materialUserClient } from "../_shared/materialStatementAuth.ts";
 import { MaterialAccessError, materialErrorResponse } from "../_shared/materialStatementAccess.ts";
 import { requireAiOrganization } from "../_shared/aiOrganizationAccess.ts";
-import { gmailMime, validEmail, supplierReplies } from "../_shared/procurementMail.ts";
+import { base64, gmailMime, validEmail } from "../_shared/procurementMail.ts";
+import { configured, token, gmail, getSupplierReplies, saveReplyObservation } from "../_shared/procurementGmail.ts";
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Content-Type":"application/json"};
 const input=z.discriminatedUnion("action",[
  z.object({action:z.literal("status"),organizationId:z.string().uuid(),check:z.boolean().optional()}),
@@ -13,28 +14,15 @@ const input=z.discriminatedUnion("action",[
   recipient:z.string().max(254),kind:z.enum(["quote","invoice"]),subject:z.string().trim().min(1).max(200),
   body:z.string().trim().min(1).max(20000),cardPath:z.string().max(250),confirmed:z.literal(true)}),
  z.object({action:z.literal("thread"),organizationId:z.string().uuid(),messageId:z.string().uuid()}),
+ z.object({action:z.literal("attachment"),organizationId:z.string().uuid(),messageId:z.string().uuid(),
+  gmailMessageId:z.string().max(500).regex(/^[a-zA-Z0-9_-]+$/),attachmentId:z.string().max(5000).regex(/^[a-zA-Z0-9_-]+$/)}),
  z.object({action:z.literal("link"),organizationId:z.string().uuid(),messageId:z.string().uuid(),requestId:z.string().uuid(),
-  gmailMessageId:z.string().regex(/^[a-zA-Z0-9_-]+$/),attachmentId:z.string().regex(/^[a-zA-Z0-9_-]+$/),confirmed:z.literal(true)})
+  gmailMessageId:z.string().max(500).regex(/^[a-zA-Z0-9_-]+$/),attachmentId:z.string().max(5000).regex(/^[a-zA-Z0-9_-]+$/),confirmed:z.literal(true)})
 ]);
 const fail=(status:number,message:string):never=>{throw new MaterialAccessError(status,message);};
 const env=(name:string)=>Deno.env.get(name)||"";
-function configured(org:string){return env("GMAIL_ORGANIZATION_ID")===org&&!!env("GMAIL_CLIENT_ID")&&!!env("GMAIL_CLIENT_SECRET")&&!!env("GMAIL_REFRESH_TOKEN")&&validEmail(env("GMAIL_SENDER_EMAIL"));}
-async function token(){
- const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",body:new URLSearchParams({
-  client_id:env("GMAIL_CLIENT_ID"),client_secret:env("GMAIL_CLIENT_SECRET"),refresh_token:env("GMAIL_REFRESH_TOKEN"),grant_type:"refresh_token"
- }),signal:AbortSignal.timeout(15000)});
- const data=await response.json();
- if(!response.ok||typeof data.access_token!=="string")fail(503,"Подключение Gmail недоступно.");
- return data.access_token as string;
-}
-const gmail=async(path:string,access:string,init:RequestInit={})=>{
- const response=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/"+path,{...init,
-  headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},signal:AbortSignal.timeout(30000)});
- if(!response.ok)fail(502,"Gmail не выполнил запрос.");
- return await response.json();
-};
 function attachments(part:any,out:any[]=[]):any[]{
- if(part?.filename&&part.mimeType==="application/pdf"&&part.body?.attachmentId&&Number(part.body.size)<=5242880)
+ if(part?.filename&&part.mimeType==="application/pdf"&&part.body?.attachmentId&&Number(part.body.size)>0&&Number(part.body.size)<=5242880)
   out.push({id:part.body.attachmentId,name:String(part.filename).slice(0,200),size:part.body.size});
  for(const p of part?.parts??[])attachments(p,out);
  return out;
@@ -99,24 +87,26 @@ Deno.serve(async req=>{
    const records=await db.from("procurement_mail_messages").select("id,recipient,gmail_message_id,gmail_thread_id,sent_at")
     .eq("organization_id",p.organizationId).eq("state","sent").in("id",ids);
    if(records.error||records.data?.length!==ids.length)fail(404,"Переписка недоступна.");
-   const access=await token();
+   const attempt=new Date().toISOString();
+   let access:string|null=null;
+   try{access=await token();}catch{/* persist unknown rather than false zero */}
    const results=await Promise.all(records.data!.map(async r=>{
-    try{
-     if(!r.gmail_thread_id)return {id:r.id,count:null};
-     const thread=await gmail("threads/"+encodeURIComponent(r.gmail_thread_id)+"?format=metadata",access);
-     return {id:r.id,count:supplierReplies(thread.messages??[],r.recipient,r.gmail_message_id??"",r.sent_at).length};
-    }catch{return {id:r.id,count:null};}
+    let count:number|null=null;
+    try{if(access)count=(await getSupplierReplies(r,access,"metadata")).length;}catch{/* no verified reply count */}
+    await saveReplyObservation(service,p.organizationId,r.id,attempt,count);
+    return {id:r.id,count};
    }));
    return Response.json({results,checkedAt:new Date().toISOString()},{headers});
   }
   const record=await db.from("procurement_mail_messages").select("id,recipient,gmail_message_id,gmail_thread_id,state,request_ids,sent_at")
     .eq("organization_id",p.organizationId).eq("id",p.messageId).maybeSingle();
   if(record.error||record.data?.state!=="sent"||!record.data.gmail_thread_id)fail(404,"Переписка недоступна.");
-  if(p.action==="link"&&(record.data.request_ids.length!==1||record.data.request_ids[0]!==p.requestId))
+  if(p.action==="link"&&!record.data.request_ids.includes(p.requestId))
    fail(403,"Заявка не относится к переписке.");
+  const attempt=new Date().toISOString();
   const access=await token();
-  const thread=await gmail("threads/"+encodeURIComponent(record.data.gmail_thread_id)+"?format=full",access);
-  const replies=supplierReplies(thread.messages??[],record.data.recipient,record.data.gmail_message_id??"",record.data.sent_at);
+  const replies=await getSupplierReplies(record.data,access,"full");
+  if(p.action==="thread")await saveReplyObservation(service,p.organizationId,record.data.id,attempt,replies.length);
   if(p.action==="thread")return Response.json({replies:replies.map((m:any)=>({id:m.id,snippet:String(m.snippet??"").slice(0,1000),receivedAt:Number.isFinite(Number(m.internalDate))?new Date(Number(m.internalDate)).toISOString():null,attachments:attachments(m.payload)}))},{headers});
   const msg=replies.find((m:any)=>m.id===p.gmailMessageId);
   const item=attachments(msg?.payload).find(a=>a.id===p.attachmentId);
@@ -125,7 +115,8 @@ Deno.serve(async req=>{
   if(typeof data.data!=="string"||data.data.length>7000000)fail(502,"Вложение недоступно.");
   const raw=atob(data.data.replace(/-/g,"+").replace(/_/g,"/"));
   const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
-  if(new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")fail(400,"Вложение не является PDF.");
+  if(bytes.length>5242880||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")fail(400,"Вложение не является допустимым PDF.");
+  if(p.action==="attachment")return Response.json({file:"data:application/pdf;base64,"+base64(bytes),name:item.name},{headers});
   const request=await db.from("requests").select("id,document_urls,updated_at").eq("organization_id",p.organizationId).eq("id",p.requestId).maybeSingle();
   if(request.error||!request.data)fail(403,"Заявка недоступна.");
   const digest=await crypto.subtle.digest("SHA-256",bytes);

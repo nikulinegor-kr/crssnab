@@ -1,5 +1,5 @@
 import { describe,expect,test } from "bun:test";
-import { DEFAULT_SIGNATURE,gmailMime,latestPurchaseDate,mailDraft,validEmail,supplierReplies,supplierReplyStatus } from "../supabase/functions/_shared/procurementMail";
+import { DEFAULT_SIGNATURE,gmailMime,latestPurchaseDate,mailDraft,validEmail,supplierReplies,supplierReplyStatus,freshReplyCount,overdueSupplierRequests } from "../supabase/functions/_shared/procurementMail";
 import { allocateNeeds } from "../supabase/functions/_shared/procurementPlanning";
 describe("procurement mail",()=>{
  test("drafts contain only requested signature and line fields",()=>{
@@ -72,4 +72,18 @@ test("unknown reply check is never counted as overdue",()=>{
  expect(supplierReplyStatus(0,sent,48*3600000)).toBe("overdue");
  expect(supplierReplyStatus(2,sent,200000000)).toBe("replied");
  expect(validEmail("a@x.ru,b@y.ru")).toBe(false);
+});
+
+test("only fresh verified reply observations can trigger an overdue action",()=>{
+ const now=Date.parse("2026-12-31T12:00:00Z"), checked=new Date(now-60000).toISOString();
+ const row={reply_count:0,reply_checked_at:checked,reply_check_error:false};
+ expect(freshReplyCount(row,now)).toBe(0);
+ expect(freshReplyCount({...row,reply_check_error:true},now)).toBeNull();
+ expect(freshReplyCount({...row,reply_checked_at:new Date(now-3*3600000).toISOString()},now)).toBeNull();
+ const base={...row,id:"a",request_ids:["r"],supplier_id:"s",kind:"quote" as const,state:"sent",sent_at:new Date(now-3*86400000).toISOString(),created_at:new Date(now-3*86400000).toISOString()};
+ expect(overdueSupplierRequests([base],"r",now)).toBe(1);
+ expect(overdueSupplierRequests([base],"other",now)).toBe(0);
+ expect(overdueSupplierRequests([base,{...base,id:"b",created_at:checked,reply_count:1}],"r",now)).toBe(0);
+ expect(overdueSupplierRequests([base,{...base,id:"b",created_at:checked,state:"unknown"}],"r",now)).toBe(0);
+ expect(overdueSupplierRequests([{...base,reply_check_error:true}],"r",now)).toBe(0);
 });
