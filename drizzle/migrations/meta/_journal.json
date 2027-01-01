@@ -414,6 +414,13 @@
       "when": 1798677974431,
       "tag": "0058_warehouse_intelligence",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798783953314,
+      "tag": "0059_procurement_mail_tracking",
+      "breakpoints": true
     }
   ]
 }

@@ -3860,6 +3860,10 @@ export type Database = {
           operation_key: string
           organization_id: string
           recipient: string
+          reply_check_attempted_at: string | null
+          reply_check_error: boolean
+          reply_checked_at: string | null
+          reply_count: number | null
           request_ids: string[]
           response_linked_at: string | null
           sent_at: string | null
@@ -3880,6 +3884,10 @@ export type Database = {
           operation_key: string
           organization_id: string
           recipient: string
+          reply_check_attempted_at?: string | null
+          reply_check_error?: boolean
+          reply_checked_at?: string | null
+          reply_count?: number | null
           request_ids: string[]
           response_linked_at?: string | null
           sent_at?: string | null
@@ -3899,6 +3907,10 @@ export type Database = {
           operation_key?: string
           organization_id?: string
           recipient?: string
+          reply_check_attempted_at?: string | null
+          reply_check_error?: boolean
+          reply_checked_at?: string | null
+          reply_count?: number | null
           request_ids?: string[]
           response_linked_at?: string | null
           sent_at?: string | null
@@ -3948,6 +3960,33 @@ export type Database = {
             foreignKeyName: "procurement_mail_settings_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      procurement_mail_user_signatures: {
+        Row: {
+          organization_id: string
+          signature: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          organization_id: string
+          signature: string
+          user_id?: string
+        }
+        Update: {
+          organization_id?: string
+          signature?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "procurement_mail_user_signatures_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
             referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
@@ -7604,6 +7643,17 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      claim_procurement_mail_checks: {
+        Args: { p_org: string }
+        Returns: {
+          gmail_message_id: string
+          gmail_thread_id: string
+          id: string
+          recipient: string
+          reply_check_attempted_at: string
+          sent_at: string
+        }[]
+      }
       cleanup_notification_dedup: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -8175,6 +8225,10 @@ export type Database = {
       }
       telegram_bot_configured: { Args: { _org_id: string }; Returns: boolean }
       tick_crm_automation: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      tick_procurement_mail: {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
