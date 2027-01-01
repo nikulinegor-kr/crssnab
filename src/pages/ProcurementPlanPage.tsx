@@ -1,3 +1,6 @@
+import {useSearchParams} from "react-router-dom";
+import {useUserPermissions} from "@/hooks/useUserPermissions";
+import {CombinedPurchases} from "@/components/CombinedPurchases";
 import { ProcurementNeedsPlanner } from "@/components/ProcurementNeedsPlanner";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +17,15 @@ import { CreateRequestDialog } from "@/components/CreateRequestDialog";
 export default function ProcurementPlanPage() {
   const { currentOrgId } = useCurrentOrganization();
   const navigate = useNavigate();
+  const [params,setParams]=useSearchParams();
+  const {hasPermission}=useUserPermissions();
+  const allowed=hasPermission("crm.requests")&&hasPermission("erp.warehouse");
+  const combined=allowed&&params.get("tab")==="requests";
+  function changeTab(active:boolean){
+    const next=new URLSearchParams(params);
+    if(active)next.set("tab","requests");else next.delete("tab");
+    setParams(next);
+  }
 
   const { data: products = [] } = useQuery({
     queryKey: ["plan-products", currentOrgId],
@@ -115,12 +127,17 @@ export default function ProcurementPlanPage() {
         <div className="flex items-center gap-2">
           <ClipboardList className="h-6 w-6 text-primary" />
           <h1 className="text-2xl font-bold">План закупок</h1>
-          {planItems.length > 0 && (
+          {!combined && planItems.length > 0 && (
             <Badge variant="destructive">{planItems.length} позиций</Badge>
           )}
         </div>
       </div>
 
+      {allowed&&<div className="flex gap-2 flex-wrap">
+        <Button aria-pressed={!combined} variant={combined?"outline":"default"} onClick={()=>changeTab(false)}>По объектам и остаткам</Button>
+        <Button aria-pressed={combined} variant={combined?"default":"outline"} onClick={()=>changeTab(true)}>Из заявок</Button>
+      </div>}
+      {combined ? (currentOrgId&&<CombinedPurchases key={currentOrgId} org={currentOrgId} quote={hasPermission("erp.suppliers")}/>) : <>
       {currentOrgId&&<ProcurementNeedsPlanner organizationId={currentOrgId}/>}
       {/* Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
@@ -209,6 +226,7 @@ export default function ProcurementPlanPage() {
           </TableBody>
         </Table>
       </div>
+      </>}
     </div>
   );
 }
