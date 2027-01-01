@@ -1,6 +1,7 @@
 import { ProcurementMailDialog } from "@/components/ProcurementMailDialog";
 import { useState } from "react";
-import { requestCoverage, type WarehouseInsight } from "@/lib/warehouseIntelligence";
+import { calculateCoverage, type Snapshot } from "@/lib/requestSupply";
+import { type WarehouseInsight } from "@/lib/warehouseIntelligence";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Sparkles, ClipboardCheck, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,10 +30,20 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [editor,setEditor]=useState(false),[stockOpen,setStockOpen]=useState(false);
  const client=useQueryClient(),{hasPermission}=useUserPermissions();
- const stock=useQuery({queryKey:["request-warehouse-insight",organizationId,job.request_id],
-  enabled:stockOpen&&hasPermission("erp.warehouse")&&hasPermission("crm.requests"),staleTime:60000,
-  queryFn:async()=>{const {data,error}=await supabase.rpc("request_warehouse_insight",{_request:job.request_id});
-   if(error)throw error;return data;}});
+ const stock=useQuery({queryKey:["request-warehouse-insight-v2",organizationId,job.request_id],
+  enabled:stockOpen&&hasPermission("erp.warehouse")&&hasPermission("crm.requests"),staleTime:60000,refetchInterval:stockOpen?60000:false,
+  queryFn:async()=>{
+   const id=job.request_id;
+   const [s,r,i,m,b]=await Promise.all([
+    supabase.rpc("request_warehouse_insight",{_request:id}),
+    supabase.from("requests").select("status,actual_arrival_date,reserve_on_warehouse,product_id").eq("organization_id",organizationId).eq("id",id).single(),
+    supabase.from("request_items").select("id,name,quantity,unit,price",{count:"exact"}).eq("organization_id",organizationId).eq("request_id",id),
+    supabase.from("stock_movements").select("product_id,warehouse_id,type,quantity",{count:"exact"}).eq("organization_id",organizationId).eq("request_id",id).in("type",["RESERVE","UNRESERVE","IN_TRANSIT"]),
+    supabase.from("warehouse_receipt_batch_lines").select("request_item_id,accepted_qty,unit,warehouse_receipt_batches!inner(request_id)",{count:"exact"}).eq("organization_id",organizationId).eq("warehouse_receipt_batches.organization_id",organizationId).eq("warehouse_receipt_batches.request_id",id)
+   ]);
+   if(s.error||r.error||i.error||m.error||b.error||[i,m,b].some(x=>x.count!==x.data?.length))throw new Error("Неполные данные склада");
+   return {stock:s.data,snap:{items:i.data,moves:m.data,receipts:b.data,status:r.data.status,arrived:!!r.data.actual_arrival_date,reserved:!!r.data.reserve_on_warehouse,product:r.data.product_id}};
+  }});
  const request=useQuery({queryKey:["procurement-edit-request",organizationId,job.request_id],enabled:editor,queryFn:async()=>{
   const {data,error}=await supabase.from("requests").select("*").eq("organization_id",organizationId).eq("id",job.request_id).single();
   if(error)throw error;return data as unknown as Request;
@@ -108,11 +119,11 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
    <section className="rounded-lg border p-3"><h4 className="font-medium">Характеристики товара</h4>
     {result.analysis.characteristics?.length?<ul className="list-disc pl-5 text-sm">{result.analysis.characteristics.map((v:unknown,i:number)=><li key={i}>{plain(v)}</li>)}</ul>:
      <p className="text-sm text-muted-foreground">Проверьте технические параметры перед закупкой.</p>}</section>
-   <section className="rounded-lg border p-3"><h4 className="font-medium">Наличие на складах</h4><Button size="sm" variant="ghost" onClick={()=>setStockOpen(!stockOpen)}>{stockOpen?"Скрыть":"Показать текущие остатки"}</Button>
+   <section className="rounded-lg border p-3"><h4 className="font-medium">Обеспечение заявки</h4><Button size="sm" variant="ghost" onClick={()=>setStockOpen(!stockOpen)}>{stockOpen?"Скрыть":"Показать расчёт и склады"}</Button>
     {!stockOpen?null:!hasPermission("erp.warehouse")?<p className="text-sm text-muted-foreground">Нет доступа к складам.</p>:
      stock.isLoading?<p className="text-sm text-muted-foreground">Проверяем остатки…</p>:
      stock.isError?<p role="alert" className="text-sm text-destructive">Не удалось проверить остатки. <Button size="sm" variant="ghost" onClick={()=>void stock.refetch()}>Повторить</Button></p>:
-     <><Button size="sm" variant="ghost" disabled={stock.isFetching} onClick={()=>void stock.refetch()}>{stock.isFetching?"Обновление…":"Обновить остатки"}</Button><WarehouseInsight stock={stock.data} /></>}
+     <><Button size="sm" variant="ghost" disabled={stock.isFetching} onClick={()=>void stock.refetch()}>{stock.isFetching?"Обновление…":"Обновить остатки"}</Button>{stock.data&&<WarehouseInsight {...stock.data} canQuote={hasPermission('erp.suppliers')} />}</>}
    </section>
    <section className="rounded-lg border p-3 md:col-span-2"><h4 className="font-medium">История предыдущих закупок</h4>
     {result.analysis.previous?.length?<ul className="space-y-1 text-sm">{result.analysis.previous.map((r:any)=><li key={r.id}><a className="text-primary underline" href={`/requests?request=${encodeURIComponent(r.id)}`}>{r.description}</a> · {r.status}</li>)}</ul>:
@@ -200,13 +211,42 @@ export function ProcurementWorkspaceCard({job,organizationId,title,onUpdate,invo
  </article>;
 }
 
-function WarehouseInsight({stock}:{stock:unknown}) {
+function WarehouseInsight({stock,snap,canQuote}:{stock:unknown;snap:Snapshot;canQuote:boolean}) {
+ const [move,setMove]=useState(false),[draft,setDraft]=useState(false);
  if(stock===null||stock===undefined)return <p className="text-sm text-muted-foreground">Складские данные недоступны.</p>;
  if(!Array.isArray(stock)||!stock.length)return <p className="text-sm text-muted-foreground">Нет данных для сопоставления.</p>;
  if(!stock.some(x=>Array.isArray(x.warehouses)))return <p className="text-sm text-muted-foreground">Повторите отработку для проверки резервов и остатков по складам.</p>;
- const coverage=requestCoverage(stock as WarehouseInsight[]);
- return <div className="space-y-2">{stock.map((item:any,i:number)=>{
-  const plan=coverage.get(i);
+ const rows=calculateCoverage(stock as WarehouseInsight[],snap);
+ const buy=rows.map(r=>move?r.plan?.missing??r.gap:r.plan?.shortage??r.gap);
+ const review=rows.filter(r=>r.issue).length;
+ const need=rows.filter((r,i)=>!r.issue&&buy[i]>0);
+ const priced=need.length&&need.every(r=>r.price>0);
+ const total=rows.reduce((v,r,i)=>v+(r.issue||!buy[i]?0:r.price*buy[i]),0);
+ const labels=["Нужно","Принято","Резерв","В пути","Дефицит","Купить"];
+ const one=rows.length===1?rows[0]:null;
+ const segments=one&&!one.issue?[one.accepted,one.reserve,one.road,one.gap]:[];
+ return <div className="mt-2 space-y-3 text-sm">
+  <div className="grid gap-3 md:grid-cols-2">
+   <div>{one&&!one.issue?<><strong className="text-2xl">{Math.floor((1-one.gap/one.q)*100+1e-9)}%</strong> обеспечено · из {one.q} {one.item.unit}
+    <div className="my-2 flex h-3 overflow-hidden rounded-full">{segments.map((n,i)=><span key={i} style={{width:n/one.q*100+"%",background:["#129875","#3976e9","#efa937","#dce3ee"][i]}}/>)}</div>
+    <div className="grid grid-cols-2 gap-1">{segments.map((n,i)=><span key={i}>{labels[i+1]} · <b>{n}</b></span>)}</div></>:<p>Позиций · {rows.length} · полностью обеспечено · {rows.filter(r=>!r.issue&&!r.gap).length}</p>}
+    {!!review&&<p className="text-amber-700">Требуют сверки · {review}</p>}</div>
+   <div className="rounded-xl bg-primary/5 p-4 text-primary">{move?"После перемещений":"Предварительно к закупке"}
+    <div className="text-xl font-semibold">{one?(one.issue?"Нужна сверка":buy[0]+" "+(one.item.unit??"")):"Позиций · "+need.length}</div>
+    {!!priced&&!review&&<p>По ценам заявки · {total.toLocaleString("ru-RU",{maximumFractionDigits:2})} ₽</p>}
+   </div>
+  </div>
+  {rows.some(r=>r.plan?.moves.length)&&<label className="flex gap-2"><input type="checkbox" checked={move} onChange={e=>{setMove(e.target.checked);setDraft(false)}}/>Учесть предложенные перемещения в расчёте закупки</label>}
+  <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Расчёт по позициям · {rows.length}</summary>
+   <div className="mt-2 hidden grid-cols-6 text-xs text-muted-foreground md:grid">{labels.map(l=><span key={l}>{l}</span>)}</div>
+   {rows.map((r,i)=><div key={i} className="border-t py-2"><b>{r.item.name} · {r.item.unit}</b>
+    {r.issue?<p className="text-amber-700">{r.issue}</p>:<div className="grid grid-cols-3 gap-y-2 md:grid-cols-6">{[r.q,r.accepted,r.reserve,r.road,r.gap,buy[i]].map((v,j)=><div key={j} className="break-all"><span className="block text-xs text-muted-foreground md:hidden">{labels[j]}</span>{v}</div>)}</div>}
+   </div>)}
+  </details>
+  {canQuote&&!!need.length&&!review&&<><Button size="sm" onClick={()=>setDraft(!draft)}>{draft?"Скрыть черновик":"Подготовить запрос КП"}</Button>
+   {draft&&<textarea aria-label="Черновик запроса КП" className="min-h-32 w-full rounded-lg border bg-background p-3" readOnly value={"Добрый день! Просим предоставить цены, наличие и сроки поставки по позициям:\n"+rows.map((r,i)=>buy[i]>0?r.item.name+" — "+buy[i]+" "+r.item.unit:"").filter(Boolean).join("\n")}/>}</>}
+  <details><summary className="cursor-pointer font-medium">Наличие на складах</summary>{stock.map((item:any,i:number)=>{
+  const plan=rows[i].plan;
   return <div key={i} className="text-sm">
   <strong>{item.name}</strong> · Потребность {item.quantity} {item.unit}
   {item.match_count!==1?<p className="text-muted-foreground">{item.match_count>1?"Неоднозначная номенклатура":"Точное совпадение не найдено"}</p>:
@@ -229,5 +269,5 @@ function WarehouseInsight({stock}:{stock:unknown}) {
     <a className="ml-2 text-primary underline" href={`/warehouse?moveProduct=${encodeURIComponent(s.productId)}&from=${encodeURIComponent(s.source.id)}&to=${encodeURIComponent(s.target.id)}&quantity=${s.quantity}`}>Подготовить</a>
    </div>)}
    <a className="text-primary underline" href="/warehouse">Проверить пополнение и резервы</a></>}
- </div>})}<p className="text-xs text-muted-foreground">Расчёт по заявленному количеству в пределах этой заявки. Резервы исключены из свободного остатка. Перед заказом сверьте собственные резервы, приёмку и поставки в пути. Перемещения требуют подтверждения.</p></div>;
+ </div>})}</details><p className="text-xs text-muted-foreground">Закупка учитывает свободные остатки объекта. При наличии приёмки по товару свободный запас повторно не вычитается. Перемещения требуют подтверждения. Проверьте неотгруженные заказы.</p><p className="text-xs text-muted-foreground"></p></div>;
 }
