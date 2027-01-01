@@ -58,7 +58,8 @@ const Requests = () => {
 
   // Tab state
   const [activeTab, setActiveTab] = useState<"active" | "archived" | "procurement" | "favorites">("active");
-  const { data: requests, isLoading, isError, refetch } = useRequests(activeTab === "archived");
+  const progressive = activeTab === "active" || activeTab === "archived";
+  const { data: requests, isLoading, isError, isComplete, refetch } = useRequests(activeTab === "archived", true, progressive);
   const createProcurement = useCreateProcurement();
   const { favoriteIds, toggleFavorite } = useRequestFavorites();
 
@@ -72,6 +73,7 @@ const Requests = () => {
       ? filters.filteredRequests?.filter((request) => semanticSearchIds.includes(request.id))
       : filters.filteredRequests
   ) || [], [filters.filteredRequests, semanticSearchIds, filters.hasUrlFilters]);
+  const listLoading = isLoading || (!isComplete && !visibleRequests.length);
 
   // Selection state
   const navigate = useNavigate();
@@ -230,8 +232,8 @@ const Requests = () => {
   const viewControls = (
     <RequestsViewControls
       mobile={isMobile}
-      groupByObject={groupByObject}
-      groupByPhase={groupByPhase}
+      groupByObject={isComplete && groupByObject}
+      groupByPhase={isComplete && groupByPhase}
       onGroupByObject={changeGroupByObject}
       onGroupByPhase={changeGroupByPhase}
       visibility={columnVisibility}
@@ -524,7 +526,7 @@ const Requests = () => {
 
   const mainTabs = [
     { value: "active", label: "Активные" },
-    { value: "favorites", label: "Избранные", icon: <Star className="h-3.5 w-3.5" />, count: favoriteRequests.length },
+    { value: "favorites", label: "Избранные", icon: <Star className="h-3.5 w-3.5" />, count: isComplete ? favoriteRequests.length : undefined },
     { value: "archived", label: "Архив" },
   ] as const;
 
@@ -536,7 +538,7 @@ const Requests = () => {
 
   const emptyRegistry = isError && !requests ? (
     <WorkspaceLoadError title="Не удалось загрузить заявки" onRetry={() => void refetch()} />
-  ) : !isLoading && !visibleRequests.length ? (
+  ) : isComplete && !visibleRequests.length ? (
     <WorkspaceEmpty>
       {requests?.length || filters.searchQuery || filters.hasUrlFilters || semanticSearchIds ? (
         <>
@@ -561,8 +563,8 @@ const Requests = () => {
           <div className="min-w-0">
             <h1 className="text-[35px] leading-tight font-semibold md:text-base">Заявки</h1>
             <p className="text-xs text-muted-foreground font-numeric">
-              {filters.filteredRequests?.length || 0} найдено
-              {(requests?.length || 0) > 0 && (filters.filteredRequests?.length || 0) === 0 && (
+              {isComplete ? `${filters.filteredRequests?.length || 0} найдено` : "Загружаем заявки…"}
+              {isComplete && (requests?.length || 0) > 0 && (filters.filteredRequests?.length || 0) === 0 && (
                 <button
                   onClick={filters.clearFilters}
                   className="ml-2 text-primary underline hover:no-underline"
@@ -599,7 +601,7 @@ const Requests = () => {
                   <Printer className="h-4 w-4" />
                   <span className="hidden sm:inline">{isDownloadingInvoices ? "Собираем..." : "Счета на оплату"}</span>
                 </Button>
-                {requests && requests.length > 0 && (
+                {isComplete && requests && requests.length > 0 && (
                   <div className="hidden sm:contents">
                     <ExcelExportButton requests={requests} filteredRequests={filters.filteredRequests} />
                     <MeetingReportButton requests={requests} filteredRequests={filters.filteredRequests} />
@@ -659,6 +661,13 @@ const Requests = () => {
           </div>
       </div>
 
+      {!isComplete && progressive && requests && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+          {isError ? "Не удалось загрузить остальные заявки. Итоги и поиск пока недоступны." : "Показаны свежие заявки. Догружаем остальные; итоги и поиск появятся после загрузки."}
+          {isError && <Button variant="link" size="sm" onClick={() => void refetch()}>Повторить загрузку</Button>}
+        </div>
+      )}
+
       {/* === Tab Content + боковая панель как колонка раскладки === */}
       <div
         className="grid min-h-0 flex-1 items-stretch gap-2"
@@ -673,7 +682,7 @@ const Requests = () => {
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 [&>*:not(:last-child)]:flex-none">
 
-          {isMobile && (
+          {isMobile && isComplete && (
             <MobileAttentionChips
               active={filters.specialDateFilter}
               onChange={(f) => {
@@ -683,7 +692,7 @@ const Requests = () => {
             />
           )}
           {/* LEVEL 3: KPI Dashboard */}
-          {!isMobile && <RequestsMiniDashboard
+          {!isMobile && isComplete && <RequestsMiniDashboard
             requests={requests}
             onFilterClick={(type, value) => {
               filters.setSpecialDateFilter(null);
@@ -706,7 +715,7 @@ const Requests = () => {
           />}
 
           {/* LEVEL 4-6: Filters (search, quick, advanced) */}
-          <RequestsFilters
+          {isComplete && <RequestsFilters
             searchQuery={filters.searchQuery}
             setSearchQuery={filters.setSearchQuery}
             statusFilter={filters.statusFilter}
@@ -744,10 +753,10 @@ const Requests = () => {
             resultCount={visibleRequests.length}
             contractor={filters.hasUrlFilters ? searchParams.get("contractor") : null}
             viewControls={viewControls}
-          />
+          />}
 
           {/* Bulk Actions Toolbar */}
-          {isMobile && selectedRequestIds.size > 0 ? (
+          {isComplete && (isMobile && selectedRequestIds.size > 0 ? (
             <Button className="min-h-11 shrink-0" variant="outline" onClick={() => setSelectedRequestIds(new Set())}>
               Снять выделение ({selectedRequestIds.size})
             </Button>
@@ -761,7 +770,7 @@ const Requests = () => {
             setIsSending={setIsSending}
             onBulkDelete={handleBulkDelete}
             isArchiveTab={false}
-          />}
+          />)}
 
           {filters.hasUrlFilters && <div role="status" className="flex flex-wrap items-center gap-x-1 rounded-md border border-border bg-muted px-3 text-xs text-muted-foreground">
             <span>Отфильтровано с панели руководителя: {filters.urlFilterDescription}</span><span>·</span>
@@ -773,10 +782,10 @@ const Requests = () => {
               <MobileRequestList
                 requests={visibleRequests}
                 attentionFilter={filters.specialDateFilter}
-                isLoading={isLoading}
+                isLoading={listLoading}
                 selectedIds={selectedRequestIds}
                 onToggle={canAnalyze ? toggleRequestSelection : undefined}
-                grouped={groupByPhase}
+                grouped={isComplete && groupByPhase}
                 onOpen={handleEditClick}
               />
             </div>
@@ -784,9 +793,10 @@ const Requests = () => {
           <div className="requests-table-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-card" onClickCapture={closePanelFromTable}>
 
             <RequestsTable
+              isPartial={!isComplete}
               requests={visibleRequests}
               attentionFilter={filters.specialDateFilter}
-              isLoading={isLoading}
+              isLoading={listLoading}
               selectedRequestIds={selectedRequestIds}
               toggleRequestSelection={toggleRequestSelection}
               toggleAllRequests={() => toggleAllRequests(visibleRequests)}
@@ -801,9 +811,9 @@ const Requests = () => {
               activeRequestId={panelOpen ? selectedRequest?.id : null}
               onRequestOrderChange={handleRequestOrderChange}
               onClearSelection={() => setSelectedRequestIds(new Set())}
-              groupByObject={groupByObject}
-              groupByProject={groupByProject}
-              groupByPhase={groupByPhase}
+              groupByObject={isComplete && groupByObject}
+              groupByProject={isComplete && groupByProject}
+              groupByPhase={isComplete && groupByPhase}
               columnVisibility={columnVisibility}
             />
           </div>
@@ -814,7 +824,7 @@ const Requests = () => {
       {activeTab === "archived" && (
         <div className="flex min-h-0 flex-1 flex-col gap-3 [&>*:not(:last-child)]:flex-none">
 
-          <RequestsFilters
+          {isComplete && <RequestsFilters
             searchQuery={filters.searchQuery}
             setSearchQuery={filters.setSearchQuery}
             statusFilter={filters.statusFilter}
@@ -852,9 +862,9 @@ const Requests = () => {
             resultCount={visibleRequests.length}
             contractor={filters.hasUrlFilters ? searchParams.get("contractor") : null}
             viewControls={viewControls}
-          />
+          />}
 
-          <RequestsBulkActions
+          {isComplete && <RequestsBulkActions
             requests={requests}
             filteredRequests={filters.filteredRequests}
             selectedRequestIds={selectedRequestIds}
@@ -864,13 +874,14 @@ const Requests = () => {
             setIsSending={setIsSending}
             onBulkDelete={handleBulkDelete}
             isArchiveTab={true}
-          />
+          />}
 
           <div className="requests-table-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-card" onClickCapture={closePanelFromTable}>
 
             {emptyRegistry || <RequestsTable
+              isPartial={!isComplete}
               requests={visibleRequests}
-              isLoading={isLoading}
+              isLoading={listLoading}
               selectedRequestIds={selectedRequestIds}
               toggleRequestSelection={toggleRequestSelection}
               toggleAllRequests={() => toggleAllRequests(visibleRequests)}
@@ -883,9 +894,9 @@ const Requests = () => {
               activeRequestId={panelOpen ? selectedRequest?.id : null}
               onRequestOrderChange={handleRequestOrderChange}
               onClearSelection={() => setSelectedRequestIds(new Set())}
-              groupByObject={groupByObject}
-              groupByProject={groupByProject}
-              groupByPhase={groupByPhase}
+              groupByObject={isComplete && groupByObject}
+              groupByProject={isComplete && groupByProject}
+              groupByPhase={isComplete && groupByPhase}
               columnVisibility={columnVisibility}
             />}
           </div>
@@ -905,8 +916,9 @@ const Requests = () => {
           ) : (
             <div className="requests-table-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-card" onClickCapture={closePanelFromTable}>
               <RequestsTable
+              isPartial={!isComplete}
                 requests={favoriteRequests}
-                isLoading={isLoading}
+                isLoading={listLoading}
                 selectedRequestIds={selectedRequestIds}
                 toggleRequestSelection={toggleRequestSelection}
                 toggleAllRequests={() => toggleAllRequests(favoriteRequests)}
@@ -921,9 +933,9 @@ const Requests = () => {
               activeRequestId={panelOpen ? selectedRequest?.id : null}
               onRequestOrderChange={handleRequestOrderChange}
               onClearSelection={() => setSelectedRequestIds(new Set())}
-              groupByObject={groupByObject}
-              groupByProject={groupByProject}
-              groupByPhase={groupByPhase}
+              groupByObject={isComplete && groupByObject}
+              groupByProject={isComplete && groupByProject}
+              groupByPhase={isComplete && groupByPhase}
               columnVisibility={columnVisibility}
             />
             </div>

@@ -1,6 +1,7 @@
 import type { Json } from "@/integrations/supabase/types";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { loadRequestList } from "@/lib/requestListLoading";
 
 export interface Request {
   id: string;
@@ -60,20 +61,27 @@ const REQUEST_LIST_SELECT = [
   "request_objects(id,name)", "equipment(id,brand,model,plate_number,vin)",
 ].join(",");
 
-export const useRequests = (showArchived: boolean = false, enabled: boolean = true) => {
+export const useRequests = (showArchived: boolean = false, enabled: boolean = true, progressive: boolean = false) => {
+  const queryClient = useQueryClient();
   const orgId =
     typeof window !== "undefined"
       ? localStorage.getItem("currentOrganizationId")
       : null;
 
-  return useQuery({
+  const previewKey = ["request-list-preview", showArchived, orgId];
+  const preview = useQuery({
+    queryKey: previewKey,
+    queryFn: async () => [] as Request[],
+    enabled: false,
+    gcTime: 10 * 60_000,
+  });
+  const query = useQuery({
     queryKey: ["requests", showArchived, orgId],
     enabled,
     staleTime: 60_000,
     gcTime: 10 * 60_000,
     refetchOnWindowFocus: false,
-    queryFn: async () => {
-      const PAGE_SIZE = 1000;
+    queryFn: async ({ signal }) => {
       const buildQuery = () => {
         let query = supabase
           .from("requests")
@@ -81,18 +89,10 @@ export const useRequests = (showArchived: boolean = false, enabled: boolean = tr
           .eq("archived", showArchived)
           .eq("is_project", false);
         if (orgId) query = query.eq("organization_id", orgId);
-        return query.order("created_at", { ascending: false });
+        return query.order("created_at", { ascending: false }).order("id", { ascending: false }).abortSignal(signal);
       };
 
-      let allData: any[] = [];
-      for (let from = 0; ; from += PAGE_SIZE) {
-        const r = await buildQuery().range(from, from + PAGE_SIZE - 1);
-        if (r.error) throw r.error;
-        allData = allData.concat(r.data || []);
-        if (!r.data || r.data.length < PAGE_SIZE) break;
-      }
-
-      return allData.map((r: any) => ({
+      const mapRows = (rows: any[]) => rows.map((r: any) => ({
         ...r,
         object_name: r.request_objects?.name || null,
         equipment_display: r.equipment
@@ -100,8 +100,22 @@ export const useRequests = (showArchived: boolean = false, enabled: boolean = tr
           : null,
         equipment_plate: r.equipment?.plate_number || null,
       })) as (Request & { object_name: string | null; equipment_display: string | null; equipment_plate: string | null })[];
+      const allData = await loadRequestList<any>(async (from, to) => {
+        const result = await buildQuery().range(from, to);
+        if (result.error) throw result.error;
+        return result.data || [];
+      }, progressive ? rows => queryClient.setQueryData(previewKey, mapRows(rows)) : undefined);
+      return mapRows(allData);
     },
   });
+  // Never put partial rows in the shared complete-list cache used by reports.
+  const data = query.data ?? (progressive ? preview.data : undefined);
+  return {
+    ...query,
+    data,
+    isLoading: query.isLoading && !data,
+    isComplete: query.data !== undefined,
+  };
 };
 
 

@@ -47,7 +47,7 @@ export function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   // Полный список заявок грузим только когда поиск открыт
-  const { data: requests } = useRequests(false);
+  const { data: requests } = useRequests(false, isOpen);
   const [resultType, setResultType] = useState<SearchResult["type"] | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);

@@ -123,6 +123,7 @@ const statusDotClass = (value: string) => {
 interface RequestsTableProps {
   requests: Request[] | undefined;
   isLoading: boolean;
+  isPartial?: boolean;
   selectedRequestIds: Set<string>;
   toggleRequestSelection: (id: string) => void;
   toggleAllRequests: () => void;
@@ -148,6 +149,7 @@ interface RequestsTableProps {
 export const RequestsTable = ({
   requests,
   isLoading,
+  isPartial = false,
   selectedRequestIds,
   toggleRequestSelection,
   toggleAllRequests,
@@ -487,10 +489,10 @@ export const RequestsTable = ({
             ))}
           </SelectContent>
         </Select>
-        <span className="hidden xs:inline">/ {totalItems}</span>
+        <span className="hidden xs:inline">/ {isPartial ? "—" : totalItems}</span>
         <span className="mx-1 h-4 w-px bg-border" />
         <span>Сумма:</span>
-        <strong className="font-numeric font-semibold text-foreground">{moneyShort(filteredTotal)}</strong>
+        <strong className="font-numeric font-semibold text-foreground">{isPartial ? "—" : moneyShort(filteredTotal)}</strong>
       </div>
       
       <div className="flex items-center gap-1">
