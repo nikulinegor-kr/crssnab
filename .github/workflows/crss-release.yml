@@ -11,6 +11,18 @@ permissions:
   contents: read
 
 jobs:
+  supply-db:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate supply SQL with disposable PostgreSQL
+        run: |
+          bindir=$(pg_config --bindir)
+          dir=$(mktemp -d)
+          "$bindir/initdb" -D "$dir/db" -A trust --no-locale -E UTF8
+          "$bindir/pg_ctl" -D "$dir/db" -o "-k $dir -h ''" -l "$dir/log" start
+          trap '"$bindir/pg_ctl" -D "$dir/db" stop' EXIT
+          psql -X -h "$dir" -d postgres -v ON_ERROR_STOP=1 -f tests/supply-links.sql
   verify:
     runs-on: ubuntu-latest
     steps:
