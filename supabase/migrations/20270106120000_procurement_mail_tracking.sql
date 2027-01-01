@@ -15,7 +15,7 @@ LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
   SELECT m.id FROM public.procurement_mail_messages m
   WHERE m.organization_id=p_org AND m.state='sent' AND m.gmail_thread_id IS NOT NULL AND m.gmail_message_id IS NOT NULL
     AND m.sent_at>=now()-interval '30 days'
-    AND (m.reply_check_attempted_at IS NULL OR m.reply_check_attempted_at<=now()-interval '30 minutes')
+    AND (m.reply_check_attempted_at IS NULL OR m.reply_check_attempted_at<=now()-interval '60 minutes')
     AND EXISTS (SELECT 1 FROM public.requests r WHERE r.organization_id=p_org AND r.id=ANY(m.request_ids)
       AND NOT coalesce(r.archived,false) AND NOT coalesce(r.is_project,false)
       AND r.status NOT IN ('Выполнено','Доставлено','Закрыто','Отменено','Отмена','Исключить','Отклонено'))
@@ -49,7 +49,7 @@ DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM app_private.config WHERE key='apns_hook_secret' AND nullif(value,'') IS NOT NULL) THEN
   RAISE EXCEPTION 'Existing verified scheduler hook is not configured';
  END IF;
- PERFORM cron.schedule('crm-procurement-mail-sync','*/5 * * * *','SELECT public.tick_procurement_mail()');
+ PERFORM cron.schedule('crm-procurement-mail-sync','0 * * * *','SELECT public.tick_procurement_mail()');
 END $$;
 
 -- Employee-specific optional signature; organization default remains unchanged.

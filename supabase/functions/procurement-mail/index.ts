@@ -19,7 +19,7 @@ const input=z.discriminatedUnion("action",[
  z.object({action:z.literal("link"),organizationId:z.string().uuid(),messageId:z.string().uuid(),requestId:z.string().uuid(),
   gmailMessageId:z.string().max(500).regex(/^[a-zA-Z0-9_-]+$/),attachmentId:z.string().max(5000).regex(/^[a-zA-Z0-9_-]+$/),confirmed:z.literal(true)})
 ]);
-const fail=(status:number,message:string):never=>{throw new MaterialAccessError(status,message);};
+function fail(status:number,message:string):never { throw new MaterialAccessError(status,message); }
 const env=(name:string)=>Deno.env.get(name)||"";
 function attachments(part:any,out:any[]=[]):any[]{
  if(part?.filename&&part.mimeType==="application/pdf"&&part.body?.attachmentId&&Number(part.body.size)>0&&Number(part.body.size)<=5242880)
@@ -67,7 +67,7 @@ Deno.serve(async req=>{
    const inserted=await service.from("procurement_mail_messages").insert({organization_id:p.organizationId,
     operation_key:p.operationKey,request_ids:ids,supplier_id:p.supplierId,recipient:p.recipient,kind:p.kind,
     subject:p.subject,body:p.body,card_path:p.cardPath,created_by:userId,state:"sending"}).select("id").single();
-   if(inserted.error)fail(409,"Запрос уже зарегистрирован. Проверьте историю перед повторной отправкой.");
+   if(inserted.error||!inserted.data)fail(409,"Запрос уже зарегистрирован. Проверьте историю перед повторной отправкой.");
    const id=inserted.data.id;
    try{
     const sent=await gmail("messages/send",access,{method:"POST",body:JSON.stringify({raw})});
@@ -86,11 +86,11 @@ Deno.serve(async req=>{
    const ids=[...new Set(p.messageIds)];
    const records=await db.from("procurement_mail_messages").select("id,recipient,gmail_message_id,gmail_thread_id,sent_at")
     .eq("organization_id",p.organizationId).eq("state","sent").in("id",ids);
-   if(records.error||records.data?.length!==ids.length)fail(404,"Переписка недоступна.");
+   if(records.error||!records.data||records.data.length!==ids.length)fail(404,"Переписка недоступна.");
    const attempt=new Date().toISOString();
    let access:string|null=null;
    try{access=await token();}catch{/* persist unknown rather than false zero */}
-   const results=await Promise.all(records.data!.map(async r=>{
+   const results=await Promise.all(records.data.map(async r=>{
     let count:number|null=null;
     try{if(access)count=(await getSupplierReplies(r,access,"metadata")).length;}catch{/* no verified reply count */}
     await saveReplyObservation(service,p.organizationId,r.id,attempt,count);
@@ -100,7 +100,7 @@ Deno.serve(async req=>{
   }
   const record=await db.from("procurement_mail_messages").select("id,recipient,gmail_message_id,gmail_thread_id,state,request_ids,sent_at")
     .eq("organization_id",p.organizationId).eq("id",p.messageId).maybeSingle();
-  if(record.error||record.data?.state!=="sent"||!record.data.gmail_thread_id)fail(404,"Переписка недоступна.");
+  if(record.error||!record.data||record.data.state!=="sent"||!record.data.gmail_thread_id)fail(404,"Переписка недоступна.");
   if(p.action==="link"&&!record.data.request_ids.includes(p.requestId))
    fail(403,"Заявка не относится к переписке.");
   const attempt=new Date().toISOString();
