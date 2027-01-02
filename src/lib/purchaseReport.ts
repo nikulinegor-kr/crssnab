@@ -3,13 +3,13 @@ import {warehouseRows} from "./simpleWarehouse"
 import {loadRequestSupply} from "./loadRequestSupply"
 import {calculateCoverage} from "./requestSupply"
 import type {WarehouseInsight} from "./warehouseIntelligence"
-import {key,addRow,type Report,type Product} from "./combinedPurchases"
+import {key,addRow,type Report,type Product,type ReviewLine} from "./combinedPurchases"
 
-type Request={id:string;description:string|null;status:string;object_id:string|null}
-type Line={id:string;request_id:string;article:string|null;name:string}
+type Request={id:string;description:string|null;status:string;object_id:string|null;quantity:number|null;unit:string|null}
+type Line=ReviewLine
 export async function purchaseReport(org:string){
  const [requests,sites,products]=await Promise.all([
-   warehouseRows<Request>((f,t)=>supabase.from("requests").select("id,description,status,object_id").eq("organization_id",org)
+   warehouseRows<Request>((f,t)=>supabase.from("requests").select("id,description,status,object_id,quantity,unit").eq("organization_id",org)
      .or("archived.is.null,archived.eq.false").not("status","in",'("Доставлено","Выполнено","Завершено","Закрыто","Отмена","Отменено")').order("id").range(f,t)),
    warehouseRows<{id:string;name:string}>((f,t)=>supabase.from("request_objects").select("id,name").eq("organization_id",org).order("id").range(f,t)),
    warehouseRows<Product>((f,t)=>supabase.from("warehouse_products").select("id,article,name,unit").eq("organization_id",org).order("id").range(f,t))
@@ -17,7 +17,7 @@ export async function purchaseReport(org:string){
  const lines=new Map<string,Line[]>()
  for(let i=0;i<requests.length;i+=60){
    const ids=requests.slice(i,i+60).map(r=>r.id)
-   const page=await warehouseRows<Line>((f,t)=>supabase.from("request_items").select("id,request_id,article,name")
+   const page=await warehouseRows<Line>((f,t)=>supabase.from("request_items").select("id,request_id,article,name,quantity,unit,price")
       .eq("organization_id",org).in("request_id",ids).order("id").range(f,t))
    for(const l of page){const list=lines.get(l.request_id)??[];list.push(l);lines.set(l.request_id,list)}
  }
@@ -30,10 +30,10 @@ export async function purchaseReport(org:string){
    const source={id:r.id,title:r.description?.replace(/#?REQ[-_ ]*\d+/gi,"").trim()||"Открыть заявку",siteId,site:names.get(siteId)||"",status:r.status}
    const warn=(reason:string,name=source.title)=>out.review.push({...source,name,reason})
    const items=lines.get(r.id)??[]
-   if(!items.length){warn("Добавьте позиции в заявку");return out}
+   if(!items.length){out.review.push({...source,name:source.title,reason:"Добавьте позиции в заявку",empty:true,requested:r.quantity??undefined,unit:r.unit});return out}
    const counts=items.map(l=>products.filter(p=>key(l.article)?key(p.article)===key(l.article):key(l.name)&&key(p.name)===key(l.name)).length)
    if(!counts.includes(1)||!source.site){
-     items.forEach((l,i)=>warn(!source.site?"Уточните объект":counts[i]?"Несколько совпадений в каталоге":"Нет точного совпадения в каталоге",l.name))
+     items.forEach((line,i)=>out.review.push({...source,line,name:line.name,reason:!source.site?"Уточните объект":counts[i]?"Несколько совпадений в каталоге":"Нет точного совпадения в каталоге"}))
      return out
    }
    const {stock,snap,archived,objectId}=await loadRequestSupply(org,r.id)
@@ -44,7 +44,11 @@ export async function purchaseReport(org:string){
    if(!snap.options||!Array.isArray(snap.options.links))throw Error("Не удалось проверить резерв")
    const rows=calculateCoverage(stock as WarehouseInsight[],snap)
    if(new Set(rows.map(row=>row.lineId)).size!==rows.length){warn("Сверьте повторяющиеся строки");return out}
-   for(const row of rows)addRow(out,source,row,catalog.get(row.item.product_id||""))
+   for(const row of rows){
+     const before=out.review.length
+     addRow(out,source,row,catalog.get(row.item.product_id||""))
+     if(out.review.length>before)out.review[before].line=items.find(l=>l.id===row.lineId)
+   }
    return out
  }
  for(let i=0;i<requests.length;i+=3){
@@ -52,5 +56,5 @@ export async function purchaseReport(org:string){
      report.parts.push(...part.parts);report.review.push(...part.review)
    }
  }
- return report
+ return {...report,products}
 }
