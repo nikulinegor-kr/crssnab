@@ -3,7 +3,8 @@ import type { calculateCoverage } from "./requestSupply"
 type Row=ReturnType<typeof calculateCoverage>[number]
 export type Source={id:string; title:string; siteId:string; site:string; status:string}
 export type Part=Source & {line:string; product:string; name:string; article:string; unit:string; q:number; reserve:number; ordered:number; road:number; accepted:number; buy:number}
-export type Review=Source & {name:string;reason:string}
+export type ReviewLine={id:string;request_id:string;name:string;article:string|null;quantity:number;unit:string|null;price:number}
+export type Review=Source & {name:string;reason:string;line?:ReviewLine;empty?:boolean;accepted?:number;requested?:number;unit?:string|null}
 export type Report={parts:Part[];review:Review[]}
 export type Product={id:string;name:string;article:string|null;unit:string|null}
 export const key=(v?:string|null)=>v?.trim().toLowerCase()||""
@@ -11,7 +12,7 @@ const unitKey=(v?:string|null)=>key(v).replace(/\.$/,"")
 const clean=(n:number)=>Number(n.toPrecision(14))
 export function addRow(report:Report,source:Source,row:Row,product?:Product){
  const {lineId,item,q,reserve,ordered,road,accepted,gap}=row
- const warn=(reason:string)=>report.review.push({...source,name:item.name,reason})
+ const warn=(reason:string)=>report.review.push({...source,name:item.name,reason,accepted,requested:q,unit:item.unit})
  if(row.issue)return warn(row.issue)
  if(!lineId||!product||!item.unit||!unitKey(product.unit)||unitKey(item.unit)!==unitKey(product.unit)||
     product.id!==item.product_id||!source.siteId||source.siteId!==item.object_id||!source.site)

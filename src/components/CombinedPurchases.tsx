@@ -1,3 +1,6 @@
+import {PurchaseReview} from "./PurchaseReview"
+import type {Change} from "@/lib/reviewWrite"
+import type {Product} from "@/lib/combinedPurchases"
 import {useState} from "react"
 import {useQuery} from "@tanstack/react-query"
 import {Link} from "react-router-dom"
@@ -10,19 +13,22 @@ function CardLink({row}:{row:Source}){
  return <Link className="block text-primary underline break-words" to={"/requests?request="+encodeURIComponent(row.id)}>{row.title}</Link>
 }
 export function CombinedPurchases({org,quote}:{org:string;quote:boolean}){
+ const [changes,setChanges]=useState<Change[]>([])
+ const [saving,setSaving]=useState(false)
+ const [notice,report]=useState("")
  const q=useQuery({queryKey:["purchases-from-requests",org],queryFn:()=>purchaseReport(org),retry:false,staleTime:0})
  return <div className="space-y-3">
   <div className="flex flex-wrap items-center gap-3">
    <h2 className="font-semibold text-lg">Закупки из заявок</h2>
-   <Button size="sm" variant="outline" disabled={q.isFetching} onClick={()=>void q.refetch()}>{q.isFetching?"Сверяем обеспечение…":"Обновить"}</Button>
+   <Button size="sm" variant="outline" disabled={saving||q.isFetching} onClick={()=>void q.refetch()}>{q.isFetching?"Сверяем обеспечение…":"Обновить"}</Button>
    {q.data&&<small>Расчёт на {new Date(q.dataUpdatedAt).toLocaleTimeString("ru-RU")}</small>}
   </div>
   <p className="text-sm text-muted-foreground">Потребность за вычетом приёмки, резервов, подтверждённых заказов и товара в пути. Свободные остатки и предложенные перемещения учитываются после резервирования.</p>
-  {q.isError?<p role="alert">Не удалось полностью проверить заявки. Ведомость недоступна. Обновите расчёт.</p>:q.data&&<Sheet key={JSON.stringify(q.data.parts)} report={q.data} quote={quote} busy={q.isFetching}/>}
+  {q.isError?<p role="alert">Не удалось полностью проверить заявки. Ведомость недоступна. Обновите расчёт.</p>:q.data&&<Sheet key={JSON.stringify(q.data.parts)} report={q.data} quote={quote} busy={saving||q.isFetching} reviewProps={{org,products:q.data.products,changes,setChanges,setBusy:setSaving,notice,report}}/>}
  </div>
 }
 
-function Sheet({report,quote,busy}:{report:Report;quote:boolean;busy:boolean}){
+function Sheet({report,quote,busy,reviewProps}:{report:Report;quote:boolean;busy:boolean;reviewProps:{org:string;products:Product[];changes:Change[];setChanges:(c:Change[])=>void;setBusy:(v:boolean)=>void;notice:string;report:(v:string)=>void}}){
  const [site,setSite]=useState("")
  const [multi,setMulti]=useState(false)
  const [omit,setOmit]=useState<string[]>([])
@@ -49,11 +55,12 @@ function Sheet({report,quote,busy}:{report:Report;quote:boolean;busy:boolean}){
   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
    {Object.entries({"Заявок с дефицитом":new Set(lines.map(l=>l.id)).size,"Строк к закупке":lines.length,"После объединения":groups.length,"В ведомости":selected.length}).map(([label,n])=><div className="rounded-xl border p-3 bg-card last:bg-primary/5" key={label}>{label}<b className="block text-xl">{n}</b></div>)}
   </div>
+  <PurchaseReview {...reviewProps} rows={review} busy={busy}/>
   <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
    <section className="rounded-xl border bg-card min-w-0 divide-y">
     <div className="flex flex-wrap items-center justify-between p-3 gap-2"><h3 className="font-semibold">Потребность по материалам</h3>
     <Button size="sm" variant="outline" disabled={!groups.length} onClick={()=>setOmit(selected.length?groups.map(g=>g.id):[])}>{selected.length?"Снять выбор":"Выбрать все"}</Button></div>
-    {!groups.length&&<p className="p-4">{review.length?"Нет готовых позиций. Проверьте строки ниже.":"Нет подходящих позиций с дефицитом."}</p>}
+    {!groups.length&&<p className="p-4">{review.length?"Нет готовых позиций. Откройте раздел «На сверке».":"Нет подходящих позиций с дефицитом."}</p>}
     {groups.map(g=><div key={g.id} className="p-4 space-y-2">
      <label className="flex items-center gap-3 cursor-pointer">
       <input type="checkbox" checked={!omit.includes(g.id)} onChange={e=>setOmit(e.target.checked?omit.filter(id=>id!==g.id):[...omit,g.id])}/>
@@ -68,11 +75,7 @@ function Sheet({report,quote,busy}:{report:Report;quote:boolean;busy:boolean}){
       </div>)}
      </details>
     </div>)}
-    {!!review.length&&<details open={!groups.length} className="p-4 bg-amber-50/60"><summary className="cursor-pointer text-amber-900">На сверке · {review.length} вне ведомости</summary>
-     <div className="max-h-96 overflow-auto divide-y">{review.map((r,i)=><div className="py-3 break-words" key={i}>
-      <b>{r.site||"Без объекта"} · {r.name}</b><p>{r.reason}</p><CardLink row={r}/>
-     </div>)}</div>
-    </details>}
+
    </section>
    <aside className="rounded-xl border bg-card p-4 space-y-3 lg:sticky lg:top-16">
     <h3 className="font-semibold">Ведомость поставщику</h3>
